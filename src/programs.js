@@ -1,0 +1,147 @@
+const crypto = require('node:crypto');
+const { tx } = require('./db');
+const { UserError } = require('./auth');
+const { verifyToken, verifyTicket, checkinOpen } = require('./checkin');
+
+function slugify(s) {
+  return String(s).toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '')
+    .trim().replace(/[\s_-]+/g, '-').slice(0, 60) || 'program';
+}
+
+function createProgram(db, p) {
+  const title = String(p.title || '').trim();
+  if (!title) throw new UserError('Sila isi tajuk program.');
+  const starts = new Date(p.starts_at), ends = new Date(p.ends_at);
+  if (isNaN(starts) || isNaN(ends)) throw new UserError('Tarikh/masa tidak sah.');
+  if (ends <= starts) throw new UserError('Masa tamat mesti selepas masa mula.');
+  const capacity = p.capacity === '' || p.capacity == null ? null : parseInt(p.capacity, 10);
+  if (capacity !== null && !(capacity > 0)) throw new UserError('Kapasiti mesti nombor positif.');
+  const points = parseInt(p.points ?? 0, 10);
+  if (!(points >= 0)) throw new UserError('Mata mesti 0 atau lebih.');
+
+  let slug = slugify(title), n = 1;
+  while (db.prepare('SELECT 1 FROM programs WHERE slug = ?').get(slug)) slug = `${slugify(title)}-${++n}`;
+
+  const r = db.prepare(`INSERT INTO programs
+    (slug, title, description, location, starts_at, ends_at, capacity, points, allow_walk_in, status, checkin_secret)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(
+    slug, title, String(p.description || ''), String(p.location || ''),
+    starts.toISOString(), ends.toISOString(), capacity, points,
+    p.allow_walk_in ? 1 : 0, p.status || 'published', crypto.randomBytes(32).toString('hex'));
+  return Number(r.lastInsertRowid);
+}
+
+const COUNT_SQL = `(SELECT COUNT(*) FROM registrations r WHERE r.program_id = p.id AND r.status != 'cancelled')`;
+
+function listPrograms(db, { includeAll = false, nowIso = new Date().toISOString() } = {}) {
+  const where = includeAll ? '1=1' : `p.status = 'published' AND p.ends_at >= ?`;
+  const stmt = db.prepare(`SELECT p.*, ${COUNT_SQL} AS registered FROM programs p WHERE ${where} ORDER BY p.starts_at`);
+  return includeAll ? stmt.all() : stmt.all(nowIso);
+}
+
+function getProgram(db, idOrSlug) {
+  const col = /^\d+$/.test(String(idOrSlug)) ? 'id' : 'slug';
+  return db.prepare(`SELECT p.*, ${COUNT_SQL} AS registered FROM programs p WHERE p.${col} = ?`).get(idOrSlug) || null;
+}
+
+function getRegistration(db, programId, memberId) {
+  return db.prepare('SELECT * FROM registrations WHERE program_id = ? AND member_id = ?').get(programId, memberId) || null;
+}
+
+function isFull(program) {
+  return program.capacity != null && program.registered >= program.capacity;
+}
+
+function register(db, programId, memberId, { walkIn = false } = {}) {
+  return tx(db, () => {
+    const p = getProgram(db, programId);
+    if (!p || p.status !== 'published') throw new UserError('Program tidak dibuka untuk pendaftaran.');
+    if (Date.parse(p.ends_at) < Date.now()) throw new UserError('Program ini telah tamat.');
+    const existing = getRegistration(db, programId, memberId);
+    if (existing && existing.status !== 'cancelled') return existing.id;
+    if (isFull(p)) throw new UserError('Maaf, program ini sudah penuh.');
+    if (existing) {
+      db.prepare(`UPDATE registrations SET status='registered', walk_in=?, registered_at=datetime('now') WHERE id=?`)
+        .run(walkIn ? 1 : 0, existing.id);
+      return existing.id;
+    }
+    const r = db.prepare('INSERT INTO registrations (program_id, member_id, walk_in) VALUES (?,?,?)')
+      .run(programId, memberId, walkIn ? 1 : 0);
+    return Number(r.lastInsertRowid);
+  });
+}
+
+function cancelRegistration(db, programId, memberId) {
+  const r = db.prepare(`UPDATE registrations SET status='cancelled'
+    WHERE program_id = ? AND member_id = ? AND status = 'registered'`).run(programId, memberId);
+  if (!r.changes) throw new UserError('Tiada pendaftaran aktif untuk dibatalkan.');
+}
+
+// proof is { token } from the live QR, or { ticket } carried through sign-in.
+// Returns { status: 'checked_in' | 'already', points, program } or throws UserError.
+function checkIn(db, programId, memberId, proof, nowMs = Date.now()) {
+  const p = getProgram(db, programId);
+  if (!p || p.status === 'cancelled' || p.status === 'draft') throw new UserError('Program tidak dijumpai.');
+  if (!verifyToken(p, proof.token, nowMs) && !verifyTicket(p, proof.ticket, nowMs)) throw new UserError('Kod QR sudah tamat tempoh. Sila imbas semula kod di skrin.');
+  if (!checkinOpen(p, nowMs)) throw new UserError('Daftar masuk belum dibuka atau sudah ditutup untuk program ini.');
+
+  return tx(db, () => {
+    let reg = getRegistration(db, programId, memberId);
+    if (reg && reg.status === 'attended') return { status: 'already', points: 0, program: p };
+    if (!reg || reg.status === 'cancelled') {
+      if (!p.allow_walk_in) throw new UserError('Anda tidak berdaftar untuk program ini. Sila hubungi urus setia.');
+      // Walk-ins skip the capacity check: they are physically there already.
+      if (reg) db.prepare(`UPDATE registrations SET status='registered', walk_in=1 WHERE id=?`).run(reg.id);
+      else db.prepare('INSERT INTO registrations (program_id, member_id, walk_in) VALUES (?,?,1)').run(programId, memberId);
+      reg = getRegistration(db, programId, memberId);
+    }
+    db.prepare(`UPDATE registrations SET status='attended', checked_in_at=? WHERE id=?`)
+      .run(new Date(nowMs).toISOString(), reg.id);
+    if (p.points > 0) awardPoints(db, memberId, p.points, `Hadir: ${p.title}`, 'checkin', String(reg.id));
+    return { status: 'checked_in', points: p.points, program: p };
+  });
+}
+
+// Organiser override: mark a member present by hand (phone dead, no data, etc.).
+function manualCheckIn(db, programId, memberId, adminId) {
+  return tx(db, () => {
+    const p = getProgram(db, programId);
+    const reg = getRegistration(db, programId, memberId);
+    if (!p || !reg) throw new UserError('Pendaftaran tidak dijumpai.');
+    if (reg.status === 'attended') return { status: 'already' };
+    db.prepare(`UPDATE registrations SET status='attended', checked_in_at=datetime('now') WHERE id=?`).run(reg.id);
+    if (p.points > 0) awardPoints(db, memberId, p.points, `Hadir: ${p.title} (manual)`, 'checkin', String(reg.id), adminId);
+    return { status: 'checked_in' };
+  });
+}
+
+function awardPoints(db, memberId, delta, reason, sourceType, sourceId, createdBy = null) {
+  db.prepare(`INSERT INTO points_ledger (member_id, delta, reason, source_type, source_id, created_by)
+    VALUES (?,?,?,?,?,?) ON CONFLICT (source_type, source_id) DO NOTHING`)
+    .run(memberId, delta, reason, sourceType, sourceId, createdBy);
+}
+
+function pointsBalance(db, memberId) {
+  return db.prepare('SELECT COALESCE(SUM(delta),0) AS b FROM points_ledger WHERE member_id = ?').get(memberId).b;
+}
+
+function pointsHistory(db, memberId) {
+  return db.prepare('SELECT * FROM points_ledger WHERE member_id = ? ORDER BY id DESC').all(memberId);
+}
+
+function myRegistrations(db, memberId) {
+  return db.prepare(`SELECT r.*, p.title, p.slug, p.starts_at, p.location, p.points
+    FROM registrations r JOIN programs p ON p.id = r.program_id
+    WHERE r.member_id = ? AND r.status != 'cancelled' ORDER BY p.starts_at DESC`).all(memberId);
+}
+
+function attendees(db, programId) {
+  return db.prepare(`SELECT r.*, m.name, m.email, m.phone FROM registrations r
+    JOIN members m ON m.id = r.member_id WHERE r.program_id = ? AND r.status != 'cancelled'
+    ORDER BY m.name`).all(programId);
+}
+
+module.exports = {
+  createProgram, listPrograms, getProgram, getRegistration, isFull, register, cancelRegistration,
+  checkIn, manualCheckIn, awardPoints, pointsBalance, pointsHistory, myRegistrations, attendees,
+};

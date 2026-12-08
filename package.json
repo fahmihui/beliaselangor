@@ -1,0 +1,18 @@
+{
+  "name": "mbs-platform",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Majlis Belia Negeri Selangor: program registration, QR check-in and points",
+  "main": "src/server.js",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "seed": "node --disable-warning=ExperimentalWarning scripts/seed.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+  },
+  "repository": { "type": "git", "url": "git+https://github.com/fahmihui/beliaselangor.git" },
+  "dependencies": {
+    "express": "^5.3.0",
+    "qrcode": "^1.5.4"
+  }
+}
