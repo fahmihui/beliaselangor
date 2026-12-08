@@ -175,7 +175,7 @@ ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat<
     const r = svc.checkIn(db, p.id, req.member.id, { token: req.query.t, ticket: req.query.ticket });
     const balance = svc.pointsBalance(db, req.member.id);
     render(req, res, 'Kehadiran direkod', `<div class="card" style="text-align:center">
-<div style="width:72px;height:72px;border-radius:50%;background:#e1f0e2;color:#2f6b32;font-size:40px;font-weight:900;display:grid;place-items:center;margin:0 auto 8px">✓</div><h2>${r.status === 'already' ? 'Kehadiran anda sudah direkodkan' : 'Kehadiran direkodkan!'}</h2>
+<div style="width:72px;height:72px;border-radius:50%;background:var(--yellow);color:var(--red);font-size:40px;font-weight:900;display:grid;place-items:center;margin:0 auto 8px">✓</div><h2>${r.status === 'already' ? 'Kehadiran anda sudah direkodkan' : 'Kehadiran direkodkan!'}</h2>
 <p>${esc(p.title)}</p>${r.status === 'checked_in' && r.points ? `<p class="big">+${r.points} mata</p>` : ''}
 <p class="muted">Baki mata: ${balance}</p><a class="btn secondary" href="/akaun">Akaun saya</a></div>`);
   }));
@@ -253,11 +253,11 @@ ${people.map((a) => `<tr><td>${esc(a.name)}${a.walk_in ? ' <span class="pill">wa
     res.type('html').send(`<!doctype html><html lang="ms"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Daftar masuk · ${esc(p.title)}</title>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;700;900&display=swap" rel="stylesheet">
-<style>body{margin:0;font-family:Figtree,system-ui,sans-serif;text-align:center;background:#f4f6f1;color:#071525}
-.e{font-size:12px;font-weight:700;letter-spacing:2.6px;color:#2f6b32;text-transform:uppercase;margin:28px 0 4px}
+<style>body{margin:0;font-family:Figtree,system-ui,sans-serif;text-align:center;background:#fffdf8;color:#1a1414;border-top:10px solid;border-image:linear-gradient(90deg,#ea272e 0 25%,#e93721 25% 50%,#ef990d 50% 75%,#fbec05 75%) 1}
+.e{font-size:12px;font-weight:700;letter-spacing:2.6px;color:#ea272e;text-transform:uppercase;margin:28px 0 4px}
 h1{margin:0 16px;font-weight:900;letter-spacing:-.75px;font-size:34px}
-.box{display:inline-block;background:#fff;border:1px solid #d5e3d8;border-radius:24px;padding:18px;margin-top:8px}
-#qr{width:min(78vw,62vh);height:min(78vw,62vh);display:block}#n{font-size:30px;font-weight:900;color:#2f6b32}</style></head><body>
+.box{display:inline-block;background:#fff;border:3px solid #ef990d;border-radius:24px;padding:18px;margin-top:8px}
+#qr{width:min(78vw,62vh);height:min(78vw,62vh);display:block}#n{font-size:30px;font-weight:900;color:#ea272e}</style></head><body>
 <p class="e">Majlis Belia Negeri Selangor · Daftar masuk</p><h1>${esc(p.title)}</h1><p>Imbas dengan kamera telefon untuk rekod kehadiran${p.points ? ` dan dapatkan <b>${p.points} mata</b>` : ''}</p>
 <div class="box"><img id="qr" alt="Kod QR daftar masuk"></div><p>Hadir: <span id="n">-</span></p>
 <script>
