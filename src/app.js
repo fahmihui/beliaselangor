@@ -51,16 +51,23 @@ function createApp(db, { adminEmail = process.env.ADMIN_EMAIL, baseUrl = process
   app.get('/', (req, res) => res.redirect('/program'));
 
   // ---------- Accounts (minimal; to be replaced/extended by member accounts work) ----------
-  const accountForm = (action, next, signup, values = {}) => `
-<div class="card"><h2>${signup ? 'Daftar sebagai ahli' : 'Log masuk'}</h2>
+  const accountForm = (action, next, signup, values = {}) => `<div class="split">
+<div class="card soft intro"><p class="eyebrow">Platform rasmi belia Selangor</p><h1>Ekosistem Belia</h1>
+<p class="lead">Daftar program, rekod kehadiran, kumpul mata.</p>
+<div class="card"><h3 style="margin:0 0 4px">Program MBS</h3><p class="muted small" style="margin:0">Lihat dan daftar program belia di seluruh Selangor.</p></div>
+<div class="card"><h3 style="margin:0 0 4px">Daftar masuk QR</h3><p class="muted small" style="margin:0">Imbas kod QR di lokasi program untuk merekod kehadiran.</p></div>
+<div class="card" style="margin:0"><h3 style="margin:0 0 4px">Mata ganjaran</h3><p class="muted small" style="margin:0">Setiap kehadiran menambah mata untuk ditebus kelak.</p></div></div>
+<div class="card"><h1 style="text-transform:none;font-size:28px">${signup ? 'Daftar Ahli Baru' : 'Log Masuk'}</h1>
+<p class="muted" style="margin-top:0">${signup ? 'Cipta akaun untuk menyertai program MBS.' : 'Akses akaun ahli anda.'}</p>
 <form class="stack" method="post" action="${action}"><input type="hidden" name="next" value="${esc(next)}">
-${signup ? `<label>Nama penuh<input name="name" required value="${esc(values.name)}"></label>
-<label>No. telefon<input name="phone" value="${esc(values.phone)}"></label>` : ''}
-<label>E-mel<input type="email" name="email" required value="${esc(values.email)}"></label>
-<label>Kata laluan<input type="password" name="password" required minlength="${signup ? 8 : 1}"></label>
-<button>${signup ? 'Daftar' : 'Log masuk'}</button></form>
-<p class="muted">${signup ? `Sudah ada akaun? <a href="/log-masuk?next=${encodeURIComponent(next)}">Log masuk</a>`
-    : `Belum ada akaun? <a href="/daftar-akaun?next=${encodeURIComponent(next)}">Daftar sebagai ahli</a>`}</p></div>`;
+${signup ? `<input name="name" required placeholder="Nama penuh" aria-label="Nama penuh" value="${esc(values.name)}">
+<input name="phone" placeholder="No. telefon" aria-label="No. telefon" value="${esc(values.phone)}">` : ''}
+<input type="email" name="email" required placeholder="E-mel" aria-label="E-mel" value="${esc(values.email)}">
+<input type="password" name="password" required placeholder="Kata laluan${signup ? ' (min. 8 aksara)' : ''}" aria-label="Kata laluan" minlength="${signup ? 8 : 1}">
+<button class="block">${signup ? 'Daftar' : 'Log Masuk'}</button></form>
+<div class="card soft" style="margin:16px 0 0;text-align:center"><p style="margin:0 0 10px;font-weight:600">${signup ? 'Sudah ada akaun?' : 'Belum ada akaun?'}</p>
+${signup ? `<a class="btn dark" href="/log-masuk?next=${encodeURIComponent(next)}">Log Masuk</a>`
+    : `<a class="btn dark" href="/daftar-akaun?next=${encodeURIComponent(next)}">Daftar Ahli Baru</a>`}</div></div></div>`;
 
   app.get('/daftar-akaun', (req, res) => render(req, res, 'Daftar ahli', accountForm('/daftar-akaun', safeNext(req.query.next), true)));
   app.post('/daftar-akaun', (req, res) => {
@@ -96,7 +103,8 @@ ${signup ? `<label>Nama penuh<input name="name" required value="${esc(values.nam
     const ledger = svc.pointsHistory(db, req.member.id);
     const balance = svc.pointsBalance(db, req.member.id);
     render(req, res, 'Akaun saya', `
-<div class="card"><div class="muted">Baki mata ganjaran</div><div class="big">${balance}</div></div>
+<p class="eyebrow">Akaun ahli</p><h1>${esc(req.member.name)}</h1>
+<div class="card soft"><div class="eyebrow">Baki mata ganjaran</div><div class="big">${balance}</div></div>
 <div class="card"><h2>Program saya</h2>${regs.length ? `<table><tr><th>Program</th><th>Tarikh</th><th>Status</th></tr>
 ${regs.map((r) => `<tr><td><a href="/program/${esc(r.slug)}">${esc(r.title)}</a></td><td>${esc(fmtDate(r.starts_at))}</td>
 <td>${r.status === 'attended' ? '<span class="pill ok">Hadir</span>' : '<span class="pill">Berdaftar</span>'}</td></tr>`).join('')}</table>`
@@ -109,7 +117,8 @@ ${ledger.map((l) => `<tr><td>${esc(fmtDate(l.created_at.replace(' ', 'T') + (l.c
   // ---------- Program listing and registration ----------
   app.get('/program', (req, res) => {
     const list = svc.listPrograms(db);
-    render(req, res, 'Program', `<h1>Program MBS</h1>
+    render(req, res, 'Program', `<p class="eyebrow">Program &amp; acara</p><h1>Program MBS</h1>
+<p class="lead">Sertai program belia, imbas QR semasa hadir, kumpul mata ganjaran.</p>
 ${list.length ? `<div class="grid">${list.map(programCard).join('')}</div>` : '<p class="muted">Tiada program dibuka buat masa ini.</p>'}`);
   });
 
@@ -127,7 +136,7 @@ ${list.length ? `<div class="grid">${list.map(programCard).join('')}</div>` : '<
     else if (svc.isFull(p)) action = '<p class="muted">Maaf, program ini sudah penuh.</p>';
     else if (!req.member) action = `<a class="btn" href="/log-masuk?next=${encodeURIComponent(`/program/${p.slug}`)}">Log masuk untuk daftar</a>`;
     else action = `<form method="post" action="/program/${esc(p.slug)}/daftar"><button>Daftar program ini</button></form>`;
-    render(req, res, p.title, `<div class="card"><h1 style="margin-top:0">${esc(p.title)}</h1>
+    render(req, res, p.title, `<div class="card"><p class="eyebrow">Program MBS</p><h1 style="text-transform:none">${esc(p.title)}</h1>
 <p><strong>Bila:</strong> ${esc(fmtDate(p.starts_at))} hingga ${esc(fmtDate(p.ends_at))}<br>
 <strong>Di mana:</strong> ${esc(p.location)}</p>
 <p>${p.points ? `<span class="pill pts">+${p.points} mata bila hadir</span> ` : ''}
@@ -166,7 +175,7 @@ ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat<
     const r = svc.checkIn(db, p.id, req.member.id, { token: req.query.t, ticket: req.query.ticket });
     const balance = svc.pointsBalance(db, req.member.id);
     render(req, res, 'Kehadiran direkod', `<div class="card" style="text-align:center">
-<div style="font-size:56px">✅</div><h2>${r.status === 'already' ? 'Kehadiran anda sudah direkodkan' : 'Kehadiran direkodkan!'}</h2>
+<div style="width:72px;height:72px;border-radius:50%;background:#e1f0e2;color:#2f6b32;font-size:40px;font-weight:900;display:grid;place-items:center;margin:0 auto 8px">✓</div><h2>${r.status === 'already' ? 'Kehadiran anda sudah direkodkan' : 'Kehadiran direkodkan!'}</h2>
 <p>${esc(p.title)}</p>${r.status === 'checked_in' && r.points ? `<p class="big">+${r.points} mata</p>` : ''}
 <p class="muted">Baki mata: ${balance}</p><a class="btn secondary" href="/akaun">Akaun saya</a></div>`);
   }));
@@ -176,7 +185,7 @@ ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat<
 
   app.get('/admin', (req, res) => {
     const list = svc.listPrograms(db, { includeAll: true });
-    render(req, res, 'Admin', `<h1>Urus program</h1><p><a class="btn" href="/admin/program/baru">+ Program baru</a></p>
+    render(req, res, 'Admin', `<p class="eyebrow">Papan pentadbir</p><h1>Urus program</h1><p><a class="btn" href="/admin/program/baru">+ Program baru</a></p>
 <div class="card"><table><tr><th>Program</th><th>Tarikh</th><th>Status</th><th>Daftar</th><th></th></tr>
 ${list.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}</td><td>${esc(p.status)}</td>
 <td>${p.registered}${p.capacity != null ? `/${p.capacity}` : ''}</td><td><a href="/admin/program/${p.id}">Urus</a></td></tr>`).join('')}</table></div>`);
@@ -242,10 +251,15 @@ ${people.map((a) => `<tr><td>${esc(a.name)}${a.walk_in ? ' <span class="pill">wa
     const p = svc.getProgram(db, req.params.id);
     if (!p) return res.sendStatus(404);
     res.type('html').send(`<!doctype html><html lang="ms"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Daftar masuk · ${esc(p.title)}</title><style>body{margin:0;font-family:system-ui,sans-serif;text-align:center;background:#fff}
-h1{margin:24px 16px 0}#qr{width:min(80vw,70vh);height:min(80vw,70vh)}#n{font-size:28px;color:#c8102e}</style></head><body>
-<h1>${esc(p.title)}</h1><p>Imbas dengan kamera telefon untuk rekod kehadiran${p.points ? ` dan dapatkan <b>${p.points} mata</b>` : ''}</p>
-<img id="qr" alt="Kod QR daftar masuk"><p>Hadir: <span id="n">-</span></p>
+<title>Daftar masuk · ${esc(p.title)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;700;900&display=swap" rel="stylesheet">
+<style>body{margin:0;font-family:Figtree,system-ui,sans-serif;text-align:center;background:#f4f6f1;color:#071525}
+.e{font-size:12px;font-weight:700;letter-spacing:2.6px;color:#2f6b32;text-transform:uppercase;margin:28px 0 4px}
+h1{margin:0 16px;font-weight:900;letter-spacing:-.75px;font-size:34px}
+.box{display:inline-block;background:#fff;border:1px solid #d5e3d8;border-radius:24px;padding:18px;margin-top:8px}
+#qr{width:min(78vw,62vh);height:min(78vw,62vh);display:block}#n{font-size:30px;font-weight:900;color:#2f6b32}</style></head><body>
+<p class="e">Majlis Belia Negeri Selangor · Daftar masuk</p><h1>${esc(p.title)}</h1><p>Imbas dengan kamera telefon untuk rekod kehadiran${p.points ? ` dan dapatkan <b>${p.points} mata</b>` : ''}</p>
+<div class="box"><img id="qr" alt="Kod QR daftar masuk"></div><p>Hadir: <span id="n">-</span></p>
 <script>
 async function tick(){try{const r=await fetch(location.pathname+'.json',{cache:'no-store'});const j=await r.json();
 document.getElementById('qr').src=j.qr;document.getElementById('n').textContent=j.attended;}catch(e){}}

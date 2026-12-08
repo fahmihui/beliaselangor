@@ -9,40 +9,67 @@ const fmtDate = (iso) => new Date(iso).toLocaleString('ms-MY', {
 });
 
 const CSS = `
-:root{--brand:#c8102e;--ink:#1d1d1f;--muted:#666;--bg:#f6f6f7;--card:#fff;--ok:#0a7d3b}
-*{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:var(--bg)}
-header{background:var(--brand);color:#fff}header .in{max-width:960px;margin:auto;padding:12px 16px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
-header a{color:#fff;text-decoration:none}header .brand{font-weight:700;margin-right:auto}
-main{max-width:960px;margin:auto;padding:16px}
-.card{background:var(--card);border-radius:10px;padding:16px;margin:0 0 12px;box-shadow:0 1px 2px #0001}
-.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
-.muted{color:var(--muted)}.pill{display:inline-block;padding:2px 8px;border-radius:99px;background:#eee;font-size:13px}
-.pill.ok{background:#e3f5ea;color:var(--ok)}.pill.pts{background:#fff4d6;color:#8a5a00}
-button,.btn{display:inline-block;background:var(--brand);color:#fff;border:0;border-radius:8px;padding:10px 16px;font:inherit;cursor:pointer;text-decoration:none}
-button.secondary,.btn.secondary{background:#fff;color:var(--brand);border:1px solid var(--brand)}
-form.stack{display:grid;gap:10px;max-width:480px}label{display:grid;gap:4px;font-weight:600}
-input,textarea,select{font:inherit;padding:8px;border:1px solid #ccc;border-radius:6px}
-.flash{padding:10px 14px;border-radius:8px;margin-bottom:12px}.flash.err{background:#fde8ea;color:#8a0016}.flash.ok{background:#e3f5ea;color:var(--ok)}
-table{width:100%;border-collapse:collapse}td,th{padding:6px 8px;border-bottom:1px solid #eee;text-align:left}
-.big{font-size:40px;font-weight:700}
+:root{--green:#2f6b32;--deep:#123d2a;--amber:#9a4a07;--ink:#071525;--muted:#5b6672;--bg:#f4f6f1;--card:#fff;--line:#d5e3d8;--soft:#eef5ef;--field:rgba(241,245,249,.85)}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background-attachment:fixed;font:16px/1.55 Figtree,ui-sans-serif,system-ui,sans-serif;color:var(--ink);background:var(--bg);
+  background-image:radial-gradient(circle at 15% 0%,#e3efe2 0,transparent 40%),radial-gradient(circle at 100% 30%,#eef3e6 0,transparent 35%)}
+a{color:var(--green)}
+header{background:rgba(255,255,255,.85);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header .in{max-width:1040px;margin:auto;padding:12px 20px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+header a{color:var(--ink);text-decoration:none;font-weight:600}
+header .brand{margin-right:auto;display:flex;flex-direction:column;line-height:1.1}
+header .brand b{font-weight:900;font-size:18px;letter-spacing:-.3px;color:var(--deep)}
+header .brand small{font-size:10px;font-weight:700;letter-spacing:2.2px;color:var(--green);text-transform:uppercase}
+main{max-width:1040px;margin:auto;padding:24px 20px 48px}
+h1{font-weight:900;font-size:30px;letter-spacing:-.75px;margin:0 0 6px;text-transform:uppercase}
+h2{font-weight:900;font-size:22px;letter-spacing:-.4px;margin:0 0 10px}
+h3{font-weight:800}
+.eyebrow{font-size:10px;font-weight:700;letter-spacing:2.2px;text-transform:uppercase;color:var(--green);margin:0 0 6px}
+.lead{color:var(--green);font-weight:700;margin:0 0 18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin:0 0 14px;box-shadow:0 10px 30px -18px rgba(7,21,37,.25)}
+.card.soft{background:var(--soft)}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}
+.split{display:grid;gap:20px;grid-template-columns:1fr 1fr;align-items:start}
+@media(max-width:760px){.split{grid-template-columns:1fr}.split .intro{display:none}}
+.muted{color:var(--muted)}.small{font-size:13px}
+.pill{display:inline-block;padding:3px 10px;border-radius:99px;background:#eef1f4;font-size:12px;font-weight:700}
+.pill.ok{background:#e1f0e2;color:var(--green)}.pill.pts{background:#fbeedd;color:var(--amber)}
+button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--green);color:#f4f6f1;border:0;border-radius:24px;
+  padding:12px 22px;font:600 15px Figtree,system-ui,sans-serif;cursor:pointer;text-decoration:none}
+button:hover,.btn:hover{background:var(--deep)}
+.btn.dark,button.dark{background:var(--deep);border-radius:16px}
+button.secondary,.btn.secondary{background:transparent;color:var(--amber);border:1px solid var(--amber);border-radius:16px}
+button.secondary:hover,.btn.secondary:hover{background:#fbeedd}
+button.block,.btn.block{width:100%;font-size:17px;padding:14px}
+form.stack{display:grid;gap:12px}label{display:grid;gap:6px;font-weight:600;font-size:14px}
+input,textarea,select{font:16px Figtree,system-ui,sans-serif;padding:14px 18px;border:1px solid rgba(226,232,240,.9);background:var(--field);border-radius:24px;color:#0f172a}
+textarea{border-radius:16px}input:focus,textarea:focus,select:focus{outline:2px solid #9cc59f;border-color:transparent}
+.flash{padding:12px 16px;border-radius:16px;margin-bottom:14px;font-weight:600}.flash.err{background:#fde8e4;color:#8a1c06}.flash.ok{background:#e1f0e2;color:var(--green)}
+table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:10px 8px;border-bottom:1px solid #e7eee8;text-align:left}th{font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--muted)}
+.big{font-size:44px;font-weight:900;letter-spacing:-1px;color:var(--deep)}
+.pcard h3{margin:4px 0 6px;font-size:18px}.pcard h3 a{color:var(--ink);text-decoration:none}
+.pcard .date{color:var(--green);font-weight:700;font-size:13px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 `;
 
 function layout({ title, member, flash, body }) {
   const nav = member
     ? `<a href="/akaun">${esc(member.name)}</a>${member.role === 'admin' ? ' <a href="/admin">Admin</a>' : ''}
-       <form method="post" action="/log-keluar" style="display:inline"><button class="secondary" style="padding:4px 10px">Log keluar</button></form>`
-    : `<a href="/log-masuk">Log masuk</a> <a href="/daftar-akaun">Daftar ahli</a>`;
+       <form method="post" action="/log-keluar" style="display:inline"><button class="secondary" style="padding:6px 14px">Log keluar</button></form>`
+    : `<a href="/log-masuk">Log masuk</a> <a class="btn dark" style="padding:8px 16px" href="/daftar-akaun">Daftar ahli</a>`;
   return `<!doctype html><html lang="ms"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)} · Majlis Belia Negeri Selangor</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800;900&display=swap" rel="stylesheet"><title>${esc(title)} · Majlis Belia Negeri Selangor</title>
 <style>${CSS}</style></head><body>
-<header><div class="in"><a class="brand" href="/program">MBS · Program</a>${nav}</div></header>
+<header><div class="in"><a class="brand" href="/program"><small>Platform rasmi</small><b>Majlis Belia Negeri Selangor</b></a><a href="/program">Program</a>${nav}</div></header>
 <main>${flash ? `<div class="flash ${flash.type}">${esc(flash.msg)}</div>` : ''}${body}</main></body></html>`;
 }
 
 function programCard(p) {
   const full = p.capacity != null && p.registered >= p.capacity;
-  return `<div class="card"><h3 style="margin:0 0 4px"><a href="/program/${esc(p.slug)}">${esc(p.title)}</a></h3>
-<div class="muted">${esc(fmtDate(p.starts_at))}</div><div class="muted">${esc(p.location)}</div>
+  return `<div class="card pcard"><div class="date">${esc(fmtDate(p.starts_at))}</div>
+<h3><a href="/program/${esc(p.slug)}">${esc(p.title)}</a></h3><div class="muted small">${esc(p.location)}</div>
 <p>${p.points ? `<span class="pill pts">+${p.points} mata</span> ` : ''}
 ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat</span>` : ''}
 ${full ? ' <span class="pill">Penuh</span>' : ''}</p></div>`;
