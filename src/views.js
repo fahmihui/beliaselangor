@@ -20,7 +20,7 @@ header{background:rgba(255,255,255,.92);backdrop-filter:blur(8px);position:stick
 header::after{content:'';display:block;height:5px;background:linear-gradient(90deg,var(--red) 0 25%,var(--redorange) 25% 50%,var(--orange) 50% 75%,var(--yellow) 75%)}
 header .in{max-width:1040px;margin:auto;padding:12px 20px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
 header a{color:var(--ink);text-decoration:none;font-weight:600}
-header .brand{margin-right:auto;display:flex;flex-direction:column;line-height:1.1}
+header .brand{margin-right:auto;display:flex;align-items:center;gap:10px;line-height:1.1}header .brand span{display:flex;flex-direction:column}
 header .brand b{font-weight:900;font-size:18px;letter-spacing:-.3px;color:var(--deep)}
 header .brand small{font-size:10px;font-weight:700;letter-spacing:2.2px;color:var(--red);text-transform:uppercase}
 main{max-width:1040px;margin:auto;padding:24px 20px 48px}
@@ -62,10 +62,10 @@ function layout({ title, member, flash, body }) {
     : `<a href="/log-masuk">Log masuk</a> <a class="btn dark" style="padding:8px 16px" href="/daftar-akaun">Daftar ahli</a>`;
   return `<!doctype html><html lang="ms"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="icon" href="/favicon.png"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800;900&display=swap" rel="stylesheet"><title>${esc(title)} · Majlis Belia Negeri Selangor</title>
 <style>${CSS}</style></head><body>
-<header><div class="in"><a class="brand" href="/program"><small>Platform rasmi</small><b>Majlis Belia Negeri Selangor</b></a><a href="/program">Program</a>${nav}</div></header>
+<header><div class="in"><a class="brand" href="/program"><img src="/logo-mbs.png" alt="" width="44" height="44"><span><small>Platform rasmi</small><b>Majlis Belia Negeri Selangor</b></span></a><a href="/program">Program</a>${nav}</div></header>
 <main>${flash ? `<div class="flash ${flash.type}">${esc(flash.msg)}</div>` : ''}${body}</main></body></html>`;
 }
 

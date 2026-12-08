@@ -28,6 +28,7 @@ function createApp(db, { adminEmail = process.env.ADMIN_EMAIL, baseUrl = process
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  app.use(express.static(require('node:path').join(__dirname, '..', 'public'), { maxAge: '7d' }));
   app.use(express.urlencoded({ extended: false }));
   app.use(auth.sessionMiddleware(db));
 
@@ -52,7 +53,7 @@ function createApp(db, { adminEmail = process.env.ADMIN_EMAIL, baseUrl = process
 
   // ---------- Accounts (minimal; to be replaced/extended by member accounts work) ----------
   const accountForm = (action, next, signup, values = {}) => `<div class="split">
-<div class="card soft intro"><p class="eyebrow">Platform rasmi belia Selangor</p><h1>Ekosistem Belia</h1>
+<div class="card soft intro"><img src="/logo-mbs.png" alt="Logo Majlis Belia Negeri Selangor" width="88" height="88" style="display:block;margin-bottom:14px"><p class="eyebrow">Platform rasmi belia Selangor</p><h1>Ekosistem Belia</h1>
 <p class="lead">Daftar program, rekod kehadiran, kumpul mata.</p>
 <div class="card"><h3 style="margin:0 0 4px">Program MBS</h3><p class="muted small" style="margin:0">Lihat dan daftar program belia di seluruh Selangor.</p></div>
 <div class="card"><h3 style="margin:0 0 4px">Daftar masuk QR</h3><p class="muted small" style="margin:0">Imbas kod QR di lokasi program untuk merekod kehadiran.</p></div>
@@ -251,14 +252,14 @@ ${people.map((a) => `<tr><td>${esc(a.name)}${a.walk_in ? ' <span class="pill">wa
     const p = svc.getProgram(db, req.params.id);
     if (!p) return res.sendStatus(404);
     res.type('html').send(`<!doctype html><html lang="ms"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Daftar masuk · ${esc(p.title)}</title>
+<title>Daftar masuk · ${esc(p.title)}</title><link rel="icon" href="/favicon.png">
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;700;900&display=swap" rel="stylesheet">
 <style>body{margin:0;font-family:Figtree,system-ui,sans-serif;text-align:center;background:#fffdf8;color:#1a1414;border-top:10px solid;border-image:linear-gradient(90deg,#ea272e 0 25%,#e93721 25% 50%,#ef990d 50% 75%,#fbec05 75%) 1}
 .e{font-size:12px;font-weight:700;letter-spacing:2.6px;color:#ea272e;text-transform:uppercase;margin:28px 0 4px}
 h1{margin:0 16px;font-weight:900;letter-spacing:-.75px;font-size:34px}
 .box{display:inline-block;background:#fff;border:3px solid #ef990d;border-radius:24px;padding:18px;margin-top:8px}
-#qr{width:min(78vw,62vh);height:min(78vw,62vh);display:block}#n{font-size:30px;font-weight:900;color:#ea272e}</style></head><body>
-<p class="e">Majlis Belia Negeri Selangor · Daftar masuk</p><h1>${esc(p.title)}</h1><p>Imbas dengan kamera telefon untuk rekod kehadiran${p.points ? ` dan dapatkan <b>${p.points} mata</b>` : ''}</p>
+#qr{width:min(78vw,52vh);height:min(78vw,52vh);display:block}#n{font-size:30px;font-weight:900;color:#ea272e}</style></head><body>
+<img src="/logo-mbs.png" alt="Logo Majlis Belia Negeri Selangor" width="64" height="64" style="margin-top:16px"><p class="e" style="margin-top:6px">Majlis Belia Negeri Selangor · Daftar masuk</p><h1>${esc(p.title)}</h1><p>Imbas dengan kamera telefon untuk rekod kehadiran${p.points ? ` dan dapatkan <b>${p.points} mata</b>` : ''}</p>
 <div class="box"><img id="qr" alt="Kod QR daftar masuk"></div><p>Hadir: <span id="n">-</span></p>
 <script>
 async function tick(){try{const r=await fetch(location.pathname+'.json',{cache:'no-store'});const j=await r.json();
