@@ -32,6 +32,17 @@ Demo logins after seeding: `admin@beliaselangor.com` / `katalaluan123`, `ahli@co
 | `ADMIN_EMAIL` | Whoever signs up with this e-mail becomes admin |
 | `BASE_URL` | Public URL put in the QR, e.g. `https://ahli.beliaselangor.com` |
 
+## Deploying on Hostinger
+
+beliaselangor.com is on Hostinger. Its plans can run Node.js web apps (Node 18, 20, 22 or 24; pick **22.x or newer**).
+
+1. In hPanel, create a subdomain as its own website, e.g. `ahli.beliaselangor.com`. Keep the WordPress site where it is.
+2. **Websites → Create site → Web App**, choose that subdomain, and import this GitHub repository. Each push to the chosen branch then redeploys.
+3. Start command: `npm start`. Set environment variables: `BASE_URL=https://ahli.beliaselangor.com`, `ADMIN_EMAIL=<your e-mail>`, and **`DB_FILE` pointing outside the deploy folder**, e.g. `/home/<user>/mbs-data/mbs.db`.
+4. Sign up with the `ADMIN_EMAIL` address to become the first admin.
+
+Why `DB_FILE` matters: Hostinger replaces everything under `hbuilds/` on each deploy, so the default `data/mbs.db` would be wiped. Back the file up regularly (hPanel backups or a cron copy). If MBS later needs several servers, move from SQLite to Hostinger's MySQL.
+
 ## Assumptions to confirm
 
 - Times are entered and shown in Malaysia time (UTC+8).
