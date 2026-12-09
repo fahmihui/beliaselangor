@@ -12,7 +12,7 @@ const CSS = `
 /* MBS brand palette: #ea272e red, #e93721 red-orange, #ef990d orange, #fbec05 yellow, #ffffff.
    --deep is a darker shade of the brand red for hover and dark buttons (derived, not from the brand list). */
 :root{--red:#ea272e;--redorange:#e93721;--orange:#ef990d;--yellow:#fbec05;--deep:#b3161c;--ink:#1a1414;--muted:#6b5f5a;--bg:#fffdf8;--card:#fff;--line:#f4dcd2;--soft:#fff7e6;--field:#fbf6f2}
-*{box-sizing:border-box}
+*{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0;min-height:100vh;background-attachment:fixed;font:16px/1.55 Figtree,ui-sans-serif,system-ui,sans-serif;color:var(--ink);background:var(--bg);
   background-image:radial-gradient(circle at 10% 0%,#fff3c4 0,transparent 38%),radial-gradient(circle at 100% 25%,#ffe6d6 0,transparent 35%)}
 a{color:var(--red)}
@@ -44,7 +44,7 @@ button:hover,.btn:hover{background:var(--deep)}
 button.secondary,.btn.secondary{background:transparent;color:var(--redorange);border:1px solid var(--redorange);border-radius:16px}
 button.secondary:hover,.btn.secondary:hover{background:#fff0ea}
 button.block,.btn.block{width:100%;font-size:17px;padding:14px}
-form.stack{display:grid;gap:12px}label{display:grid;gap:6px;font-weight:600;font-size:14px}
+form.stack{display:grid;gap:12px;min-width:0}form.stack input:not([type=checkbox]),form.stack select,form.stack textarea{width:100%;max-width:100%;min-width:0}label{display:grid;gap:6px;font-weight:600;font-size:14px}
 input,textarea,select{font:16px Figtree,system-ui,sans-serif;padding:14px 18px;border:1px solid rgba(226,232,240,.9);background:var(--field);border-radius:24px;color:#0f172a}
 textarea{border-radius:16px}input:focus,textarea:focus,select:focus{outline:2px solid var(--orange);border-color:transparent}
 .flash{padding:12px 16px;border-radius:16px;margin-bottom:14px;font-weight:600}.flash.err{background:#fde8e4;color:#8a1c06}.flash.ok{background:#fff6b8;color:var(--ink)}
@@ -53,6 +53,20 @@ table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:10px 8px;
 .pcard h3{margin:4px 0 6px;font-size:18px}.pcard h3 a{color:var(--ink);text-decoration:none}
 .pcard .date{color:var(--redorange);font-weight:700;font-size:13px}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+fieldset{border:1px solid var(--line);border-radius:16px;padding:14px 16px 16px;margin:0;display:grid;gap:12px;min-width:0}
+legend{font-weight:800;font-size:12px;letter-spacing:1.6px;text-transform:uppercase;color:var(--red);padding:0 6px}
+.hint{font-weight:400;font-size:13px;color:var(--muted)}
+.two{display:grid;gap:12px;grid-template-columns:1fr 1fr}@media(max-width:560px){.two{grid-template-columns:1fr}}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;cursor:pointer;font-weight:600;font-size:14px}
+.chip input{position:absolute;opacity:0;pointer-events:none}
+.chip span{padding:8px 14px;border-radius:99px;border:1px solid var(--line);background:var(--field)}
+.chip input:checked+span{background:var(--yellow);border-color:var(--orange);color:var(--ink)}
+.chip input:checked+span::before{content:'✓ '}
+.chip input:focus-visible+span{outline:2px solid var(--orange)}
+.consent{display:flex;gap:10px;align-items:flex-start;font-weight:400}.consent input{margin-top:4px;width:18px;height:18px}
+.filters{display:flex;flex-wrap:wrap;gap:10px}.filters input,.filters select{padding:10px 14px;flex:1 1 160px}
+table.kv th{font-size:12px;width:38%}table.kv td,table.kv th{padding:7px 6px}
 `;
 
 function layout({ title, member, flash, body }) {

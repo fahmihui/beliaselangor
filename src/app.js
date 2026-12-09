@@ -2,6 +2,9 @@ const express = require('express');
 const QRCode = require('qrcode');
 const auth = require('./auth');
 const svc = require('./programs');
+const members = require('./members');
+const pii = require('./pii');
+const PRIVACY_NOTICE = require('./privacy');
 const { currentToken, issueTicket, verifyToken, WINDOW_SECONDS } = require('./checkin');
 const { esc, fmtDate, layout, programCard } = require('./views');
 
@@ -13,6 +16,9 @@ const FLASH = {
   welcome: ['ok', 'Akaun anda telah dicipta.'],
   created: ['ok', 'Program telah dicipta.'],
   marked: ['ok', 'Kehadiran direkodkan.'],
+  profile: ['ok', 'Profil anda telah dikemas kini.'],
+  deleted: ['ok', 'Akaun anda telah dipadam.'],
+  needprofile: ['err', 'Sila lengkapkan profil anda sebelum mendaftar program.'],
 };
 
 function safeNext(n) {
@@ -24,6 +30,14 @@ function myt(local) {
   return local ? `${local}${local.length === 16 ? ':00' : ''}+08:00` : '';
 }
 
+// CSV that opens cleanly in Excel: BOM for UTF-8, and formula-looking cells
+// prefixed so Excel doesn't execute them.
+function sendCsv(res, filename, rows) {
+  const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = `'${s}`; return `"${s.replace(/"/g, '""')}"`; };
+  res.set('Cache-Control', 'no-store').type('text/csv').attachment(filename)
+    .send('\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n'));
+}
+
 function createApp(db, { adminEmail = process.env.ADMIN_EMAIL, baseUrl = process.env.BASE_URL } = {}) {
   const app = express();
   app.disable('x-powered-by');
@@ -33,7 +47,10 @@ function createApp(db, { adminEmail = process.env.ADMIN_EMAIL, baseUrl = process
   app.use(auth.sessionMiddleware(db));
 
   const render = (req, res, title, body, flash, status = 200) => {
-    const f = flash || (FLASH[req.query.m] && { type: FLASH[req.query.m][0], msg: FLASH[req.query.m][1] });
+    let f = flash || (FLASH[req.query.m] && { type: FLASH[req.query.m][0], msg: FLASH[req.query.m][1] });
+    if (!f && req.member && !members.isProfileComplete(req.member) && !req.path.startsWith('/profil')) {
+      body = `<div class="flash ok">Profil anda belum lengkap. <a href="/profil">Lengkapkan profil</a> untuk mendaftar program.</div>${body}`;
+    }
     res.status(status).type('html').send(layout({ title, member: req.member, flash: f, body }));
   };
   const err = (msg) => ({ type: 'err', msg });
@@ -51,44 +68,93 @@ function createApp(db, { adminEmail = process.env.ADMIN_EMAIL, baseUrl = process
 
   app.get('/', (req, res) => res.redirect('/program'));
 
-  // ---------- Accounts (minimal; to be replaced/extended by member accounts work) ----------
-  const accountForm = (action, next, signup, values = {}) => `<div class="split">
-<div class="card soft intro"><img src="/logo-mbs.png" alt="Logo Majlis Belia Negeri Selangor" width="88" height="88" style="display:block;margin-bottom:14px"><p class="eyebrow">Platform rasmi belia Selangor</p><h1>Ekosistem Belia</h1>
-<p class="lead">Daftar program, rekod kehadiran, kumpul mata.</p>
+  // ---------- Accounts and member profile ----------
+  const ref = members.referenceData(db);
+  const opt = (value, label, current) => `<option value="${esc(value)}"${String(current ?? '') === String(value) ? ' selected' : ''}>${esc(label)}</option>`;
+
+  // Profile fields shared by sign-up and "Kemas kini profil".
+  // v: submitted values or the stored profile (codes, not ids).
+  const profileFields = (v, { signup = false, icMasked = null, needConsent = false } = {}) => {
+    const chosen = new Set([].concat(v.interests ?? []).map((i) => (typeof i === 'string' ? i : i.code)));
+    const aff = v.affiliate ?? '';
+    return `<fieldset><legend>Maklumat peribadi</legend>
+<label>Nama penuh (seperti dalam MyKad)<input name="name" required maxlength="120" value="${esc(v.name)}" autocomplete="name"></label>
+${icMasked
+    ? `<label>No. MyKad<input value="${esc(icMasked)}" disabled><span class="hint">No. IC tidak boleh diubah sendiri. Hubungi urus setia MBS jika tersilap.</span></label>`
+    : `<label>No. MyKad<input name="ic" required inputmode="numeric" placeholder="010203-10-1234" pattern="[0-9\\- ]{12,14}" value="${esc(v.ic)}" autocomplete="off">
+<span class="hint">Untuk mengesahkan keahlian dan umur. Disimpan secara tersulit.</span></label>`}
+<div class="two"><label>Jantina<select name="gender" required>${opt('', 'Pilih', v.gender)}${ref.genders.map(([c, n]) => opt(c, n, v.gender)).join('')}</select></label>
+<label>No. telefon<input name="phone" inputmode="tel" maxlength="30" placeholder="012-345 6789" value="${esc(v.phone)}" autocomplete="tel"></label></div>
+</fieldset>
+<fieldset><legend>Keahlian MBS</legend>
+<label>Daerah<select name="district" required>${opt('', 'Pilih daerah', v.district)}${ref.districts.map((d) => opt(d.code, d.name, v.district)).join('')}</select></label>
+<label>Badan gabungan / bersekutu<select name="affiliate" id="aff">${opt('', 'Tiada (ahli individu)', aff)}
+<optgroup label="Ahli Gabungan">${ref.affiliates.filter((a) => a.kind === 'gabungan').map((a) => opt(a.code, a.name, aff)).join('')}</optgroup>
+<optgroup label="Badan Bersekutu">${ref.affiliates.filter((a) => a.kind === 'bersekutu').map((a) => opt(a.code, a.name, aff)).join('')}</optgroup>
+${opt('lain', 'Lain-lain (nyatakan)', aff)}</select></label>
+<label id="aff-other"${aff === 'lain' ? '' : ' hidden'}>Nama badan<input name="affiliate_other" maxlength="120" value="${esc(v.affiliate_other)}"></label>
+</fieldset>
+<fieldset><legend>Maklumat pendidikan</legend>
+<label>Tahap pendidikan tertinggi / semasa<select name="education_level">${opt('', 'Pilih', v.education_level)}${ref.educationLevels.map(([c, n]) => opt(c, n, v.education_level)).join('')}</select></label>
+<div class="two"><label>Institusi / sekolah<input name="institution" maxlength="120" value="${esc(v.institution)}"></label>
+<label>Bidang pengajian<input name="field_of_study" maxlength="120" value="${esc(v.field_of_study)}"></label></div>
+</fieldset>
+<fieldset><legend>Minat &amp; kecenderungan</legend><p class="hint" style="margin:0 0 8px">Pilih seberapa banyak. Kami gunakan untuk mencadangkan program yang sesuai.</p>
+<div class="chips">${ref.interests.map((i) => `<label class="chip"><input type="checkbox" name="interests" value="${esc(i.code)}"${chosen.has(i.code) ? ' checked' : ''}><span>${esc(i.name)}</span></label>`).join('')}</div>
+</fieldset>
+${signup || needConsent ? `<label class="consent"><input type="checkbox" name="consent" value="1" required${v.consent ? ' checked' : ''}>
+<span>Saya telah membaca <a href="/privasi" target="_blank">Notis Privasi</a> dan bersetuju MBS memproses data peribadi saya bagi tujuan yang dinyatakan.</span></label>` : ''}
+<script>(function(){var s=document.getElementById('aff'),o=document.getElementById('aff-other');if(s)s.onchange=function(){o.hidden=s.value!=='lain'}})()</script>`;
+  };
+
+  const intro = `<div class="card soft intro"><img src="/logo-mbs.png" alt="Logo Majlis Belia Negeri Selangor" width="88" height="88" style="display:block;margin-bottom:14px"><p class="eyebrow">Platform rasmi belia Selangor</p><h1>Ekosistem Belia</h1>
+<p class="lead">Belia Selangor Teguh &amp; Mara Bersama.</p>
 <div class="card"><h3 style="margin:0 0 4px">Program MBS</h3><p class="muted small" style="margin:0">Lihat dan daftar program belia di seluruh Selangor.</p></div>
 <div class="card"><h3 style="margin:0 0 4px">Daftar masuk QR</h3><p class="muted small" style="margin:0">Imbas kod QR di lokasi program untuk merekod kehadiran.</p></div>
-<div class="card" style="margin:0"><h3 style="margin:0 0 4px">Mata ganjaran</h3><p class="muted small" style="margin:0">Setiap kehadiran menambah mata untuk ditebus kelak.</p></div></div>
-<div class="card"><h1 style="text-transform:none;font-size:28px">${signup ? 'Daftar Ahli Baru' : 'Log Masuk'}</h1>
-<p class="muted" style="margin-top:0">${signup ? 'Cipta akaun untuk menyertai program MBS.' : 'Akses akaun ahli anda.'}</p>
-<form class="stack" method="post" action="${action}"><input type="hidden" name="next" value="${esc(next)}">
-${signup ? `<input name="name" required placeholder="Nama penuh" aria-label="Nama penuh" value="${esc(values.name)}">
-<input name="phone" placeholder="No. telefon" aria-label="No. telefon" value="${esc(values.phone)}">` : ''}
-<input type="email" name="email" required placeholder="E-mel" aria-label="E-mel" value="${esc(values.email)}">
-<input type="password" name="password" required placeholder="Kata laluan${signup ? ' (min. 8 aksara)' : ''}" aria-label="Kata laluan" minlength="${signup ? 8 : 1}">
-<button class="block">${signup ? 'Daftar' : 'Log Masuk'}</button></form>
-<div class="card soft" style="margin:16px 0 0;text-align:center"><p style="margin:0 0 10px;font-weight:600">${signup ? 'Sudah ada akaun?' : 'Belum ada akaun?'}</p>
-${signup ? `<a class="btn dark" href="/log-masuk?next=${encodeURIComponent(next)}">Log Masuk</a>`
-    : `<a class="btn dark" href="/daftar-akaun?next=${encodeURIComponent(next)}">Daftar Ahli Baru</a>`}</div></div></div>`;
+<div class="card"><h3 style="margin:0 0 4px">Mata ganjaran</h3><p class="muted small" style="margin:0">Setiap kehadiran menambah mata untuk ditebus kelak.</p></div>
+<div class="card" style="margin:0"><h3 style="margin:0 0 4px">Data anda dilindungi</h3><p class="muted small" style="margin:0">No. IC disimpan secara tersulit dan tidak dipaparkan kepada sesiapa. <a href="/privasi">Notis Privasi</a></p></div></div>`;
 
-  app.get('/daftar-akaun', (req, res) => render(req, res, 'Daftar ahli', accountForm('/daftar-akaun', safeNext(req.query.next), true)));
+  const loginForm = (next, values = {}) => `<div class="split">${intro}
+<div class="card"><h1 style="text-transform:none;font-size:28px">Log Masuk</h1><p class="muted" style="margin-top:0">Akses akaun ahli anda.</p>
+<form class="stack" method="post" action="/log-masuk"><input type="hidden" name="next" value="${esc(next)}">
+<input type="email" name="email" required placeholder="E-mel" aria-label="E-mel" value="${esc(values.email)}" autocomplete="email">
+<input type="password" name="password" required placeholder="Kata laluan" aria-label="Kata laluan" autocomplete="current-password">
+<button class="block">Log Masuk</button></form>
+<div class="card soft" style="margin:16px 0 0;text-align:center"><p style="margin:0 0 10px;font-weight:600">Belum ada akaun?</p>
+<a class="btn dark" href="/daftar-akaun?next=${encodeURIComponent(next)}">Daftar Ahli Baru</a></div></div></div>`;
+
+  const signupForm = (next, values = {}) => `<div class="split">${intro}
+<div class="card"><h1 style="text-transform:none;font-size:28px">Daftar Ahli Baru</h1><p class="muted" style="margin-top:0">Satu akaun untuk semua program MBS. Ambil masa kira-kira 2 minit.</p>
+<form class="stack" method="post" action="/daftar-akaun"><input type="hidden" name="next" value="${esc(next)}">
+${profileFields(values, { signup: true })}
+<fieldset><legend>Log masuk</legend>
+<label>E-mel<input type="email" name="email" required value="${esc(values.email)}" autocomplete="email"></label>
+<label>Kata laluan (min. 8 aksara)<input type="password" name="password" required minlength="8" autocomplete="new-password"></label></fieldset>
+<button class="block">Daftar</button></form>
+<div class="card soft" style="margin:16px 0 0;text-align:center"><p style="margin:0 0 10px;font-weight:600">Sudah ada akaun?</p>
+<a class="btn dark" href="/log-masuk?next=${encodeURIComponent(next)}">Log Masuk</a></div></div></div>`;
+
+  app.get('/daftar-akaun', (req, res) => render(req, res, 'Daftar ahli', signupForm(safeNext(req.query.next))));
   app.post('/daftar-akaun', (req, res) => {
     const next = safeNext(req.body.next);
     try {
       const role = adminEmail && req.body.email?.trim().toLowerCase() === adminEmail.toLowerCase() ? 'admin' : 'member';
-      const id = auth.createMember(db, { ...req.body, role });
+      const profile = members.parseProfile(db, req.body, { requireConsent: true });
+      const id = auth.createMember(db, { ...req.body, role }, profile);
       auth.setSessionCookie(res, auth.createSession(db, id), req.secure);
       res.redirect(next + (next.includes('?') ? '&' : '?') + 'm=welcome');
     } catch (e) {
       if (!(e instanceof auth.UserError)) throw e;
-      render(req, res, 'Daftar ahli', accountForm('/daftar-akaun', next, true, req.body), err(e.message), 400);
+      const { password, ic, ...keep } = req.body; // never echo the password; IC kept so they can fix a typo
+      render(req, res, 'Daftar ahli', signupForm(next, { ...keep, ic }), err(e.message), 400);
     }
   });
 
-  app.get('/log-masuk', (req, res) => render(req, res, 'Log masuk', accountForm('/log-masuk', safeNext(req.query.next), false)));
+  app.get('/log-masuk', (req, res) => render(req, res, 'Log masuk', loginForm(safeNext(req.query.next))));
   app.post('/log-masuk', (req, res) => {
     const next = safeNext(req.body.next);
     const m = auth.login(db, req.body.email, req.body.password);
-    if (!m) return render(req, res, 'Log masuk', accountForm('/log-masuk', next, false, req.body), err('E-mel atau kata laluan salah.'), 401);
+    if (!m) return render(req, res, 'Log masuk', loginForm(next, req.body), err('E-mel atau kata laluan salah.'), 401);
     auth.setSessionCookie(res, auth.createSession(db, m.id), req.secure);
     res.redirect(next);
   });
@@ -99,27 +165,92 @@ ${signup ? `<a class="btn dark" href="/log-masuk?next=${encodeURIComponent(next)
     res.redirect('/program');
   });
 
+  // Stored profile -> form values (codes).
+  const profileValues = (p) => ({
+    name: p.name, phone: p.phone, gender: p.gender, district: p.district_code,
+    affiliate: p.affiliate_code || (p.affiliate_other ? 'lain' : ''), affiliate_other: p.affiliate_other,
+    education_level: p.education_level, institution: p.institution, field_of_study: p.field_of_study, interests: p.interests,
+  });
+
+  const profilePage = (p, next, values) => `<p class="eyebrow">Akaun ahli</p><h1>Profil saya</h1>
+${members.isProfileComplete(p) ? '' : '<p class="lead">Lengkapkan profil anda untuk mendaftar program MBS.</p>'}
+<div class="card" style="max-width:720px"><form class="stack" method="post" action="/profil"><input type="hidden" name="next" value="${esc(next)}">
+${profileFields(values, { icMasked: p.ic_last4 ? pii.maskIc(p.ic_last4) : null, needConsent: !p.consent_at })}
+<button class="block">Simpan profil</button></form></div>`;
+
+  app.get('/profil', requireMember, (req, res) => {
+    const p = members.getProfile(db, req.member.id);
+    render(req, res, 'Profil saya', profilePage(p, safeNext(req.query.next || '/akaun'), profileValues(p)));
+  });
+  app.post('/profil', requireMember, (req, res) => {
+    const next = safeNext(req.body.next || '/akaun');
+    try {
+      members.updateProfile(db, req.member.id, req.body);
+      res.redirect(next + (next.includes('?') ? '&' : '?') + 'm=profile');
+    } catch (e) {
+      if (!(e instanceof auth.UserError)) throw e;
+      render(req, res, 'Profil saya', profilePage(members.getProfile(db, req.member.id), next, req.body), err(e.message), 400);
+    }
+  });
+
+  const genderName = (g) => ref.genders.find(([c]) => c === g)?.[1] || '';
+  const eduName = (c) => ref.educationLevels.find(([k]) => k === c)?.[1] || '';
+
   app.get('/akaun', requireMember, (req, res) => {
     const regs = svc.myRegistrations(db, req.member.id);
     const ledger = svc.pointsHistory(db, req.member.id);
     const balance = svc.pointsBalance(db, req.member.id);
+    const p = members.getProfile(db, req.member.id);
+    const recs = members.isProfileComplete(p) ? members.recommendedPrograms(db, req.member.id, { limit: 3 }) : [];
+    const row = (k, v) => `<tr><th style="width:38%">${k}</th><td>${v || '<span class="muted">-</span>'}</td></tr>`;
     render(req, res, 'Akaun saya', `
-<p class="eyebrow">Akaun ahli</p><h1>${esc(req.member.name)}</h1>
-<div class="card soft"><div class="eyebrow">Baki mata ganjaran</div><div class="big">${balance}</div></div>
-<div class="card"><h2>Program saya</h2>${regs.length ? `<table><tr><th>Program</th><th>Tarikh</th><th>Status</th></tr>
+<p class="eyebrow">Akaun ahli</p><h1>${esc(p.name)}</h1>
+<div class="split">
+<div class="card soft" style="margin:0"><div class="eyebrow">Baki mata ganjaran</div><div class="big">${balance}</div></div>
+<div class="card" style="margin:0"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Profil</h2><a class="btn secondary" style="padding:6px 14px" href="/profil">Kemas kini</a></div>
+${members.isProfileComplete(p) ? `<table class="kv">${row('No. MyKad', esc(pii.maskIc(p.ic_last4)))}${row('Jantina', esc(genderName(p.gender)))}
+${row('Daerah', esc(p.district_name))}${row('Badan', esc(p.affiliate_name || p.affiliate_other || 'Ahli individu'))}
+${row('Pendidikan', esc([eduName(p.education_level), p.field_of_study, p.institution].filter(Boolean).join(', ')))}
+${row('Minat', p.interests.map((i) => `<span class="pill">${esc(i.name)}</span>`).join(' '))}</table>`
+    : '<p>Profil anda belum lengkap. <a href="/profil">Lengkapkan sekarang</a> untuk mendaftar program.</p>'}</div></div>
+${recs.length ? `<h2 style="margin-top:24px">Program untuk anda</h2><div class="grid">${recs.map(programCard).join('')}</div>` : ''}
+<div class="card" style="margin-top:14px"><h2>Program saya</h2>${regs.length ? `<table><tr><th>Program</th><th>Tarikh</th><th>Status</th></tr>
 ${regs.map((r) => `<tr><td><a href="/program/${esc(r.slug)}">${esc(r.title)}</a></td><td>${esc(fmtDate(r.starts_at))}</td>
 <td>${r.status === 'attended' ? '<span class="pill ok">Hadir</span>' : '<span class="pill">Berdaftar</span>'}</td></tr>`).join('')}</table>`
       : '<p class="muted">Belum ada. <a href="/program">Lihat program</a>.</p>'}</div>
 <div class="card"><h2>Sejarah mata</h2>${ledger.length ? `<table><tr><th>Tarikh</th><th>Butiran</th><th>Mata</th></tr>
 ${ledger.map((l) => `<tr><td>${esc(fmtDate(l.created_at.replace(' ', 'T') + (l.created_at.includes('Z') ? '' : 'Z')))}</td><td>${esc(l.reason)}</td>
-<td>${l.delta > 0 ? '+' : ''}${l.delta}</td></tr>`).join('')}</table>` : '<p class="muted">Hadir program untuk kumpul mata.</p>'}</div>`);
+<td>${l.delta > 0 ? '+' : ''}${l.delta}</td></tr>`).join('')}</table>` : '<p class="muted">Hadir program untuk kumpul mata.</p>'}</div>
+<div class="card soft"><h2>Data peribadi anda</h2><p class="muted small" style="margin-top:0">Di bawah Akta Perlindungan Data Peribadi 2010, anda boleh melihat, membetulkan dan memadam data anda. <a href="/privasi">Notis Privasi</a></p>
+<div class="row"><a class="btn secondary" href="/akaun/data.json">Muat turun data saya</a><a class="btn secondary" href="/akaun/padam">Padam akaun</a></div></div>`);
   });
+
+  app.get('/akaun/data.json', requireMember, (req, res) => {
+    res.set('Cache-Control', 'no-store').attachment('data-saya-mbs.json').json(members.exportData(db, req.member.id));
+  });
+
+  const deletePage = `<div class="card" style="max-width:560px"><h1 style="text-transform:none">Padam akaun</h1>
+<p>Nama, e-mel, telefon, No. IC, profil dan minat anda akan dipadam serta-merta. Rekod kehadiran dan mata disimpan tanpa nama untuk statistik program dan tidak boleh dipulihkan.</p>
+<form class="stack" method="post" action="/akaun/padam"><label>Masukkan kata laluan untuk sahkan<input type="password" name="password" required autocomplete="current-password"></label>
+<button>Padam akaun saya</button></form><p><a href="/akaun">Batal</a></p></div>`;
+  app.get('/akaun/padam', requireMember, (req, res) => render(req, res, 'Padam akaun', deletePage));
+  app.post('/akaun/padam', requireMember, (req, res) => {
+    if (!auth.login(db, req.member.email, req.body.password)) return render(req, res, 'Padam akaun', deletePage, err('Kata laluan salah.'), 401);
+    members.deleteAccount(db, req.member.id);
+    auth.clearSessionCookie(res);
+    res.redirect('/program?m=deleted');
+  });
+
+  app.get('/privasi', (req, res) => render(req, res, 'Notis Privasi', PRIVACY_NOTICE));
 
   // ---------- Program listing and registration ----------
   app.get('/program', (req, res) => {
     const list = svc.listPrograms(db);
+    const recs = req.member && members.isProfileComplete(req.member) ? members.recommendedPrograms(db, req.member.id) : [];
     render(req, res, 'Program', `<p class="eyebrow">Program &amp; acara</p><h1>Program MBS</h1>
 <p class="lead">Sertai program belia, imbas QR semasa hadir, kumpul mata ganjaran.</p>
+${recs.length ? `<h2>Disyorkan untuk anda</h2><p class="muted small" style="margin-top:-6px">Berdasarkan minat dan daerah dalam <a href="/profil">profil anda</a>.</p>
+<div class="grid">${recs.map(programCard).join('')}</div><h2 style="margin-top:18px">Semua program</h2>` : ''}
 ${list.length ? `<div class="grid">${list.map(programCard).join('')}</div>` : '<p class="muted">Tiada program dibuka buat masa ini.</p>'}`);
   });
 
@@ -139,7 +270,8 @@ ${list.length ? `<div class="grid">${list.map(programCard).join('')}</div>` : '<
     else action = `<form method="post" action="/program/${esc(p.slug)}/daftar"><button>Daftar program ini</button></form>`;
     render(req, res, p.title, `<div class="card"><p class="eyebrow">Program MBS</p><h1 style="text-transform:none">${esc(p.title)}</h1>
 <p><strong>Bila:</strong> ${esc(fmtDate(p.starts_at))} hingga ${esc(fmtDate(p.ends_at))}<br>
-<strong>Di mana:</strong> ${esc(p.location)}</p>
+<strong>Di mana:</strong> ${esc(p.location)}${p.district_name ? ` · Daerah ${esc(p.district_name)}` : ''}</p>
+${members.programInterests(db, p.id).map((i) => `<span class="pill">${esc(i.name)}</span>`).join(' ')}
 <p>${p.points ? `<span class="pill pts">+${p.points} mata bila hadir</span> ` : ''}
 ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat</span>` : ''}</p>
 <div style="white-space:pre-wrap">${esc(p.description)}</div><hr>${action}
@@ -149,6 +281,9 @@ ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat<
   app.post('/program/:slug/daftar', requireMember, handle((req, res) => {
     const p = svc.getProgram(db, req.params.slug);
     if (!p) throw new auth.UserError('Program tidak dijumpai.');
+    if (!members.isProfileComplete(req.member)) {
+      return res.redirect(`/profil?m=needprofile&next=${encodeURIComponent(`/program/${p.slug}`)}`);
+    }
     svc.register(db, p.id, req.member.id);
     res.redirect(`/program/${p.slug}?m=registered`);
   }));
@@ -186,7 +321,7 @@ ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat<
 
   app.get('/admin', (req, res) => {
     const list = svc.listPrograms(db, { includeAll: true });
-    render(req, res, 'Admin', `<p class="eyebrow">Papan pentadbir</p><h1>Urus program</h1><p><a class="btn" href="/admin/program/baru">+ Program baru</a></p>
+    render(req, res, 'Admin', `<p class="eyebrow">Papan pentadbir</p><h1>Urus program</h1><p class="row"><a class="btn" href="/admin/program/baru">+ Program baru</a><a class="btn secondary" href="/admin/ahli">Senarai ahli</a></p>
 <div class="card"><table><tr><th>Program</th><th>Tarikh</th><th>Status</th><th>Daftar</th><th></th></tr>
 ${list.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}</td><td>${esc(p.status)}</td>
 <td>${p.registered}${p.capacity != null ? `/${p.capacity}` : ''}</td><td><a href="/admin/program/${p.id}">Urus</a></td></tr>`).join('')}</table></div>`);
@@ -196,6 +331,9 @@ ${list.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}<
 <label>Tajuk<input name="title" required value="${esc(v.title)}"></label>
 <label>Penerangan<textarea name="description" rows="5">${esc(v.description)}</textarea></label>
 <label>Lokasi<input name="location" value="${esc(v.location)}"></label>
+<label>Peringkat<select name="district">${opt('', 'Negeri (semua daerah)', v.district)}${ref.districts.map((d) => opt(d.code, `Daerah ${d.name}`, v.district)).join('')}</select></label>
+<fieldset><legend>Minat berkaitan</legend><p class="hint" style="margin:0 0 8px">Program ini akan dicadangkan kepada ahli yang memilih minat ini.</p>
+<div class="chips">${ref.interests.map((i) => `<label class="chip"><input type="checkbox" name="interests" value="${esc(i.code)}"${[].concat(v.interests ?? []).includes(i.code) ? ' checked' : ''}><span>${esc(i.name)}</span></label>`).join('')}</div></fieldset>
 <label>Mula (waktu Malaysia)<input type="datetime-local" name="starts_at" required value="${esc(v.starts_at)}"></label>
 <label>Tamat (waktu Malaysia)<input type="datetime-local" name="ends_at" required value="${esc(v.ends_at)}"></label>
 <label>Kapasiti (kosongkan jika tiada had)<input type="number" min="1" name="capacity" value="${esc(v.capacity)}"></label>
@@ -224,9 +362,10 @@ ${list.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}<
 <p><a class="btn" href="/admin/program/${p.id}/qr" target="_blank">Buka skrin QR daftar masuk</a>
 <a class="btn secondary" href="/admin/program/${p.id}/peserta.csv">Muat turun senarai (CSV)</a>
 <a class="btn secondary" href="/program/${esc(p.slug)}">Halaman awam</a></p>
-<div class="card"><strong>${people.length}</strong> berdaftar · <strong>${attended}</strong> hadir · ${p.points} mata setiap peserta</div>
-<div class="card"><table><tr><th>Nama</th><th>E-mel</th><th>Telefon</th><th>Status</th><th></th></tr>
-${people.map((a) => `<tr><td>${esc(a.name)}${a.walk_in ? ' <span class="pill">walk-in</span>' : ''}</td><td>${esc(a.email)}</td><td>${esc(a.phone)}</td>
+<div class="card"><strong>${people.length}</strong> berdaftar · <strong>${attended}</strong> hadir · ${p.points} mata setiap peserta
+· <strong>${members.matchingMemberCount(db, p.id)}</strong> ahli berminat${p.district_name ? ` di Daerah ${esc(p.district_name)}` : ''}</div>
+<div class="card"><table><tr><th>Nama</th><th>Daerah</th><th>Badan</th><th>Telefon</th><th>Status</th><th></th></tr>
+${people.map((a) => `<tr><td>${esc(a.name)}${a.walk_in ? ' <span class="pill">walk-in</span>' : ''}<div class="muted small">${esc(a.email)}</div></td><td>${esc(a.district_name)}</td><td class="small">${esc(a.affiliate_name)}</td><td>${esc(a.phone)}</td>
 <td>${a.status === 'attended' ? '<span class="pill ok">Hadir</span>' : 'Berdaftar'}</td>
 <td>${a.status === 'attended' ? '' : `<form method="post" action="/admin/program/${p.id}/hadir/${a.member_id}"><button class="secondary" style="padding:4px 10px">Tanda hadir</button></form>`}</td></tr>`).join('')}
 </table></div>`);
@@ -240,11 +379,42 @@ ${people.map((a) => `<tr><td>${esc(a.name)}${a.walk_in ? ' <span class="pill">wa
   app.get('/admin/program/:id/peserta.csv', (req, res) => {
     const p = svc.getProgram(db, req.params.id);
     if (!p) return res.sendStatus(404);
-    // Prefix formula-looking cells so Excel doesn't execute them.
-    const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = `'${s}`; return `"${s.replace(/"/g, '""')}"`; };
-    const rows = [['Nama', 'E-mel', 'Telefon', 'Status', 'Walk-in', 'Masa daftar masuk']]
-      .concat(svc.attendees(db, p.id).map((a) => [a.name, a.email, a.phone, a.status, a.walk_in ? 'Ya' : '', a.checked_in_at]));
-    res.type('text/csv').attachment(`peserta-${p.slug}.csv`).send('﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n'));
+    const rows = [['Nama', 'E-mel', 'Telefon', 'Jantina', 'Daerah', 'Badan', 'Status', 'Walk-in', 'Masa daftar masuk']]
+      .concat(svc.attendees(db, p.id).map((a) => [a.name, a.email, a.phone, a.gender, a.district_name, a.affiliate_name,
+        a.status, a.walk_in ? 'Ya' : '', a.checked_in_at]));
+    sendCsv(res, `peserta-${p.slug}.csv`, rows);
+  });
+
+  // Member directory. Shows IC as last 4 digits only; no export of IC at all.
+  const memberFilters = (q) => ({
+    district: q.district || '', affiliate: q.affiliate || '', interest: q.interest || '', gender: q.gender || '',
+    q: String(q.q || '').slice(0, 60),
+  });
+  app.get('/admin/ahli', (req, res) => {
+    const f = memberFilters(req.query);
+    const list = members.listMembers(db, f);
+    const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
+    render(req, res, 'Senarai ahli', `<p class="eyebrow">Papan pentadbir</p><h1>Senarai ahli</h1>
+<form class="card filters" method="get" action="/admin/ahli">
+<input name="q" placeholder="Cari nama atau e-mel" value="${esc(f.q)}">
+<select name="district">${opt('', 'Semua daerah', f.district)}${ref.districts.map((d) => opt(d.code, d.name, f.district)).join('')}</select>
+<select name="affiliate">${opt('', 'Semua badan', f.affiliate)}${opt('individu', 'Ahli individu', f.affiliate)}${ref.affiliates.map((a) => opt(a.code, a.name, f.affiliate)).join('')}</select>
+<select name="interest">${opt('', 'Semua minat', f.interest)}${ref.interests.map((i) => opt(i.code, i.name, f.interest)).join('')}</select>
+<select name="gender">${opt('', 'Semua jantina', f.gender)}${ref.genders.map(([c, n]) => opt(c, n, f.gender)).join('')}</select>
+<button>Tapis</button></form>
+<p class="row"><strong>${list.length}</strong> ahli <a class="btn secondary" style="padding:6px 14px" href="/admin/ahli.csv${qs ? `?${qs}` : ''}">Muat turun CSV</a></p>
+<div class="card" style="overflow-x:auto"><table><tr><th>Nama</th><th>MyKad</th><th>Umur</th><th>Jantina</th><th>Daerah</th><th>Badan</th><th>Minat</th></tr>
+${list.map((m) => `<tr><td>${esc(m.name)}<div class="muted small">${esc(m.email)}</div></td><td class="small" style="white-space:nowrap">${esc(pii.maskIc(m.ic_last4))}</td>
+<td>${m.birth_date ? pii.ageOn(m.birth_date) : ''}</td><td>${esc(m.gender || '')}</td><td>${esc(m.district_name)}</td>
+<td class="small">${esc(m.affiliate_name || m.affiliate_other || (m.district_name ? 'Individu' : ''))}</td><td class="small">${esc(m.interests)}</td></tr>`).join('')}</table></div>`);
+  });
+
+  app.get('/admin/ahli.csv', (req, res) => {
+    const rows = [['Nama', 'E-mel', 'Telefon', 'Umur', 'Jantina', 'Daerah', 'Badan', 'Jenis badan', 'Pendidikan', 'Institusi', 'Bidang', 'Minat', 'Tarikh daftar']]
+      .concat(members.listMembers(db, memberFilters(req.query)).map((m) => [m.name, m.email, m.phone,
+        m.birth_date ? pii.ageOn(m.birth_date) : '', m.gender, m.district_name, m.affiliate_name || m.affiliate_other,
+        m.affiliate_kind, eduName(m.education_level), m.institution, m.field_of_study, m.interests, m.created_at]));
+    sendCsv(res, 'ahli-mbs.csv', rows);
   });
 
   // Venue screen: big QR that refreshes itself.

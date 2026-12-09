@@ -1,4 +1,7 @@
 const crypto = require('node:crypto');
+const { UserError } = require('./errors');
+const { tx } = require('./db');
+const members = require('./members');
 
 const SESSION_DAYS = 30;
 const COOKIE = 'mbs_sid';
@@ -17,20 +20,26 @@ function verifyPassword(pw, stored) {
   return expected.length === hash.length && crypto.timingSafeEqual(hash, expected);
 }
 
-function createMember(db, { name, email, phone, password, role = 'member' }) {
+// profile: values from members.parseProfile (sign-up form), or null for
+// accounts created by scripts/tests, which then have to complete it later.
+function createMember(db, { name, email, phone, password, role = 'member' }, profile = null) {
   name = String(name || '').trim();
   email = String(email || '').trim().toLowerCase();
   if (!name) throw new UserError('Sila isi nama.');
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new UserError('E-mel tidak sah.');
   if (!password || password.length < 8) throw new UserError('Kata laluan mesti sekurang-kurangnya 8 aksara.');
   if (db.prepare('SELECT 1 FROM members WHERE email = ?').get(email)) throw new UserError('E-mel sudah didaftarkan.');
-  const r = db.prepare('INSERT INTO members (name, email, phone, password_hash, role) VALUES (?,?,?,?,?)')
-    .run(name, email, phone || null, hashPassword(password), role);
-  return Number(r.lastInsertRowid);
+  return tx(db, () => {
+    const r = db.prepare('INSERT INTO members (name, email, phone, password_hash, role) VALUES (?,?,?,?,?)')
+      .run(name.slice(0, 120), email, String(phone || '').trim().slice(0, 30) || null, hashPassword(password), role);
+    const id = Number(r.lastInsertRowid);
+    if (profile) members.writeProfile(db, id, profile);
+    return id;
+  });
 }
 
 function login(db, email, password) {
-  const m = db.prepare('SELECT * FROM members WHERE email = ?').get(String(email || '').trim().toLowerCase());
+  const m = db.prepare('SELECT * FROM members WHERE email = ? AND deleted_at IS NULL').get(String(email || '').trim().toLowerCase());
   if (!m || !verifyPassword(password || '', m.password_hash)) return null;
   return m;
 }
@@ -53,8 +62,9 @@ function parseCookies(header = '') {
 
 // Express middleware: attaches req.member (or null).
 function sessionMiddleware(db) {
-  const find = db.prepare(`SELECT m.id, m.name, m.email, m.role FROM sessions s
-    JOIN members m ON m.id = s.member_id WHERE s.id = ? AND s.expires_at > ?`);
+  const find = db.prepare(`SELECT m.id, m.name, m.email, m.role, m.ic_hash, m.gender, m.district_id, m.consent_at
+    FROM sessions s JOIN members m ON m.id = s.member_id
+    WHERE s.id = ? AND s.expires_at > ? AND m.deleted_at IS NULL`);
   return (req, res, next) => {
     const sid = parseCookies(req.headers.cookie)[COOKIE];
     req.member = sid ? find.get(sid, new Date().toISOString()) || null : null;
@@ -71,8 +81,6 @@ function setSessionCookie(res, sid, secure) {
 function clearSessionCookie(res) {
   res.setHeader('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
 }
-
-class UserError extends Error {}
 
 module.exports = {
   hashPassword, verifyPassword, createMember, login, createSession,

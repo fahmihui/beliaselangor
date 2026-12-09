@@ -106,7 +106,8 @@ test('HTTP: sign up via QR scan, get checked in, see points', async () => {
     // 2. Create account, follow redirect back to check-in
     r = await fetch(`${base}/daftar-akaun`, {
       method: 'POST', redirect: 'manual',
-      body: new URLSearchParams({ name: 'Baru', email: 'baru@x.my', password: 'password1', next }),
+      body: new URLSearchParams({ name: 'Baru', email: 'baru@x.my', password: 'password1', next,
+        ic: '030405-10-1235', gender: 'L', district: 'klang', consent: '1' }),
     });
     assert.equal(r.status, 302);
     const cookie = r.headers.get('set-cookie').split(';')[0];

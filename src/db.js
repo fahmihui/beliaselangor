@@ -9,17 +9,48 @@ const SCHEMA = `
 PRAGMA foreign_keys = ON;
 PRAGMA journal_mode = WAL;
 
--- Minimal member account. ASSUMPTION: the member-accounts work will extend
--- this table (IC number, district/daerah, affiliate body, etc.). Kept small on
--- purpose so registration and points have something to hang off.
+-- Reference tables. Seeded from src/reference.js on every start (upsert by code).
+CREATE TABLE IF NOT EXISTS districts (
+  id   INTEGER PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS affiliates (
+  id     INTEGER PRIMARY KEY,
+  code   TEXT NOT NULL UNIQUE,
+  name   TEXT NOT NULL,
+  kind   TEXT NOT NULL CHECK (kind IN ('gabungan','bersekutu')),
+  active INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS interests (
+  id     INTEGER PRIMARY KEY,
+  code   TEXT NOT NULL UNIQUE,
+  name   TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1
+);
+
+-- Member account and profile.
+-- Personal data (PDPA): the IC number is never stored in clear. ic_enc is
+-- AES-256-GCM ciphertext, ic_hash a keyed HMAC used only to block duplicate
+-- accounts, ic_last4 is what staff see. See src/pii.js.
+-- Profile fields are nullable so accounts made before profiles existed (and
+-- test fixtures) still load; the app asks those members to complete them.
 CREATE TABLE IF NOT EXISTS members (
-  id            INTEGER PRIMARY KEY,
-  name          TEXT NOT NULL,
-  email         TEXT NOT NULL UNIQUE COLLATE NOCASE,
-  phone         TEXT,
-  password_hash TEXT NOT NULL,
-  role          TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('member','admin')),
-  created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+  id              INTEGER PRIMARY KEY,
+  name            TEXT NOT NULL,
+  email           TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  phone           TEXT,
+  password_hash   TEXT NOT NULL,
+  role            TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('member','admin')),
+  created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS member_interests (
+  member_id   INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  interest_id INTEGER NOT NULL REFERENCES interests(id) ON DELETE CASCADE,
+  PRIMARY KEY (member_id, interest_id)
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -42,6 +73,13 @@ CREATE TABLE IF NOT EXISTS programs (
   status         TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('draft','published','closed','cancelled')),
   checkin_secret TEXT NOT NULL,          -- seeds the rotating QR token
   created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Interests a program serves; used to recommend programs to members.
+CREATE TABLE IF NOT EXISTS program_interests (
+  program_id  INTEGER NOT NULL REFERENCES programs(id) ON DELETE CASCADE,
+  interest_id INTEGER NOT NULL REFERENCES interests(id) ON DELETE CASCADE,
+  PRIMARY KEY (program_id, interest_id)
 );
 
 CREATE TABLE IF NOT EXISTS registrations (
@@ -73,12 +111,62 @@ CREATE TABLE IF NOT EXISTS points_ledger (
 
 CREATE INDEX IF NOT EXISTS idx_ledger_member ON points_ledger(member_id);
 CREATE INDEX IF NOT EXISTS idx_reg_member ON registrations(member_id);
+CREATE INDEX IF NOT EXISTS idx_mi_interest ON member_interests(interest_id);
 `;
+
+// Columns added after v0.1. Added with ALTER TABLE so databases created by the
+// first version upgrade in place. SQLite can't add UNIQUE or FK columns with
+// constraints enforced the same way, so uniqueness is an index below.
+const ADDED_COLUMNS = {
+  members: [
+    ['ic_enc', 'TEXT'],            // encrypted IC (src/pii.js)
+    ['ic_hash', 'TEXT'],           // HMAC of IC, for duplicate check only
+    ['ic_last4', 'TEXT'],
+    ['birth_date', 'TEXT'],        // YYYY-MM-DD, derived from IC
+    ["gender", "TEXT CHECK (gender IN ('L','P'))"],
+    ['district_id', 'INTEGER REFERENCES districts(id)'],
+    ['affiliate_id', 'INTEGER REFERENCES affiliates(id)'],  // NULL = individu
+    ['affiliate_other', 'TEXT'],   // free text when their body isn't listed
+    ['education_level', 'TEXT'],   // code from EDUCATION_LEVELS
+    ['institution', 'TEXT'],
+    ['field_of_study', 'TEXT'],
+    ['consent_version', 'TEXT'],   // privacy notice version agreed to
+    ['consent_at', 'TEXT'],
+    ['updated_at', 'TEXT'],
+    ['deleted_at', 'TEXT'],        // set when the member deletes their account
+  ],
+  programs: [
+    ['district_id', 'INTEGER REFERENCES districts(id)'],   // NULL = peringkat negeri
+  ],
+};
+
+function migrate(db) {
+  for (const [table, cols] of Object.entries(ADDED_COLUMNS)) {
+    const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+    for (const [name, type] of cols) if (!have.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+  }
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_members_ic ON members(ic_hash) WHERE ic_hash IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_members_district ON members(district_id);
+    CREATE INDEX IF NOT EXISTS idx_members_affiliate ON members(affiliate_id);`);
+}
+
+function seedReference(db) {
+  const ref = require('./reference');
+  const d = db.prepare('INSERT INTO districts (code, name) VALUES (?,?) ON CONFLICT(code) DO UPDATE SET name=excluded.name');
+  const a = db.prepare(`INSERT INTO affiliates (code, name, kind) VALUES (?,?,?)
+    ON CONFLICT(code) DO UPDATE SET name=excluded.name, kind=excluded.kind`);
+  const i = db.prepare('INSERT INTO interests (code, name) VALUES (?,?) ON CONFLICT(code) DO UPDATE SET name=excluded.name');
+  for (const r of ref.DISTRICTS) d.run(...r);
+  for (const r of ref.AFFILIATES) a.run(...r);
+  for (const r of ref.INTERESTS) i.run(...r);
+}
 
 function openDb(file = process.env.DB_FILE || path.join(__dirname, '..', 'data', 'mbs.db')) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec(SCHEMA);
+  migrate(db);
+  seedReference(db);
   return db;
 }
 
