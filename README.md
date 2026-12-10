@@ -49,7 +49,8 @@ Demo logins after seeding: `admin@beliaselangor.com` / `katalaluan123`, `ahli@co
 |---|---|
 | `PORT` | HTTP port (default 3000) |
 | `DB_FILE` | SQLite file (default `data/mbs.db`) |
-| `ADMIN_EMAIL` | Whoever signs up with this e-mail becomes admin |
+| `ADMIN_EMAIL` | Admin e-mail. With `ADMIN_PASSWORD` set, the account is created at startup (name from `ADMIN_NAME`); otherwise whoever signs up with it becomes admin |
+| `ADMIN_PASSWORD` | Password for that first admin account (change it after the first login) |
 | `BASE_URL` | Public URL put in the QR, e.g. `https://ahli.beliaselangor.com` |
 | `PII_KEY` | **Required in production.** 64 hex chars (`openssl rand -hex 32`) used to encrypt IC numbers. Keep a copy somewhere safe outside the server: if it is lost, stored IC numbers cannot be read. Never commit it. |
 | `ANTHROPIC_API_KEY` | Claude API key for forum moderation (from platform.claude.com). Without it, every forum post waits for an admin. |
@@ -63,7 +64,7 @@ beliaselangor.com is on Hostinger. Its plans can run Node.js web apps (Node 18, 
 1. In hPanel, create a subdomain as its own website, e.g. `ahli.beliaselangor.com`. Keep the WordPress site where it is.
 2. **Websites → Create site → Web App**, choose that subdomain, and import this GitHub repository. Each push to the chosen branch then redeploys.
 3. Start command: `npm start`. Set environment variables: `NODE_ENV=production`, `PII_KEY=<openssl rand -hex 32>`, `ANTHROPIC_API_KEY=<key>`, `BASE_URL=https://ahli.beliaselangor.com`, `ADMIN_EMAIL=<your e-mail>`, and **`DB_FILE` pointing outside the deploy folder**, e.g. `/home/<user>/mbs-data/mbs.db`.
-4. Sign up with the `ADMIN_EMAIL` address to become the first admin.
+4. Set `ADMIN_PASSWORD` too, so the admin account exists from the first start, then log in with `ADMIN_EMAIL`.
 
 Why `DB_FILE` matters: Hostinger replaces everything under `hbuilds/` on each deploy, so the default `data/mbs.db` would be wiped. Back the file up regularly (hPanel backups or a cron copy). If MBS later needs several servers, move from SQLite to Hostinger's MySQL.
 

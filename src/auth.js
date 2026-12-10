@@ -38,6 +38,16 @@ function createMember(db, { name, email, phone, password, role = 'member' }, pro
   });
 }
 
+// First admin for a fresh install, from ADMIN_EMAIL + ADMIN_PASSWORD, so the
+// account exists before anyone can sign up with that e-mail. A staff account
+// has no member profile. Does nothing once the e-mail is registered.
+function ensureAdmin(db, { email, password, name = 'Urus Setia MBS' } = {}) {
+  if (!email || !password) return null;
+  const found = db.prepare('SELECT id FROM members WHERE email = ?').get(String(email).trim().toLowerCase());
+  if (found) return null;
+  return createMember(db, { name, email, password, role: 'admin' });
+}
+
 function login(db, email, password) {
   const m = db.prepare('SELECT * FROM members WHERE email = ? AND deleted_at IS NULL').get(String(email || '').trim().toLowerCase());
   if (!m || !verifyPassword(password || '', m.password_hash)) return null;
@@ -83,6 +93,6 @@ function clearSessionCookie(res) {
 }
 
 module.exports = {
-  hashPassword, verifyPassword, createMember, login, createSession,
+  hashPassword, verifyPassword, createMember, ensureAdmin, login, createSession,
   sessionMiddleware, setSessionCookie, clearSessionCookie, UserError,
 };
