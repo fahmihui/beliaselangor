@@ -1,0 +1,22 @@
+{
+  "name": "mbs-pemilihan",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Portal Pemilihan Majlis Belia Negeri Selangor (pemilihan.beliaselangor.com)",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fahmihui/beliaselangor.git"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "multer": "^2.0.2"
+  }
+}
