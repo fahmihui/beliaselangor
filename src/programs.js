@@ -1,6 +1,7 @@
 const crypto = require('node:crypto');
 const { tx } = require('./db');
-const { UserError } = require('./auth');
+const { UserError } = require('./errors');
+const { setProgramInterests } = require('./members');
 const { verifyToken, verifyTicket, checkinOpen } = require('./checkin');
 
 function slugify(s) {
@@ -22,13 +23,20 @@ function createProgram(db, p) {
   let slug = slugify(title), n = 1;
   while (db.prepare('SELECT 1 FROM programs WHERE slug = ?').get(slug)) slug = `${slugify(title)}-${++n}`;
 
-  const r = db.prepare(`INSERT INTO programs
-    (slug, title, description, location, starts_at, ends_at, capacity, points, allow_walk_in, status, checkin_secret)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(
-    slug, title, String(p.description || ''), String(p.location || ''),
-    starts.toISOString(), ends.toISOString(), capacity, points,
-    p.allow_walk_in ? 1 : 0, p.status || 'published', crypto.randomBytes(32).toString('hex'));
-  return Number(r.lastInsertRowid);
+  // Optional: a district program (only that daerah's members see it recommended).
+  const districtId = p.district ? db.prepare('SELECT id FROM districts WHERE code = ?').get(String(p.district))?.id ?? null : null;
+
+  return tx(db, () => {
+    const r = db.prepare(`INSERT INTO programs
+      (slug, title, description, location, starts_at, ends_at, capacity, points, allow_walk_in, status, checkin_secret, district_id)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      slug, title, String(p.description || ''), String(p.location || ''),
+      starts.toISOString(), ends.toISOString(), capacity, points,
+      p.allow_walk_in ? 1 : 0, p.status || 'published', crypto.randomBytes(32).toString('hex'), districtId);
+    const id = Number(r.lastInsertRowid);
+    setProgramInterests(db, id, p.interests);
+    return id;
+  });
 }
 
 const COUNT_SQL = `(SELECT COUNT(*) FROM registrations r WHERE r.program_id = p.id AND r.status != 'cancelled')`;
@@ -41,7 +49,8 @@ function listPrograms(db, { includeAll = false, nowIso = new Date().toISOString(
 
 function getProgram(db, idOrSlug) {
   const col = /^\d+$/.test(String(idOrSlug)) ? 'id' : 'slug';
-  return db.prepare(`SELECT p.*, ${COUNT_SQL} AS registered FROM programs p WHERE p.${col} = ?`).get(idOrSlug) || null;
+  return db.prepare(`SELECT p.*, ${COUNT_SQL} AS registered, d.name AS district_name
+    FROM programs p LEFT JOIN districts d ON d.id = p.district_id WHERE p.${col} = ?`).get(idOrSlug) || null;
 }
 
 function getRegistration(db, programId, memberId) {
@@ -136,8 +145,11 @@ function myRegistrations(db, memberId) {
 }
 
 function attendees(db, programId) {
-  return db.prepare(`SELECT r.*, m.name, m.email, m.phone FROM registrations r
-    JOIN members m ON m.id = r.member_id WHERE r.program_id = ? AND r.status != 'cancelled'
+  return db.prepare(`SELECT r.*, m.name, m.email, m.phone, m.gender, d.name AS district_name,
+      COALESCE(a.name, m.affiliate_other) AS affiliate_name
+    FROM registrations r JOIN members m ON m.id = r.member_id
+    LEFT JOIN districts d ON d.id = m.district_id LEFT JOIN affiliates a ON a.id = m.affiliate_id
+    WHERE r.program_id = ? AND r.status != 'cancelled'
     ORDER BY m.name`).all(programId);
 }
 

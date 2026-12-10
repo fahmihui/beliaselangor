@@ -12,7 +12,7 @@ const CSS = `
 /* MBS brand palette: #ea272e red, #e93721 red-orange, #ef990d orange, #fbec05 yellow, #ffffff.
    --deep is a darker shade of the brand red for hover and dark buttons (derived, not from the brand list). */
 :root{--red:#ea272e;--redorange:#e93721;--orange:#ef990d;--yellow:#fbec05;--deep:#b3161c;--ink:#1a1414;--muted:#6b5f5a;--bg:#fffdf8;--card:#fff;--line:#f4dcd2;--soft:#fff7e6;--field:#fbf6f2}
-*{box-sizing:border-box}
+*{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0;min-height:100vh;background-attachment:fixed;font:16px/1.55 Figtree,ui-sans-serif,system-ui,sans-serif;color:var(--ink);background:var(--bg);
   background-image:radial-gradient(circle at 10% 0%,#fff3c4 0,transparent 38%),radial-gradient(circle at 100% 25%,#ffe6d6 0,transparent 35%)}
 a{color:var(--red)}
@@ -44,7 +44,7 @@ button:hover,.btn:hover{background:var(--deep)}
 button.secondary,.btn.secondary{background:transparent;color:var(--redorange);border:1px solid var(--redorange);border-radius:16px}
 button.secondary:hover,.btn.secondary:hover{background:#fff0ea}
 button.block,.btn.block{width:100%;font-size:17px;padding:14px}
-form.stack{display:grid;gap:12px}label{display:grid;gap:6px;font-weight:600;font-size:14px}
+form.stack{display:grid;gap:12px;min-width:0}form.stack input:not([type=checkbox]),form.stack select,form.stack textarea{width:100%;max-width:100%;min-width:0}label{display:grid;gap:6px;font-weight:600;font-size:14px}
 input,textarea,select{font:16px Figtree,system-ui,sans-serif;padding:14px 18px;border:1px solid rgba(226,232,240,.9);background:var(--field);border-radius:24px;color:#0f172a}
 textarea{border-radius:16px}input:focus,textarea:focus,select:focus{outline:2px solid var(--orange);border-color:transparent}
 .flash{padding:12px 16px;border-radius:16px;margin-bottom:14px;font-weight:600}.flash.err{background:#fde8e4;color:#8a1c06}.flash.ok{background:#fff6b8;color:var(--ink)}
@@ -53,11 +53,75 @@ table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:10px 8px;
 .pcard h3{margin:4px 0 6px;font-size:18px}.pcard h3 a{color:var(--ink);text-decoration:none}
 .pcard .date{color:var(--redorange);font-weight:700;font-size:13px}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+fieldset{border:1px solid var(--line);border-radius:16px;padding:14px 16px 16px;margin:0;display:grid;gap:12px;min-width:0}
+legend{font-weight:800;font-size:12px;letter-spacing:1.6px;text-transform:uppercase;color:var(--red);padding:0 6px}
+.hint{font-weight:400;font-size:13px;color:var(--muted)}
+.two{display:grid;gap:12px;grid-template-columns:1fr 1fr}@media(max-width:560px){.two{grid-template-columns:1fr}}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;cursor:pointer;font-weight:600;font-size:14px}
+.chip input{position:absolute;opacity:0;pointer-events:none}
+.chip span{padding:8px 14px;border-radius:99px;border:1px solid var(--line);background:var(--field)}
+.chip input:checked+span{background:var(--yellow);border-color:var(--orange);color:var(--ink)}
+.chip input:checked+span::before{content:'✓ '}
+.chip input:focus-visible+span{outline:2px solid var(--orange)}
+.consent{display:flex;gap:10px;align-items:flex-start;font-weight:400}.consent input{margin-top:4px;width:18px;height:18px}
+.filters{display:flex;flex-wrap:wrap;gap:10px}.filters input,.filters select{padding:10px 14px;flex:1 1 160px}
+/* forum */
+.post .body{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:10px}
+.hiddenpost{border-style:dashed;background:#fffaf5}
+.pill.warn{background:#fde8e4;color:#8a1c06}
+details.report{margin-top:8px}details.report summary{cursor:pointer;color:var(--muted);font-size:13px}
+details.report form{margin-top:8px}details.report select{padding:8px 12px}
+ol.path{margin:0 0 8px;padding-left:0;list-style:none;display:grid;gap:6px}
+ol.path li{display:flex;gap:10px;align-items:baseline}ol.path b{min-width:52px;color:var(--deep);font-weight:900}
+ol.track li.done b{color:#2b7a2b}ol.track li:not(.done){opacity:.75}
+ol.stages{display:flex;gap:0;list-style:none;padding:0;margin:8px 0 16px;flex-wrap:wrap}
+ol.stages li{flex:1 1 120px;padding:10px 12px;text-align:center;font-weight:700;font-size:13px;background:#f6ece6;color:var(--muted);border-right:2px solid #fff}
+ol.stages li:first-child{border-radius:16px 0 0 16px}ol.stages li:last-child{border-radius:0 16px 16px 0;border:0}
+ol.stages li.done{background:var(--yellow);color:var(--ink)}
+ul.team{padding-left:18px;margin:0 0 12px}ul.team li{margin:4px 0}
+/* header avatar: name shows on hover or keyboard focus */
+.avatar{position:relative;display:inline-grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--red);color:#fff!important;
+  font-weight:800;font-size:14px;letter-spacing:.5px;text-decoration:none;box-shadow:0 0 0 3px var(--yellow)}
+.avatar:hover,.avatar:focus-visible{background:var(--deep);outline:none}
+.avatar::after{content:attr(data-name);position:absolute;top:calc(100% + 10px);right:0;white-space:nowrap;background:var(--ink);color:#fff;
+  font-size:13px;font-weight:600;letter-spacing:0;padding:6px 10px;border-radius:10px;opacity:0;pointer-events:none;transform:translateY(-4px);transition:.15s}
+.avatar:hover::after,.avatar:focus-visible::after{opacity:1;transform:none}
+table.kv th{font-size:12px;width:38%}table.kv td,/* forum */
+.post .body{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:10px}
+.hiddenpost{border-style:dashed;background:#fffaf5}
+.pill.warn{background:#fde8e4;color:#8a1c06}
+details.report{margin-top:8px}details.report summary{cursor:pointer;color:var(--muted);font-size:13px}
+details.report form{margin-top:8px}details.report select{padding:8px 12px}
+ol.path{margin:0 0 8px;padding-left:0;list-style:none;display:grid;gap:6px}
+ol.path li{display:flex;gap:10px;align-items:baseline}ol.path b{min-width:52px;color:var(--deep);font-weight:900}
+ol.track li.done b{color:#2b7a2b}ol.track li:not(.done){opacity:.75}
+ol.stages{display:flex;gap:0;list-style:none;padding:0;margin:8px 0 16px;flex-wrap:wrap}
+ol.stages li{flex:1 1 120px;padding:10px 12px;text-align:center;font-weight:700;font-size:13px;background:#f6ece6;color:var(--muted);border-right:2px solid #fff}
+ol.stages li:first-child{border-radius:16px 0 0 16px}ol.stages li:last-child{border-radius:0 16px 16px 0;border:0}
+ol.stages li.done{background:var(--yellow);color:var(--ink)}
+ul.team{padding-left:18px;margin:0 0 12px}ul.team li{margin:4px 0}
+/* header avatar: name shows on hover or keyboard focus */
+.avatar{position:relative;display:inline-grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--red);color:#fff!important;
+  font-weight:800;font-size:14px;letter-spacing:.5px;text-decoration:none;box-shadow:0 0 0 3px var(--yellow)}
+.avatar:hover,.avatar:focus-visible{background:var(--deep);outline:none}
+.avatar::after{content:attr(data-name);position:absolute;top:calc(100% + 10px);right:0;white-space:nowrap;background:var(--ink);color:#fff;
+  font-size:13px;font-weight:600;letter-spacing:0;padding:6px 10px;border-radius:10px;opacity:0;pointer-events:none;transform:translateY(-4px);transition:.15s}
+.avatar:hover::after,.avatar:focus-visible::after{opacity:1;transform:none}
+table.kv th{padding:7px 6px}
 `;
+
+// Avatar initials: first letters of the first two words, skipping
+// bin/binti/a/l/a/p style connectors (no photo upload yet).
+function initials(name) {
+  const skip = new Set(['bin', 'binti', 'bt', 'bte', 'b.', 'a/l', 'a/p', 'al', 'ap', 'anak', 'ak', 'd/o', 's/o']);
+  const words = String(name || '').trim().split(/\s+/).filter((w) => !skip.has(w.toLowerCase()));
+  return (words.slice(0, 2).map((w) => [...w][0]).join('') || '?').toUpperCase();
+}
 
 function layout({ title, member, flash, body }) {
   const nav = member
-    ? `<a href="/akaun">${esc(member.name)}</a>${member.role === 'admin' ? ' <a href="/admin">Admin</a>' : ''}
+    ? `${member.role === 'admin' ? '<a href="/admin">Admin</a>' : ''}<a class="avatar" href="/akaun" aria-label="Akaun saya: ${esc(member.name)}" data-name="${esc(member.name)}">${esc(initials(member.name))}</a>
        <form method="post" action="/log-keluar" style="display:inline"><button class="secondary" style="padding:6px 14px">Log keluar</button></form>`
     : `<a href="/log-masuk">Log masuk</a> <a class="btn dark" style="padding:8px 16px" href="/daftar-akaun">Daftar ahli</a>`;
   return `<!doctype html><html lang="ms"><head><meta charset="utf-8">
@@ -65,7 +129,7 @@ function layout({ title, member, flash, body }) {
 <link rel="icon" href="/favicon.png"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800;900&display=swap" rel="stylesheet"><title>${esc(title)} · Majlis Belia Negeri Selangor</title>
 <style>${CSS}</style></head><body>
-<header><div class="in"><a class="brand" href="/program"><img src="/logo-mbs.png" alt="" width="44" height="44"><span><small>Platform rasmi</small><b>Majlis Belia Negeri Selangor</b></span></a><a href="/program">Program</a>${nav}</div></header>
+<header><div class="in"><a class="brand" href="/program"><img src="/logo-mbs.png" alt="" width="44" height="44"><span><small>Platform rasmi</small><b>Majlis Belia Negeri Selangor</b></span></a><a href="/program">Program</a><a href="/forum">Forum</a>${nav}</div></header>
 <main>${flash ? `<div class="flash ${flash.type}">${esc(flash.msg)}</div>` : ''}${body}</main></body></html>`;
 }
 
@@ -78,4 +142,4 @@ ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat<
 ${full ? ' <span class="pill">Penuh</span>' : ''}</p></div>`;
 }
 
-module.exports = { esc, fmtDate, layout, programCard, TZ };
+module.exports = { esc, fmtDate, layout, programCard, initials, TZ };

@@ -2,6 +2,12 @@ const express = require('express');
 const QRCode = require('qrcode');
 const auth = require('./auth');
 const svc = require('./programs');
+const members = require('./members');
+const pii = require('./pii');
+const PRIVACY_NOTICE = require('./privacy');
+const forum = require('./forum');
+const moderation = require('./moderation');
+const rewards = require('./rewards');
 const { currentToken, issueTicket, verifyToken, WINDOW_SECONDS } = require('./checkin');
 const { esc, fmtDate, layout, programCard } = require('./views');
 
@@ -13,6 +19,17 @@ const FLASH = {
   welcome: ['ok', 'Akaun anda telah dicipta.'],
   created: ['ok', 'Program telah dicipta.'],
   marked: ['ok', 'Kehadiran direkodkan.'],
+  profile: ['ok', 'Profil anda telah dikemas kini.'],
+  deleted: ['ok', 'Akaun anda telah dipadam.'],
+  needprofile: ['err', 'Sila lengkapkan profil anda sebelum mendaftar program.'],
+  needprofileforum: ['err', 'Sila lengkapkan profil anda sebelum menulis di forum.'],
+  posted: ['ok', 'Hantaran anda telah disemak dan dipaparkan.'],
+  pendingpost: ['ok', 'Hantaran anda sedang disemak dan akan dipaparkan selepas lulus.'],
+  heldpost: ['err', 'Hantaran anda ditahan untuk semakan urus setia kerana mungkin melanggar garis panduan forum.'],
+  reported: ['ok', 'Terima kasih. Laporan anda telah dihantar kepada urus setia.'],
+  moderated: ['ok', 'Keputusan disimpan.'],
+  proposed: ['ok', 'Cadangan inisiatif dihantar. Urus setia MBS akan menilainya.'],
+  joined: ['ok', 'Anda kini ahli pasukan inisiatif ini.'],
 };
 
 function safeNext(n) {
@@ -24,7 +41,23 @@ function myt(local) {
   return local ? `${local}${local.length === 16 ? ':00' : ''}+08:00` : '';
 }
 
-function createApp(db, { adminEmail = process.env.ADMIN_EMAIL, baseUrl = process.env.BASE_URL } = {}) {
+// CSV that opens cleanly in Excel: BOM for UTF-8, and formula-looking cells
+// prefixed so Excel doesn't execute them.
+function sendCsv(res, filename, rows) {
+  const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = `'${s}`; return `"${s.replace(/"/g, '""')}"`; };
+  res.set('Cache-Control', 'no-store').type('text/csv').attachment(filename)
+    .send('\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n'));
+}
+
+// moderator: function that checks a post (src/moderation.js); tests pass a fake.
+// sweepMs: how often to retry posts whose AI check could not run (0 = off).
+function createApp(db, {
+  adminEmail = process.env.ADMIN_EMAIL, baseUrl = process.env.BASE_URL,
+  moderator = moderation.moderate, sweepMs = 0,
+} = {}) {
+  if (sweepMs > 0) {
+    setInterval(() => forum.sweepPending(db, moderator).catch((e) => console.error('[forum] sweep failed', e)), sweepMs).unref();
+  }
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -33,7 +66,10 @@ function createApp(db, { adminEmail = process.env.ADMIN_EMAIL, baseUrl = process
   app.use(auth.sessionMiddleware(db));
 
   const render = (req, res, title, body, flash, status = 200) => {
-    const f = flash || (FLASH[req.query.m] && { type: FLASH[req.query.m][0], msg: FLASH[req.query.m][1] });
+    let f = flash || (FLASH[req.query.m] && { type: FLASH[req.query.m][0], msg: FLASH[req.query.m][1] });
+    if (!f && req.member && !members.isProfileComplete(req.member) && !req.path.startsWith('/profil')) {
+      body = `<div class="flash ok">Profil anda belum lengkap. <a href="/profil">Lengkapkan profil</a> untuk mendaftar program.</div>${body}`;
+    }
     res.status(status).type('html').send(layout({ title, member: req.member, flash: f, body }));
   };
   const err = (msg) => ({ type: 'err', msg });
@@ -51,44 +87,93 @@ function createApp(db, { adminEmail = process.env.ADMIN_EMAIL, baseUrl = process
 
   app.get('/', (req, res) => res.redirect('/program'));
 
-  // ---------- Accounts (minimal; to be replaced/extended by member accounts work) ----------
-  const accountForm = (action, next, signup, values = {}) => `<div class="split">
-<div class="card soft intro"><img src="/logo-mbs.png" alt="Logo Majlis Belia Negeri Selangor" width="88" height="88" style="display:block;margin-bottom:14px"><p class="eyebrow">Platform rasmi belia Selangor</p><h1>Ekosistem Belia</h1>
-<p class="lead">Daftar program, rekod kehadiran, kumpul mata.</p>
+  // ---------- Accounts and member profile ----------
+  const ref = members.referenceData(db);
+  const opt = (value, label, current) => `<option value="${esc(value)}"${String(current ?? '') === String(value) ? ' selected' : ''}>${esc(label)}</option>`;
+
+  // Profile fields shared by sign-up and "Kemas kini profil".
+  // v: submitted values or the stored profile (codes, not ids).
+  const profileFields = (v, { signup = false, icMasked = null, needConsent = false } = {}) => {
+    const chosen = new Set([].concat(v.interests ?? []).map((i) => (typeof i === 'string' ? i : i.code)));
+    const aff = v.affiliate ?? '';
+    return `<fieldset><legend>Maklumat peribadi</legend>
+<label>Nama penuh (seperti dalam MyKad)<input name="name" required maxlength="120" value="${esc(v.name)}" autocomplete="name"></label>
+${icMasked
+    ? `<label>No. MyKad<input value="${esc(icMasked)}" disabled><span class="hint">No. IC tidak boleh diubah sendiri. Hubungi urus setia MBS jika tersilap.</span></label>`
+    : `<label>No. MyKad<input name="ic" required inputmode="numeric" placeholder="010203-10-1234" pattern="[0-9\\- ]{12,14}" value="${esc(v.ic)}" autocomplete="off">
+<span class="hint">Untuk mengesahkan keahlian dan umur. Disimpan secara tersulit.</span></label>`}
+<div class="two"><label>Jantina<select name="gender" required>${opt('', 'Pilih', v.gender)}${ref.genders.map(([c, n]) => opt(c, n, v.gender)).join('')}</select></label>
+<label>No. telefon<input name="phone" inputmode="tel" maxlength="30" placeholder="012-345 6789" value="${esc(v.phone)}" autocomplete="tel"></label></div>
+</fieldset>
+<fieldset><legend>Keahlian MBS</legend>
+<label>Daerah<select name="district" required>${opt('', 'Pilih daerah', v.district)}${ref.districts.map((d) => opt(d.code, d.name, v.district)).join('')}</select></label>
+<label>Badan gabungan / bersekutu<select name="affiliate" id="aff">${opt('', 'Tiada (ahli individu)', aff)}
+<optgroup label="Ahli Gabungan">${ref.affiliates.filter((a) => a.kind === 'gabungan').map((a) => opt(a.code, a.name, aff)).join('')}</optgroup>
+<optgroup label="Badan Bersekutu">${ref.affiliates.filter((a) => a.kind === 'bersekutu').map((a) => opt(a.code, a.name, aff)).join('')}</optgroup>
+${opt('lain', 'Lain-lain (nyatakan)', aff)}</select></label>
+<label id="aff-other"${aff === 'lain' ? '' : ' hidden'}>Nama badan<input name="affiliate_other" maxlength="120" value="${esc(v.affiliate_other)}"></label>
+</fieldset>
+<fieldset><legend>Maklumat pendidikan</legend>
+<label>Tahap pendidikan tertinggi / semasa<select name="education_level">${opt('', 'Pilih', v.education_level)}${ref.educationLevels.map(([c, n]) => opt(c, n, v.education_level)).join('')}</select></label>
+<div class="two"><label>Institusi / sekolah<input name="institution" maxlength="120" value="${esc(v.institution)}"></label>
+<label>Bidang pengajian<input name="field_of_study" maxlength="120" value="${esc(v.field_of_study)}"></label></div>
+</fieldset>
+<fieldset><legend>Minat &amp; kecenderungan</legend><p class="hint" style="margin:0 0 8px">Pilih seberapa banyak. Kami gunakan untuk mencadangkan program yang sesuai.</p>
+<div class="chips">${ref.interests.map((i) => `<label class="chip"><input type="checkbox" name="interests" value="${esc(i.code)}"${chosen.has(i.code) ? ' checked' : ''}><span>${esc(i.name)}</span></label>`).join('')}</div>
+</fieldset>
+${signup || needConsent ? `<label class="consent"><input type="checkbox" name="consent" value="1" required${v.consent ? ' checked' : ''}>
+<span>Saya telah membaca <a href="/privasi" target="_blank">Notis Privasi</a> dan bersetuju MBS memproses data peribadi saya bagi tujuan yang dinyatakan.</span></label>` : ''}
+<script>(function(){var s=document.getElementById('aff'),o=document.getElementById('aff-other');if(s)s.onchange=function(){o.hidden=s.value!=='lain'}})()</script>`;
+  };
+
+  const intro = `<div class="card soft intro"><img src="/logo-mbs.png" alt="Logo Majlis Belia Negeri Selangor" width="88" height="88" style="display:block;margin-bottom:14px"><p class="eyebrow">Platform rasmi belia Selangor</p><h1>Ekosistem Belia</h1>
+<p class="lead">Belia Selangor Teguh &amp; Mara Bersama.</p>
 <div class="card"><h3 style="margin:0 0 4px">Program MBS</h3><p class="muted small" style="margin:0">Lihat dan daftar program belia di seluruh Selangor.</p></div>
 <div class="card"><h3 style="margin:0 0 4px">Daftar masuk QR</h3><p class="muted small" style="margin:0">Imbas kod QR di lokasi program untuk merekod kehadiran.</p></div>
-<div class="card" style="margin:0"><h3 style="margin:0 0 4px">Mata ganjaran</h3><p class="muted small" style="margin:0">Setiap kehadiran menambah mata untuk ditebus kelak.</p></div></div>
-<div class="card"><h1 style="text-transform:none;font-size:28px">${signup ? 'Daftar Ahli Baru' : 'Log Masuk'}</h1>
-<p class="muted" style="margin-top:0">${signup ? 'Cipta akaun untuk menyertai program MBS.' : 'Akses akaun ahli anda.'}</p>
-<form class="stack" method="post" action="${action}"><input type="hidden" name="next" value="${esc(next)}">
-${signup ? `<input name="name" required placeholder="Nama penuh" aria-label="Nama penuh" value="${esc(values.name)}">
-<input name="phone" placeholder="No. telefon" aria-label="No. telefon" value="${esc(values.phone)}">` : ''}
-<input type="email" name="email" required placeholder="E-mel" aria-label="E-mel" value="${esc(values.email)}">
-<input type="password" name="password" required placeholder="Kata laluan${signup ? ' (min. 8 aksara)' : ''}" aria-label="Kata laluan" minlength="${signup ? 8 : 1}">
-<button class="block">${signup ? 'Daftar' : 'Log Masuk'}</button></form>
-<div class="card soft" style="margin:16px 0 0;text-align:center"><p style="margin:0 0 10px;font-weight:600">${signup ? 'Sudah ada akaun?' : 'Belum ada akaun?'}</p>
-${signup ? `<a class="btn dark" href="/log-masuk?next=${encodeURIComponent(next)}">Log Masuk</a>`
-    : `<a class="btn dark" href="/daftar-akaun?next=${encodeURIComponent(next)}">Daftar Ahli Baru</a>`}</div></div></div>`;
+<div class="card"><h3 style="margin:0 0 4px">Mata ganjaran</h3><p class="muted small" style="margin:0">Setiap kehadiran menambah mata untuk ditebus kelak.</p></div>
+<div class="card" style="margin:0"><h3 style="margin:0 0 4px">Data anda dilindungi</h3><p class="muted small" style="margin:0">No. IC disimpan secara tersulit dan tidak dipaparkan kepada sesiapa. <a href="/privasi">Notis Privasi</a></p></div></div>`;
 
-  app.get('/daftar-akaun', (req, res) => render(req, res, 'Daftar ahli', accountForm('/daftar-akaun', safeNext(req.query.next), true)));
+  const loginForm = (next, values = {}) => `<div class="split">${intro}
+<div class="card"><h1 style="text-transform:none;font-size:28px">Log Masuk</h1><p class="muted" style="margin-top:0">Akses akaun ahli anda.</p>
+<form class="stack" method="post" action="/log-masuk"><input type="hidden" name="next" value="${esc(next)}">
+<input type="email" name="email" required placeholder="E-mel" aria-label="E-mel" value="${esc(values.email)}" autocomplete="email">
+<input type="password" name="password" required placeholder="Kata laluan" aria-label="Kata laluan" autocomplete="current-password">
+<button class="block">Log Masuk</button></form>
+<div class="card soft" style="margin:16px 0 0;text-align:center"><p style="margin:0 0 10px;font-weight:600">Belum ada akaun?</p>
+<a class="btn dark" href="/daftar-akaun?next=${encodeURIComponent(next)}">Daftar Ahli Baru</a></div></div></div>`;
+
+  const signupForm = (next, values = {}) => `<div class="split">${intro}
+<div class="card"><h1 style="text-transform:none;font-size:28px">Daftar Ahli Baru</h1><p class="muted" style="margin-top:0">Satu akaun untuk semua program MBS. Ambil masa kira-kira 2 minit.</p>
+<form class="stack" method="post" action="/daftar-akaun"><input type="hidden" name="next" value="${esc(next)}">
+${profileFields(values, { signup: true })}
+<fieldset><legend>Log masuk</legend>
+<label>E-mel<input type="email" name="email" required value="${esc(values.email)}" autocomplete="email"></label>
+<label>Kata laluan (min. 8 aksara)<input type="password" name="password" required minlength="8" autocomplete="new-password"></label></fieldset>
+<button class="block">Daftar</button></form>
+<div class="card soft" style="margin:16px 0 0;text-align:center"><p style="margin:0 0 10px;font-weight:600">Sudah ada akaun?</p>
+<a class="btn dark" href="/log-masuk?next=${encodeURIComponent(next)}">Log Masuk</a></div></div></div>`;
+
+  app.get('/daftar-akaun', (req, res) => render(req, res, 'Daftar ahli', signupForm(safeNext(req.query.next))));
   app.post('/daftar-akaun', (req, res) => {
     const next = safeNext(req.body.next);
     try {
       const role = adminEmail && req.body.email?.trim().toLowerCase() === adminEmail.toLowerCase() ? 'admin' : 'member';
-      const id = auth.createMember(db, { ...req.body, role });
+      const profile = members.parseProfile(db, req.body, { requireConsent: true });
+      const id = auth.createMember(db, { ...req.body, role }, profile);
       auth.setSessionCookie(res, auth.createSession(db, id), req.secure);
       res.redirect(next + (next.includes('?') ? '&' : '?') + 'm=welcome');
     } catch (e) {
       if (!(e instanceof auth.UserError)) throw e;
-      render(req, res, 'Daftar ahli', accountForm('/daftar-akaun', next, true, req.body), err(e.message), 400);
+      const { password, ic, ...keep } = req.body; // never echo the password; IC kept so they can fix a typo
+      render(req, res, 'Daftar ahli', signupForm(next, { ...keep, ic }), err(e.message), 400);
     }
   });
 
-  app.get('/log-masuk', (req, res) => render(req, res, 'Log masuk', accountForm('/log-masuk', safeNext(req.query.next), false)));
+  app.get('/log-masuk', (req, res) => render(req, res, 'Log masuk', loginForm(safeNext(req.query.next))));
   app.post('/log-masuk', (req, res) => {
     const next = safeNext(req.body.next);
     const m = auth.login(db, req.body.email, req.body.password);
-    if (!m) return render(req, res, 'Log masuk', accountForm('/log-masuk', next, false, req.body), err('E-mel atau kata laluan salah.'), 401);
+    if (!m) return render(req, res, 'Log masuk', loginForm(next, req.body), err('E-mel atau kata laluan salah.'), 401);
     auth.setSessionCookie(res, auth.createSession(db, m.id), req.secure);
     res.redirect(next);
   });
@@ -99,27 +184,92 @@ ${signup ? `<a class="btn dark" href="/log-masuk?next=${encodeURIComponent(next)
     res.redirect('/program');
   });
 
+  // Stored profile -> form values (codes).
+  const profileValues = (p) => ({
+    name: p.name, phone: p.phone, gender: p.gender, district: p.district_code,
+    affiliate: p.affiliate_code || (p.affiliate_other ? 'lain' : ''), affiliate_other: p.affiliate_other,
+    education_level: p.education_level, institution: p.institution, field_of_study: p.field_of_study, interests: p.interests,
+  });
+
+  const profilePage = (p, next, values) => `<p class="eyebrow">Akaun ahli</p><h1>Profil saya</h1>
+${members.isProfileComplete(p) ? '' : '<p class="lead">Lengkapkan profil anda untuk mendaftar program MBS.</p>'}
+<div class="card" style="max-width:720px"><form class="stack" method="post" action="/profil"><input type="hidden" name="next" value="${esc(next)}">
+${profileFields(values, { icMasked: p.ic_last4 ? pii.maskIc(p.ic_last4) : null, needConsent: !p.consent_at })}
+<button class="block">Simpan profil</button></form></div>`;
+
+  app.get('/profil', requireMember, (req, res) => {
+    const p = members.getProfile(db, req.member.id);
+    render(req, res, 'Profil saya', profilePage(p, safeNext(req.query.next || '/akaun'), profileValues(p)));
+  });
+  app.post('/profil', requireMember, (req, res) => {
+    const next = safeNext(req.body.next || '/akaun');
+    try {
+      members.updateProfile(db, req.member.id, req.body);
+      res.redirect(next + (next.includes('?') ? '&' : '?') + 'm=profile');
+    } catch (e) {
+      if (!(e instanceof auth.UserError)) throw e;
+      render(req, res, 'Profil saya', profilePage(members.getProfile(db, req.member.id), next, req.body), err(e.message), 400);
+    }
+  });
+
+  const genderName = (g) => ref.genders.find(([c]) => c === g)?.[1] || '';
+  const eduName = (c) => ref.educationLevels.find(([k]) => k === c)?.[1] || '';
+
   app.get('/akaun', requireMember, (req, res) => {
     const regs = svc.myRegistrations(db, req.member.id);
     const ledger = svc.pointsHistory(db, req.member.id);
     const balance = svc.pointsBalance(db, req.member.id);
+    const p = members.getProfile(db, req.member.id);
+    const recs = members.isProfileComplete(p) ? members.recommendedPrograms(db, req.member.id, { limit: 3 }) : [];
+    const row = (k, v) => `<tr><th style="width:38%">${k}</th><td>${v || '<span class="muted">-</span>'}</td></tr>`;
     render(req, res, 'Akaun saya', `
-<p class="eyebrow">Akaun ahli</p><h1>${esc(req.member.name)}</h1>
-<div class="card soft"><div class="eyebrow">Baki mata ganjaran</div><div class="big">${balance}</div></div>
-<div class="card"><h2>Program saya</h2>${regs.length ? `<table><tr><th>Program</th><th>Tarikh</th><th>Status</th></tr>
+<p class="eyebrow">Akaun ahli</p><h1>${esc(p.name)}</h1>
+<div class="split">
+<div class="card soft" style="margin:0"><div class="eyebrow">Baki mata ganjaran</div><div class="big">${balance}</div></div>
+<div class="card" style="margin:0"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Profil</h2><a class="btn secondary" style="padding:6px 14px" href="/profil">Kemas kini</a></div>
+${members.isProfileComplete(p) ? `<table class="kv">${row('No. MyKad', esc(pii.maskIc(p.ic_last4)))}${row('Jantina', esc(genderName(p.gender)))}
+${row('Daerah', esc(p.district_name))}${row('Badan', esc(p.affiliate_name || p.affiliate_other || 'Ahli individu'))}
+${row('Pendidikan', esc([eduName(p.education_level), p.field_of_study, p.institution].filter(Boolean).join(', ')))}
+${row('Minat', p.interests.map((i) => `<span class="pill">${esc(i.name)}</span>`).join(' '))}</table>`
+    : '<p>Profil anda belum lengkap. <a href="/profil">Lengkapkan sekarang</a> untuk mendaftar program.</p>'}</div></div>
+${recs.length ? `<h2 style="margin-top:24px">Program untuk anda</h2><div class="grid">${recs.map(programCard).join('')}</div>` : ''}
+<div class="card" style="margin-top:14px"><h2>Program saya</h2>${regs.length ? `<table><tr><th>Program</th><th>Tarikh</th><th>Status</th></tr>
 ${regs.map((r) => `<tr><td><a href="/program/${esc(r.slug)}">${esc(r.title)}</a></td><td>${esc(fmtDate(r.starts_at))}</td>
 <td>${r.status === 'attended' ? '<span class="pill ok">Hadir</span>' : '<span class="pill">Berdaftar</span>'}</td></tr>`).join('')}</table>`
       : '<p class="muted">Belum ada. <a href="/program">Lihat program</a>.</p>'}</div>
 <div class="card"><h2>Sejarah mata</h2>${ledger.length ? `<table><tr><th>Tarikh</th><th>Butiran</th><th>Mata</th></tr>
 ${ledger.map((l) => `<tr><td>${esc(fmtDate(l.created_at.replace(' ', 'T') + (l.created_at.includes('Z') ? '' : 'Z')))}</td><td>${esc(l.reason)}</td>
-<td>${l.delta > 0 ? '+' : ''}${l.delta}</td></tr>`).join('')}</table>` : '<p class="muted">Hadir program untuk kumpul mata.</p>'}</div>`);
+<td>${l.delta > 0 ? '+' : ''}${l.delta}</td></tr>`).join('')}</table>` : '<p class="muted">Hadir program untuk kumpul mata.</p>'}</div>
+<div class="card soft"><h2>Data peribadi anda</h2><p class="muted small" style="margin-top:0">Di bawah Akta Perlindungan Data Peribadi 2010, anda boleh melihat, membetulkan dan memadam data anda. <a href="/privasi">Notis Privasi</a></p>
+<div class="row"><a class="btn secondary" href="/akaun/data.json">Muat turun data saya</a><a class="btn secondary" href="/akaun/padam">Padam akaun</a></div></div>`);
   });
+
+  app.get('/akaun/data.json', requireMember, (req, res) => {
+    res.set('Cache-Control', 'no-store').attachment('data-saya-mbs.json').json(members.exportData(db, req.member.id));
+  });
+
+  const deletePage = `<div class="card" style="max-width:560px"><h1 style="text-transform:none">Padam akaun</h1>
+<p>Nama, e-mel, telefon, No. IC, profil dan minat anda akan dipadam serta-merta. Rekod kehadiran dan mata disimpan tanpa nama untuk statistik program dan tidak boleh dipulihkan.</p>
+<form class="stack" method="post" action="/akaun/padam"><label>Masukkan kata laluan untuk sahkan<input type="password" name="password" required autocomplete="current-password"></label>
+<button>Padam akaun saya</button></form><p><a href="/akaun">Batal</a></p></div>`;
+  app.get('/akaun/padam', requireMember, (req, res) => render(req, res, 'Padam akaun', deletePage));
+  app.post('/akaun/padam', requireMember, (req, res) => {
+    if (!auth.login(db, req.member.email, req.body.password)) return render(req, res, 'Padam akaun', deletePage, err('Kata laluan salah.'), 401);
+    members.deleteAccount(db, req.member.id);
+    auth.clearSessionCookie(res);
+    res.redirect('/program?m=deleted');
+  });
+
+  app.get('/privasi', (req, res) => render(req, res, 'Notis Privasi', PRIVACY_NOTICE));
 
   // ---------- Program listing and registration ----------
   app.get('/program', (req, res) => {
     const list = svc.listPrograms(db);
+    const recs = req.member && members.isProfileComplete(req.member) ? members.recommendedPrograms(db, req.member.id) : [];
     render(req, res, 'Program', `<p class="eyebrow">Program &amp; acara</p><h1>Program MBS</h1>
 <p class="lead">Sertai program belia, imbas QR semasa hadir, kumpul mata ganjaran.</p>
+${recs.length ? `<h2>Disyorkan untuk anda</h2><p class="muted small" style="margin-top:-6px">Berdasarkan minat dan daerah dalam <a href="/profil">profil anda</a>.</p>
+<div class="grid">${recs.map(programCard).join('')}</div><h2 style="margin-top:18px">Semua program</h2>` : ''}
 ${list.length ? `<div class="grid">${list.map(programCard).join('')}</div>` : '<p class="muted">Tiada program dibuka buat masa ini.</p>'}`);
   });
 
@@ -139,7 +289,8 @@ ${list.length ? `<div class="grid">${list.map(programCard).join('')}</div>` : '<
     else action = `<form method="post" action="/program/${esc(p.slug)}/daftar"><button>Daftar program ini</button></form>`;
     render(req, res, p.title, `<div class="card"><p class="eyebrow">Program MBS</p><h1 style="text-transform:none">${esc(p.title)}</h1>
 <p><strong>Bila:</strong> ${esc(fmtDate(p.starts_at))} hingga ${esc(fmtDate(p.ends_at))}<br>
-<strong>Di mana:</strong> ${esc(p.location)}</p>
+<strong>Di mana:</strong> ${esc(p.location)}${p.district_name ? ` · Daerah ${esc(p.district_name)}` : ''}</p>
+${members.programInterests(db, p.id).map((i) => `<span class="pill">${esc(i.name)}</span>`).join(' ')}
 <p>${p.points ? `<span class="pill pts">+${p.points} mata bila hadir</span> ` : ''}
 ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat</span>` : ''}</p>
 <div style="white-space:pre-wrap">${esc(p.description)}</div><hr>${action}
@@ -149,6 +300,9 @@ ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat<
   app.post('/program/:slug/daftar', requireMember, handle((req, res) => {
     const p = svc.getProgram(db, req.params.slug);
     if (!p) throw new auth.UserError('Program tidak dijumpai.');
+    if (!members.isProfileComplete(req.member)) {
+      return res.redirect(`/profil?m=needprofile&next=${encodeURIComponent(`/program/${p.slug}`)}`);
+    }
     svc.register(db, p.id, req.member.id);
     res.redirect(`/program/${p.slug}?m=registered`);
   }));
@@ -158,6 +312,220 @@ ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat<
     if (!p) throw new auth.UserError('Program tidak dijumpai.');
     svc.cancelRegistration(db, p.id, req.member.id);
     res.redirect(`/program/${p.slug}?m=cancelled`);
+  }));
+
+  // ---------- Community forum ----------
+  const POSTED = {
+    approved: 'posted', flagged: 'heldpost', pending: 'pendingpost', removed: 'heldpost',
+  };
+  const canPost = (m) => m && members.isProfileComplete(m);
+  const fmtDb = (s) => fmtDate(String(s).replace(' ', 'T') + (String(s).includes('Z') ? '' : 'Z'));
+  const labelText = (labels) => String(labels || '').split(',').filter(Boolean).map((l) => moderation.LABEL_NAMES[l] || l).join(', ');
+
+  const guidelines = `<div class="card soft"><h3 style="margin:0 0 6px">Garis panduan forum</h3>
+<p class="small muted" style="margin:0">Hormati semua ahli. Dilarang spam, iklan, penipuan (scam), kandungan lucah, kebencian kaum atau agama, buli, dan mendedahkan data peribadi seperti No. IC atau alamat. Setiap hantaran disemak oleh AI sebelum dipaparkan; hantaran yang meragukan disemak oleh urus setia MBS.</p></div>`;
+
+  const threadRow = (t) => `<tr><td><a href="/forum/t/${t.id}"><strong>${esc(t.title)}</strong></a>
+<div class="muted small">${esc(t.author)} · <a href="/forum/k/${esc(t.category_code)}">${esc(t.category_name)}</a></div></td>
+<td class="small" style="white-space:nowrap">${t.replies} balasan</td><td class="small muted" style="white-space:nowrap">${esc(fmtDb(t.last_post_at))}</td></tr>`;
+
+  const newButton = (req, cat) => (canPost(req.member)
+    ? `<a class="btn" href="/forum/baru${cat ? `?k=${esc(cat)}` : ''}">+ Topik baru</a>`
+    : req.member ? '<a class="btn secondary" href="/profil?next=/forum">Lengkapkan profil untuk menulis</a>'
+      : '<a class="btn" href="/log-masuk?next=/forum">Log masuk untuk menulis</a>');
+
+  app.get('/forum', (req, res) => {
+    const cats = forum.listCategories(db);
+    const latest = forum.listThreads(db, { limit: 15 });
+    render(req, res, 'Forum', `<p class="eyebrow">Komuniti</p><h1>Forum Belia</h1>
+<p class="lead">Kongsi pandangan, idea dan pengalaman bersama belia Selangor.</p><p>${newButton(req)}</p>
+<div class="grid">${cats.map((c) => `<a class="card pcard" style="text-decoration:none;color:inherit" href="/forum/k/${esc(c.code)}">
+<h3 style="margin:0 0 4px">${esc(c.name)}</h3><p class="muted small" style="margin:0 0 8px">${esc(c.description)}</p>
+<span class="pill">${c.threads} topik</span></a>`).join('')}</div>
+<div class="card" style="margin-top:14px"><h2>Topik terkini</h2>${latest.length
+    ? `<table>${latest.map(threadRow).join('')}</table>` : '<p class="muted">Belum ada topik. Jadi yang pertama!</p>'}</div>${rewardPath}${guidelines}`);
+  });
+
+  app.get('/forum/k/:code', (req, res) => {
+    const c = forum.getCategory(db, req.params.code);
+    if (!c) return render(req, res, 'Tidak dijumpai', '<p>Kategori tidak dijumpai.</p>', null, 404);
+    const list = forum.listThreads(db, { categoryId: c.id, limit: 100 });
+    render(req, res, c.name, `<p class="eyebrow"><a href="/forum">Forum</a></p><h1 style="text-transform:none">${esc(c.name)}</h1>
+<p class="lead">${esc(c.description)}</p><p>${newButton(req, c.code)}</p>
+<div class="card">${list.length ? `<table>${list.map(threadRow).join('')}</table>` : '<p class="muted">Belum ada topik dalam kategori ini.</p>'}</div>`);
+  });
+
+  const threadForm = (v = {}) => `<p class="eyebrow"><a href="/forum">Forum</a></p><h1 style="text-transform:none">Topik baru</h1>
+<div class="card" style="max-width:760px"><form class="stack" method="post" action="/forum/baru">
+<label>Kategori<select name="category" required>${opt('', 'Pilih kategori', v.category)}${forum.listCategories(db).map((c) => opt(c.code, c.name, v.category)).join('')}</select></label>
+<label>Tajuk<input name="title" required maxlength="${forum.TITLE_MAX}" value="${esc(v.title)}"></label>
+<label>Mesej<textarea name="body" required rows="8" maxlength="${forum.BODY_MAX}">${esc(v.body)}</textarea></label>
+<button class="block">Hantar</button></form></div>${guidelines}`;
+
+  const requirePoster = (req, res, next) => (canPost(req.member) ? next()
+    : res.redirect(`/profil?m=needprofileforum&next=${encodeURIComponent(req.originalUrl.split('?')[0] === '/forum/baru' ? '/forum/baru' : '/forum')}`));
+
+  app.get('/forum/baru', requireMember, requirePoster, (req, res) => render(req, res, 'Topik baru', threadForm({ category: req.query.k })));
+  app.post('/forum/baru', requireMember, requirePoster, async (req, res, next) => {
+    try {
+      const r = await forum.createThread(db, req.member.id, req.body, moderator);
+      res.redirect(`/forum/t/${r.threadId}?m=${POSTED[r.status]}`);
+    } catch (e) {
+      if (!(e instanceof auth.UserError)) return next(e);
+      render(req, res, 'Topik baru', threadForm(req.body), err(e.message), 400);
+    }
+  });
+
+  const postStatus = (p, isAdmin) => {
+    if (p.status === 'approved') return isAdmin && p.reports ? `<span class="pill">${p.reports} laporan</span>` : '';
+    const badge = { pending: 'Menunggu semakan', flagged: 'Ditahan untuk semakan', removed: 'Dipadam oleh urus setia' }[p.status];
+    return `<span class="pill warn">${badge}</span>${isAdmin && p.mod_labels ? ` <span class="small muted">${esc(labelText(p.mod_labels))}</span>` : ''}`;
+  };
+
+  // On a topic page: link to its initiative, or (for the author) the reward
+  // tracker and the button to turn the topic into an initiative.
+  app.get('/forum/t/:id', (req, res) => {
+    const t = forum.getThread(db, Number(req.params.id));
+    const isAdmin = req.member?.role === 'admin';
+    const posts = t ? forum.threadPosts(db, t.id, req.member) : [];
+    // A hidden thread is visible only to its author (to see the review status) and admins.
+    if (!t || (!t.public && !isAdmin && !(req.member && t.member_id === req.member.id))) {
+      return render(req, res, 'Tidak dijumpai', '<p>Topik tidak dijumpai.</p>', null, 404);
+    }
+    const reportForm = (p) => (req.member && p.status === 'approved' && p.member_id !== req.member.id
+      ? `<details class="report"><summary>Laporkan</summary><form class="row" method="post" action="/forum/p/${p.id}/lapor">
+<select name="reason">${['Spam / iklan', 'Penipuan (scam)', 'Kandungan lucah', 'Kebencian / perkauman', 'Gangguan / buli', 'Data peribadi', 'Lain-lain'].map((r) => opt(r, r)).join('')}</select>
+<button class="secondary" style="padding:6px 14px">Hantar laporan</button></form></details>` : '');
+    render(req, res, t.title, `<p class="eyebrow"><a href="/forum">Forum</a> · <a href="/forum/k/${esc(t.category_code)}">${esc(t.category_name)}</a></p>
+<h1 style="text-transform:none">${esc(t.title)}</h1>
+${(() => {
+    const ini = t.public && rewards.initiativeForThread(db, t.id);
+    if (ini) return `<div class="card soft row" style="justify-content:space-between"><div>${stagePill(ini.stage)} Topik ini telah menjadi inisiatif: <strong>${esc(ini.title)}</strong></div><a class="btn secondary" href="/inisiatif/${ini.id}">Lihat inisiatif</a></div>`;
+    if (!t.public || !req.member || req.member.id !== t.member_id) return '';
+    return `${tracker(rewards.pathFor(db, t.id))}<p><a class="btn" href="/forum/t/${t.id}/inisiatif">Jadikan inisiatif</a> <span class="muted small">Ada idea yang boleh dilaksanakan? Hantar cadangan kepada MBS.</span></p>`;
+  })()}
+${posts.map((p) => `<div class="card post${p.status !== 'approved' ? ' hiddenpost' : ''}" id="p${p.id}">
+<div class="row" style="justify-content:space-between"><div><strong>${esc(p.author)}</strong>${p.district_name ? ` <span class="muted small">· ${esc(p.district_name)}</span>` : ''}
+<div class="muted small">${esc(fmtDb(p.created_at))}</div></div><div>${postStatus(p, isAdmin)}</div></div>
+<div class="body">${esc(p.body)}</div>${reportForm(p)}</div>`).join('')}
+${t.public && !t.locked ? (canPost(req.member)
+    ? `<div class="card"><form class="stack" method="post" action="/forum/t/${t.id}/balas"><label>Balas<textarea name="body" required rows="4" maxlength="${forum.BODY_MAX}"></textarea></label>
+<button>Hantar balasan</button></form></div>`
+    : `<p>${newButton(req).replace('+ Topik baru', 'Balas')}</p>`) : ''}`);
+  });
+
+  app.post('/forum/t/:id/balas', requireMember, requirePoster, async (req, res, next) => {
+    try {
+      const r = await forum.reply(db, req.member.id, Number(req.params.id), req.body.body, moderator);
+      res.redirect(`/forum/t/${req.params.id}?m=${POSTED[r.status]}#p${r.postId}`);
+    } catch (e) {
+      if (!(e instanceof auth.UserError)) return next(e);
+      render(req, res, 'Ralat', `<p><a href="/forum/t/${Number(req.params.id)}">Kembali ke topik</a></p>`, err(e.message), 400);
+    }
+  });
+
+  app.post('/forum/p/:id/lapor', requireMember, handle((req, res) => {
+    forum.report(db, Number(req.params.id), req.member.id, req.body.reason);
+    const t = db.prepare('SELECT thread_id FROM forum_posts WHERE id = ?').get(Number(req.params.id));
+    res.redirect(`/forum/t/${t.thread_id}?m=reported`);
+  }));
+
+  // ---------- Initiatives (from forum topics) ----------
+  const R = rewards.RATES;
+  const stagePill = (s) => `<span class="pill ${s === 'completed' ? 'ok' : s === 'declined' ? '' : 'pts'}">${esc(rewards.STAGES[s])}</span>`;
+  const rewardPath = `<div class="card soft"><h3 style="margin:0 0 8px">Dari Idea ke Inisiatif: ganjaran Mata Belia</h3>
+<ol class="path">
+<li><b>+${R.topic}</b> Mulakan topik yang diluluskan <span class="muted small">(maksimum ${R.topicMonthlyCap} topik sebulan)</span></li>
+<li><b>+${R.active}</b> Topik aktif: ${R.activeRepliers} ahli lain membalas</li>
+<li><b>+${R.shortlisted}</b> Jadikan cadangan inisiatif, disenarai pendek oleh MBS</li>
+<li><b>+${R.approvedFounder}</b> Inisiatif diluluskan MBS <span class="muted small">(+${R.approvedTeam} setiap ahli pasukan)</span></li>
+<li><b>+${R.completedFounder}</b> Inisiatif dilaksanakan sebagai program <span class="muted small">(+${R.completedTeam} setiap ahli pasukan)</span></li>
+</ol><p class="small muted" style="margin:0">Jumlah sehingga ${R.topic + R.active + R.shortlisted + R.approvedFounder + R.completedFounder} mata untuk pengasas. <a href="/inisiatif">Lihat inisiatif belia</a></p></div>`;
+
+  const tracker = (steps) => `<div class="card soft"><h3 style="margin:0 0 8px">Laluan ganjaran topik anda</h3><ol class="path track">
+${steps.map((s) => `<li class="${s.done ? 'done' : ''}"><b>${s.done ? '✓' : `+${s.points}`}</b> ${esc(s.label)}${s.done ? ` <span class="muted small">+${s.points} mata</span>` : ''}</li>`).join('')}</ol></div>`;
+
+  const initiativeForm = (t, v = {}) => `<p class="eyebrow"><a href="/forum/t/${t.id}">Kembali ke topik</a></p><h1 style="text-transform:none">Jadikan inisiatif</h1>
+<p class="lead">Ubah idea anda menjadi cadangan yang boleh dinilai dan dilaksanakan oleh MBS.</p>
+<div class="card" style="max-width:760px"><form class="stack" method="post" action="/forum/t/${t.id}/inisiatif">
+<label>Nama inisiatif<input name="title" required maxlength="150" value="${esc(v.title ?? t.title)}"></label>
+<label>Objektif dan apa yang akan dibuat<textarea name="objective" required rows="5" maxlength="2000">${esc(v.objective)}</textarea></label>
+<label>Kumpulan sasar<input name="target_group" maxlength="200" placeholder="Contoh: belia luar bandar 18-25 tahun" value="${esc(v.target_group)}"></label>
+<div class="two"><label>Daerah<select name="district">${opt('', 'Peringkat negeri', v.district)}${ref.districts.map((d) => opt(d.code, d.name, v.district)).join('')}</select></label>
+<label>Anggaran bajet (RM, jika ada)<input name="budget" type="number" min="0" value="${esc(v.budget)}"></label></div>
+<label>Bantuan yang diperlukan<textarea name="help_needed" rows="3" maxlength="1000" placeholder="Contoh: dewan, 5 sukarelawan, penaja makanan">${esc(v.help_needed)}</textarea></label>
+<button class="block">Hantar cadangan</button></form></div>`;
+
+  const threadFor = (req) => {
+    const t = forum.getThread(db, Number(req.params.id));
+    if (!t || !t.public) throw new auth.UserError('Topik tidak dijumpai.');
+    if (t.member_id !== req.member.id) throw new auth.UserError('Hanya penulis topik boleh mencadangkan inisiatif.');
+    return t;
+  };
+  app.get('/forum/t/:id/inisiatif', requireMember, requirePoster, handle((req, res) => {
+    const t = threadFor(req);
+    const existing = rewards.initiativeForThread(db, t.id);
+    if (existing) return res.redirect(`/inisiatif/${existing.id}`);
+    render(req, res, 'Jadikan inisiatif', initiativeForm(t));
+  }));
+  app.post('/forum/t/:id/inisiatif', requireMember, requirePoster, (req, res, next) => {
+    let t;
+    try {
+      t = threadFor(req);
+      const id = rewards.propose(db, req.member.id, t.id, req.body);
+      res.redirect(`/inisiatif/${id}?m=proposed`);
+    } catch (e) {
+      if (!(e instanceof auth.UserError)) return next(e);
+      if (!t) return render(req, res, 'Ralat', '', err(e.message), 400);
+      render(req, res, 'Jadikan inisiatif', initiativeForm(t, req.body), err(e.message), 400);
+    }
+  });
+
+  app.get('/inisiatif', (req, res) => {
+    const list = rewards.listInitiatives(db, { stages: ['proposed', 'shortlisted', 'approved', 'completed'] });
+    render(req, res, 'Inisiatif belia', `<p class="eyebrow"><a href="/forum">Forum</a></p><h1>Inisiatif belia</h1>
+<p class="lead">Idea dari forum yang sedang diusahakan oleh belia Selangor. Sertai pasukan untuk menjayakannya.</p>
+<div class="grid">${list.map((i) => `<a class="card pcard" style="text-decoration:none;color:inherit" href="/inisiatif/${i.id}">
+${stagePill(i.stage)}<h3>${esc(i.title)}</h3><div class="muted small">${esc(i.founder)}${i.district_name ? ` · ${esc(i.district_name)}` : ''} · ${i.team_size} ahli pasukan</div></a>`).join('')
+  || '<p class="muted">Belum ada inisiatif. Mulakan dengan topik di forum.</p>'}</div>${rewardPath}`);
+  });
+
+  app.get('/inisiatif/:id', (req, res) => {
+    const i = rewards.getInitiative(db, Number(req.params.id));
+    if (!i) return render(req, res, 'Tidak dijumpai', '<p>Inisiatif tidak dijumpai.</p>', null, 404);
+    const mine = req.member && i.team.find((m) => m.member_id === req.member.id);
+    const open = ['proposed', 'shortlisted', 'approved'].includes(i.stage);
+    const order = ['proposed', 'shortlisted', 'approved', 'completed'];
+    const at = order.indexOf(i.stage);
+    let action = '';
+    if (open && req.member && !mine) {
+      action = canPost(req.member) ? `<form method="post" action="/inisiatif/${i.id}/sertai"><button>Sertai pasukan</button></form>`
+        : '<a class="btn secondary" href="/profil">Lengkapkan profil untuk menyertai</a>';
+    } else if (open && mine?.role === 'team') {
+      action = `<form method="post" action="/inisiatif/${i.id}/keluar"><button class="secondary">Keluar pasukan</button></form>`;
+    } else if (open && !req.member) action = `<a class="btn" href="/log-masuk?next=/inisiatif/${i.id}">Log masuk untuk menyertai</a>`;
+    render(req, res, i.title, `<p class="eyebrow"><a href="/inisiatif">Inisiatif belia</a></p>
+<h1 style="text-transform:none">${esc(i.title)}</h1><p>${stagePill(i.stage)} <span class="muted small">dari topik <a href="/forum/t/${i.thread_id}">${esc(i.thread_title)}</a></span></p>
+${i.stage !== 'declined' ? `<ol class="stages">${order.map((s, n) => `<li class="${n <= at ? 'done' : ''}">${esc(rewards.STAGES[s])}</li>`).join('')}</ol>` : ''}
+<div class="split"><div class="card"><h2>Cadangan</h2><div class="body" style="white-space:pre-wrap">${esc(i.objective)}</div>
+<table class="kv" style="margin-top:10px">
+<tr><th>Kumpulan sasar</th><td>${esc(i.target_group) || '-'}</td></tr>
+<tr><th>Daerah</th><td>${esc(i.district_name || 'Peringkat negeri')}</td></tr>
+<tr><th>Anggaran bajet</th><td>${i.budget_estimate != null ? `RM${i.budget_estimate.toLocaleString('ms-MY')}` : '-'}</td></tr>
+<tr><th>Bantuan diperlukan</th><td style="white-space:pre-wrap">${esc(i.help_needed) || '-'}</td></tr>
+${i.program_slug ? `<tr><th>Program</th><td><a href="/program/${esc(i.program_slug)}">${esc(i.program_title)}</a></td></tr>` : ''}
+${i.note ? `<tr><th>Catatan MBS</th><td>${esc(i.note)}</td></tr>` : ''}</table></div>
+<div class="card"><h2>Pasukan (${i.team.length}/${R.teamMax})</h2><ul class="team">${i.team.map((m) => `<li>${esc(m.name)}${m.role === 'founder' ? ' <span class="pill pts">Pengasas</span>' : ''}</li>`).join('')}</ul>
+${action}<p class="small muted">Ahli pasukan mendapat +${R.approvedTeam} mata bila diluluskan dan +${R.completedTeam} mata bila dilaksanakan.</p></div></div>`);
+  });
+
+  app.post('/inisiatif/:id/sertai', requireMember, requirePoster, handle((req, res) => {
+    rewards.join(db, Number(req.params.id), req.member.id);
+    res.redirect(`/inisiatif/${Number(req.params.id)}?m=joined`);
+  }));
+  app.post('/inisiatif/:id/keluar', requireMember, handle((req, res) => {
+    rewards.leave(db, Number(req.params.id), req.member.id);
+    res.redirect(`/inisiatif/${Number(req.params.id)}`);
   }));
 
   // ---------- QR check-in (member side) ----------
@@ -186,7 +554,7 @@ ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat<
 
   app.get('/admin', (req, res) => {
     const list = svc.listPrograms(db, { includeAll: true });
-    render(req, res, 'Admin', `<p class="eyebrow">Papan pentadbir</p><h1>Urus program</h1><p><a class="btn" href="/admin/program/baru">+ Program baru</a></p>
+    render(req, res, 'Admin', `<p class="eyebrow">Papan pentadbir</p><h1>Urus program</h1><p class="row"><a class="btn" href="/admin/program/baru">+ Program baru</a><a class="btn secondary" href="/admin/ahli">Senarai ahli</a><a class="btn secondary" href="/admin/moderasi">Moderasi forum (${forum.pendingCount(db)})</a><a class="btn secondary" href="/admin/inisiatif">Inisiatif</a></p>
 <div class="card"><table><tr><th>Program</th><th>Tarikh</th><th>Status</th><th>Daftar</th><th></th></tr>
 ${list.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}</td><td>${esc(p.status)}</td>
 <td>${p.registered}${p.capacity != null ? `/${p.capacity}` : ''}</td><td><a href="/admin/program/${p.id}">Urus</a></td></tr>`).join('')}</table></div>`);
@@ -196,6 +564,9 @@ ${list.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}<
 <label>Tajuk<input name="title" required value="${esc(v.title)}"></label>
 <label>Penerangan<textarea name="description" rows="5">${esc(v.description)}</textarea></label>
 <label>Lokasi<input name="location" value="${esc(v.location)}"></label>
+<label>Peringkat<select name="district">${opt('', 'Negeri (semua daerah)', v.district)}${ref.districts.map((d) => opt(d.code, `Daerah ${d.name}`, v.district)).join('')}</select></label>
+<fieldset><legend>Minat berkaitan</legend><p class="hint" style="margin:0 0 8px">Program ini akan dicadangkan kepada ahli yang memilih minat ini.</p>
+<div class="chips">${ref.interests.map((i) => `<label class="chip"><input type="checkbox" name="interests" value="${esc(i.code)}"${[].concat(v.interests ?? []).includes(i.code) ? ' checked' : ''}><span>${esc(i.name)}</span></label>`).join('')}</div></fieldset>
 <label>Mula (waktu Malaysia)<input type="datetime-local" name="starts_at" required value="${esc(v.starts_at)}"></label>
 <label>Tamat (waktu Malaysia)<input type="datetime-local" name="ends_at" required value="${esc(v.ends_at)}"></label>
 <label>Kapasiti (kosongkan jika tiada had)<input type="number" min="1" name="capacity" value="${esc(v.capacity)}"></label>
@@ -224,9 +595,10 @@ ${list.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}<
 <p><a class="btn" href="/admin/program/${p.id}/qr" target="_blank">Buka skrin QR daftar masuk</a>
 <a class="btn secondary" href="/admin/program/${p.id}/peserta.csv">Muat turun senarai (CSV)</a>
 <a class="btn secondary" href="/program/${esc(p.slug)}">Halaman awam</a></p>
-<div class="card"><strong>${people.length}</strong> berdaftar · <strong>${attended}</strong> hadir · ${p.points} mata setiap peserta</div>
-<div class="card"><table><tr><th>Nama</th><th>E-mel</th><th>Telefon</th><th>Status</th><th></th></tr>
-${people.map((a) => `<tr><td>${esc(a.name)}${a.walk_in ? ' <span class="pill">walk-in</span>' : ''}</td><td>${esc(a.email)}</td><td>${esc(a.phone)}</td>
+<div class="card"><strong>${people.length}</strong> berdaftar · <strong>${attended}</strong> hadir · ${p.points} mata setiap peserta
+· <strong>${members.matchingMemberCount(db, p.id)}</strong> ahli berminat${p.district_name ? ` di Daerah ${esc(p.district_name)}` : ''}</div>
+<div class="card"><table><tr><th>Nama</th><th>Daerah</th><th>Badan</th><th>Telefon</th><th>Status</th><th></th></tr>
+${people.map((a) => `<tr><td>${esc(a.name)}${a.walk_in ? ' <span class="pill">walk-in</span>' : ''}<div class="muted small">${esc(a.email)}</div></td><td>${esc(a.district_name)}</td><td class="small">${esc(a.affiliate_name)}</td><td>${esc(a.phone)}</td>
 <td>${a.status === 'attended' ? '<span class="pill ok">Hadir</span>' : 'Berdaftar'}</td>
 <td>${a.status === 'attended' ? '' : `<form method="post" action="/admin/program/${p.id}/hadir/${a.member_id}"><button class="secondary" style="padding:4px 10px">Tanda hadir</button></form>`}</td></tr>`).join('')}
 </table></div>`);
@@ -240,12 +612,91 @@ ${people.map((a) => `<tr><td>${esc(a.name)}${a.walk_in ? ' <span class="pill">wa
   app.get('/admin/program/:id/peserta.csv', (req, res) => {
     const p = svc.getProgram(db, req.params.id);
     if (!p) return res.sendStatus(404);
-    // Prefix formula-looking cells so Excel doesn't execute them.
-    const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = `'${s}`; return `"${s.replace(/"/g, '""')}"`; };
-    const rows = [['Nama', 'E-mel', 'Telefon', 'Status', 'Walk-in', 'Masa daftar masuk']]
-      .concat(svc.attendees(db, p.id).map((a) => [a.name, a.email, a.phone, a.status, a.walk_in ? 'Ya' : '', a.checked_in_at]));
-    res.type('text/csv').attachment(`peserta-${p.slug}.csv`).send('﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n'));
+    const rows = [['Nama', 'E-mel', 'Telefon', 'Jantina', 'Daerah', 'Badan', 'Status', 'Walk-in', 'Masa daftar masuk']]
+      .concat(svc.attendees(db, p.id).map((a) => [a.name, a.email, a.phone, a.gender, a.district_name, a.affiliate_name,
+        a.status, a.walk_in ? 'Ya' : '', a.checked_in_at]));
+    sendCsv(res, `peserta-${p.slug}.csv`, rows);
   });
+
+  // Member directory. Shows IC as last 4 digits only; no export of IC at all.
+  const memberFilters = (q) => ({
+    district: q.district || '', affiliate: q.affiliate || '', interest: q.interest || '', gender: q.gender || '',
+    q: String(q.q || '').slice(0, 60),
+  });
+  app.get('/admin/ahli', (req, res) => {
+    const f = memberFilters(req.query);
+    const list = members.listMembers(db, f);
+    const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
+    render(req, res, 'Senarai ahli', `<p class="eyebrow">Papan pentadbir</p><h1>Senarai ahli</h1>
+<form class="card filters" method="get" action="/admin/ahli">
+<input name="q" placeholder="Cari nama atau e-mel" value="${esc(f.q)}">
+<select name="district">${opt('', 'Semua daerah', f.district)}${ref.districts.map((d) => opt(d.code, d.name, f.district)).join('')}</select>
+<select name="affiliate">${opt('', 'Semua badan', f.affiliate)}${opt('individu', 'Ahli individu', f.affiliate)}${ref.affiliates.map((a) => opt(a.code, a.name, f.affiliate)).join('')}</select>
+<select name="interest">${opt('', 'Semua minat', f.interest)}${ref.interests.map((i) => opt(i.code, i.name, f.interest)).join('')}</select>
+<select name="gender">${opt('', 'Semua jantina', f.gender)}${ref.genders.map(([c, n]) => opt(c, n, f.gender)).join('')}</select>
+<button>Tapis</button></form>
+<p class="row"><strong>${list.length}</strong> ahli <a class="btn secondary" style="padding:6px 14px" href="/admin/ahli.csv${qs ? `?${qs}` : ''}">Muat turun CSV</a></p>
+<div class="card" style="overflow-x:auto"><table><tr><th>Nama</th><th>MyKad</th><th>Umur</th><th>Jantina</th><th>Daerah</th><th>Badan</th><th>Minat</th></tr>
+${list.map((m) => `<tr><td>${esc(m.name)}<div class="muted small">${esc(m.email)}</div></td><td class="small" style="white-space:nowrap">${esc(pii.maskIc(m.ic_last4))}</td>
+<td>${m.birth_date ? pii.ageOn(m.birth_date) : ''}</td><td>${esc(m.gender || '')}</td><td>${esc(m.district_name)}</td>
+<td class="small">${esc(m.affiliate_name || m.affiliate_other || (m.district_name ? 'Individu' : ''))}</td><td class="small">${esc(m.interests)}</td></tr>`).join('')}</table></div>`);
+  });
+
+  app.get('/admin/ahli.csv', (req, res) => {
+    const rows = [['Nama', 'E-mel', 'Telefon', 'Umur', 'Jantina', 'Daerah', 'Badan', 'Jenis badan', 'Pendidikan', 'Institusi', 'Bidang', 'Minat', 'Tarikh daftar']]
+      .concat(members.listMembers(db, memberFilters(req.query)).map((m) => [m.name, m.email, m.phone,
+        m.birth_date ? pii.ageOn(m.birth_date) : '', m.gender, m.district_name, m.affiliate_name || m.affiliate_other,
+        m.affiliate_kind, eduName(m.education_level), m.institution, m.field_of_study, m.interests, m.created_at]));
+    sendCsv(res, 'ahli-mbs.csv', rows);
+  });
+
+  // Moderation queue: what the AI held back, what it couldn't check, and what members reported.
+  app.get('/admin/moderasi', (req, res) => {
+    const q = forum.moderationQueue(db);
+    const status = { flagged: 'Ditahan', pending: 'Belum disemak', approved: 'Dilaporkan (masih dipapar)' };
+    render(req, res, 'Moderasi forum', `<p class="eyebrow">Papan pentadbir</p><h1>Moderasi forum</h1>
+<p class="muted">Hantaran yang ditahan oleh AI, yang belum dapat disemak, atau yang dilaporkan ahli. Model semasa: ${esc(moderation.MODEL)}.</p>
+${q.length ? q.map((p) => `<div class="card post"><div class="row" style="justify-content:space-between">
+<div><span class="pill ${p.status === 'approved' ? '' : 'warn'}">${status[p.status]}</span> <a href="/forum/t/${p.thread_id}#p${p.id}"><strong>${esc(p.title)}</strong></a>
+<div class="muted small">${esc(p.author)} (${esc(p.author_email)}) · ${esc(fmtDb(p.created_at))}</div></div>
+<div class="row"><form method="post" action="/admin/moderasi/${p.id}/approve"><button class="secondary" style="padding:6px 14px">Lulus</button></form>
+<form method="post" action="/admin/moderasi/${p.id}/remove"><button style="padding:6px 14px">Padam</button></form></div></div>
+<div class="body">${esc(p.body)}</div>
+<p class="small" style="margin:8px 0 0"><strong>${p.mod_by === 'reports' ? 'Laporan ahli' : p.mod_by === 'rules' ? 'Peraturan automatik' : 'AI'}:</strong>
+${esc(labelText(p.mod_labels))}${p.mod_reason ? ` · ${esc(p.mod_reason)}` : ''}${p.reports ? ` · ${p.reports} laporan (${esc(p.report_reasons)})` : ''}</p></div>`).join('')
+    : '<div class="card"><p class="muted" style="margin:0">Tiada hantaran untuk disemak.</p></div>'}`);
+  });
+
+  app.post('/admin/moderasi/:id/:action', handle((req, res) => {
+    forum.adminDecide(db, Number(req.params.id), req.member.id, req.params.action);
+    res.redirect('/admin/moderasi?m=moderated');
+  }));
+
+  // Initiative decisions. Each step pays Mata Belia (src/rewards.js).
+  app.get('/admin/inisiatif', (req, res) => {
+    const list = rewards.listInitiatives(db, { stages: ['proposed', 'shortlisted', 'approved'] });
+    const done = rewards.listInitiatives(db, { stages: ['completed', 'declined'] });
+    const programs = svc.listPrograms(db, { includeAll: true }).filter((p) => Date.parse(p.starts_at) < Date.now());
+    const R = rewards.RATES;
+    render(req, res, 'Inisiatif', `<p class="eyebrow">Papan pentadbir</p><h1>Inisiatif</h1>
+<p class="muted">Senarai pendek +${R.shortlisted} · Lulus +${R.approvedFounder} pengasas, +${R.approvedTeam} pasukan · Dilaksanakan +${R.completedFounder} pengasas, +${R.completedTeam} pasukan (program mesti ada sekurang-kurangnya ${R.completedMinAttendees} kehadiran QR).</p>
+${list.map((i) => `<div class="card"><div class="row" style="justify-content:space-between"><div>${stagePill(i.stage)} <a href="/inisiatif/${i.id}"><strong>${esc(i.title)}</strong></a>
+<div class="muted small">${esc(i.founder)} · ${i.team_size} ahli pasukan${i.district_name ? ` · ${esc(i.district_name)}` : ''}</div></div></div>
+<form class="row" method="post" action="/admin/inisiatif/${i.id}" style="margin-top:10px">
+<input name="note" placeholder="Catatan untuk pengasas (pilihan)" style="flex:1 1 220px;padding:8px 14px">
+${i.stage === 'proposed' ? `<button name="action" value="shortlist" class="secondary" style="padding:8px 14px">Senarai pendek</button>` : ''}
+${i.stage !== 'approved' ? `<button name="action" value="approve" style="padding:8px 14px">Luluskan</button>` : ''}
+${i.stage === 'approved' ? `<select name="program_id" style="padding:8px 12px">${opt('', 'Pilih program pelaksanaan')}${programs.map((p) => opt(p.id, p.title)).join('')}</select>
+<button name="action" value="complete" style="padding:8px 14px">Tanda dilaksanakan</button>` : ''}
+<button name="action" value="decline" class="secondary" style="padding:8px 14px">Tidak diteruskan</button></form></div>`).join('')
+  || '<div class="card"><p class="muted" style="margin:0">Tiada inisiatif menunggu keputusan.</p></div>'}
+${done.length ? `<div class="card"><h2>Selesai</h2><table>${done.map((i) => `<tr><td><a href="/inisiatif/${i.id}">${esc(i.title)}</a></td><td>${stagePill(i.stage)}</td><td class="small">${esc(i.founder)}</td></tr>`).join('')}</table></div>` : ''}`);
+  });
+
+  app.post('/admin/inisiatif/:id', handle((req, res) => {
+    rewards.advance(db, Number(req.params.id), req.member.id, req.body.action, { programId: req.body.program_id, note: req.body.note });
+    res.redirect('/admin/inisiatif?m=moderated');
+  }));
 
   // Venue screen: big QR that refreshes itself.
   app.get('/admin/program/:id/qr', (req, res) => {

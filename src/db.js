@@ -9,17 +9,48 @@ const SCHEMA = `
 PRAGMA foreign_keys = ON;
 PRAGMA journal_mode = WAL;
 
--- Minimal member account. ASSUMPTION: the member-accounts work will extend
--- this table (IC number, district/daerah, affiliate body, etc.). Kept small on
--- purpose so registration and points have something to hang off.
+-- Reference tables. Seeded from src/reference.js on every start (upsert by code).
+CREATE TABLE IF NOT EXISTS districts (
+  id   INTEGER PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  name TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS affiliates (
+  id     INTEGER PRIMARY KEY,
+  code   TEXT NOT NULL UNIQUE,
+  name   TEXT NOT NULL,
+  kind   TEXT NOT NULL CHECK (kind IN ('gabungan','bersekutu')),
+  active INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS interests (
+  id     INTEGER PRIMARY KEY,
+  code   TEXT NOT NULL UNIQUE,
+  name   TEXT NOT NULL,
+  active INTEGER NOT NULL DEFAULT 1
+);
+
+-- Member account and profile.
+-- Personal data (PDPA): the IC number is never stored in clear. ic_enc is
+-- AES-256-GCM ciphertext, ic_hash a keyed HMAC used only to block duplicate
+-- accounts, ic_last4 is what staff see. See src/pii.js.
+-- Profile fields are nullable so accounts made before profiles existed (and
+-- test fixtures) still load; the app asks those members to complete them.
 CREATE TABLE IF NOT EXISTS members (
-  id            INTEGER PRIMARY KEY,
-  name          TEXT NOT NULL,
-  email         TEXT NOT NULL UNIQUE COLLATE NOCASE,
-  phone         TEXT,
-  password_hash TEXT NOT NULL,
-  role          TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('member','admin')),
-  created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+  id              INTEGER PRIMARY KEY,
+  name            TEXT NOT NULL,
+  email           TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  phone           TEXT,
+  password_hash   TEXT NOT NULL,
+  role            TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('member','admin')),
+  created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS member_interests (
+  member_id   INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  interest_id INTEGER NOT NULL REFERENCES interests(id) ON DELETE CASCADE,
+  PRIMARY KEY (member_id, interest_id)
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -42,6 +73,13 @@ CREATE TABLE IF NOT EXISTS programs (
   status         TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('draft','published','closed','cancelled')),
   checkin_secret TEXT NOT NULL,          -- seeds the rotating QR token
   created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Interests a program serves; used to recommend programs to members.
+CREATE TABLE IF NOT EXISTS program_interests (
+  program_id  INTEGER NOT NULL REFERENCES programs(id) ON DELETE CASCADE,
+  interest_id INTEGER NOT NULL REFERENCES interests(id) ON DELETE CASCADE,
+  PRIMARY KEY (program_id, interest_id)
 );
 
 CREATE TABLE IF NOT EXISTS registrations (
@@ -73,12 +111,143 @@ CREATE TABLE IF NOT EXISTS points_ledger (
 
 CREATE INDEX IF NOT EXISTS idx_ledger_member ON points_ledger(member_id);
 CREATE INDEX IF NOT EXISTS idx_reg_member ON registrations(member_id);
+CREATE INDEX IF NOT EXISTS idx_mi_interest ON member_interests(interest_id);
+
+-- Community forum. A thread's first post carries its body; the thread is
+-- public only while that first post is approved.
+CREATE TABLE IF NOT EXISTS forum_categories (
+  id          INTEGER PRIMARY KEY,
+  code        TEXT NOT NULL UNIQUE,
+  name        TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  sort        INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS forum_threads (
+  id           INTEGER PRIMARY KEY,
+  category_id  INTEGER NOT NULL REFERENCES forum_categories(id),
+  member_id    INTEGER NOT NULL REFERENCES members(id),
+  title        TEXT NOT NULL,
+  locked       INTEGER NOT NULL DEFAULT 0,
+  created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+  last_post_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- status: pending (not yet checked, or check failed), approved (public),
+-- flagged (hidden, in the admin queue), removed (admin removed it).
+-- mod_*: the latest moderation verdict, from the AI ('claude-...'), simple
+-- rules ('rules'), member reports ('reports') or an admin ('admin').
+CREATE TABLE IF NOT EXISTS forum_posts (
+  id           INTEGER PRIMARY KEY,
+  thread_id    INTEGER NOT NULL REFERENCES forum_threads(id) ON DELETE CASCADE,
+  member_id    INTEGER NOT NULL REFERENCES members(id),
+  body         TEXT NOT NULL,
+  status       TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','flagged','removed')),
+  mod_by       TEXT,
+  mod_labels   TEXT NOT NULL DEFAULT '',
+  mod_reason   TEXT,
+  mod_attempts INTEGER NOT NULL DEFAULT 0,
+  moderated_at TEXT,
+  reviewed_by  INTEGER REFERENCES members(id),
+  created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS forum_reports (
+  post_id    INTEGER NOT NULL REFERENCES forum_posts(id) ON DELETE CASCADE,
+  member_id  INTEGER NOT NULL REFERENCES members(id),
+  reason     TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (post_id, member_id)
+);
+
+-- An initiative grows out of a forum topic (src/rewards.js).
+CREATE TABLE IF NOT EXISTS initiatives (
+  id              INTEGER PRIMARY KEY,
+  thread_id       INTEGER NOT NULL UNIQUE REFERENCES forum_threads(id),
+  founder_id      INTEGER NOT NULL REFERENCES members(id),
+  title           TEXT NOT NULL,
+  objective       TEXT NOT NULL,
+  target_group    TEXT NOT NULL DEFAULT '',
+  district_id     INTEGER REFERENCES districts(id),
+  budget_estimate INTEGER,               -- RM, optional
+  help_needed     TEXT NOT NULL DEFAULT '',
+  stage           TEXT NOT NULL DEFAULT 'proposed' CHECK (stage IN ('proposed','shortlisted','approved','completed','declined')),
+  program_id      INTEGER REFERENCES programs(id),   -- the programme that carried it out
+  decided_by      INTEGER REFERENCES members(id),
+  note            TEXT,
+  created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS initiative_members (
+  initiative_id INTEGER NOT NULL REFERENCES initiatives(id) ON DELETE CASCADE,
+  member_id     INTEGER NOT NULL REFERENCES members(id),
+  role          TEXT NOT NULL CHECK (role IN ('founder','team')),
+  joined_at     TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (initiative_id, member_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_fp_thread ON forum_posts(thread_id, id);
+CREATE INDEX IF NOT EXISTS idx_fp_status ON forum_posts(status);
+CREATE INDEX IF NOT EXISTS idx_fp_member ON forum_posts(member_id, created_at);
 `;
+
+// Columns added after v0.1. Added with ALTER TABLE so databases created by the
+// first version upgrade in place. SQLite can't add UNIQUE or FK columns with
+// constraints enforced the same way, so uniqueness is an index below.
+const ADDED_COLUMNS = {
+  members: [
+    ['ic_enc', 'TEXT'],            // encrypted IC (src/pii.js)
+    ['ic_hash', 'TEXT'],           // HMAC of IC, for duplicate check only
+    ['ic_last4', 'TEXT'],
+    ['birth_date', 'TEXT'],        // YYYY-MM-DD, derived from IC
+    ["gender", "TEXT CHECK (gender IN ('L','P'))"],
+    ['district_id', 'INTEGER REFERENCES districts(id)'],
+    ['affiliate_id', 'INTEGER REFERENCES affiliates(id)'],  // NULL = individu
+    ['affiliate_other', 'TEXT'],   // free text when their body isn't listed
+    ['education_level', 'TEXT'],   // code from EDUCATION_LEVELS
+    ['institution', 'TEXT'],
+    ['field_of_study', 'TEXT'],
+    ['consent_version', 'TEXT'],   // privacy notice version agreed to
+    ['consent_at', 'TEXT'],
+    ['updated_at', 'TEXT'],
+    ['deleted_at', 'TEXT'],        // set when the member deletes their account
+  ],
+  programs: [
+    ['district_id', 'INTEGER REFERENCES districts(id)'],   // NULL = peringkat negeri
+  ],
+};
+
+function migrate(db) {
+  for (const [table, cols] of Object.entries(ADDED_COLUMNS)) {
+    const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+    for (const [name, type] of cols) if (!have.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+  }
+  db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_members_ic ON members(ic_hash) WHERE ic_hash IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_members_district ON members(district_id);
+    CREATE INDEX IF NOT EXISTS idx_members_affiliate ON members(affiliate_id);`);
+}
+
+function seedReference(db) {
+  const ref = require('./reference');
+  const d = db.prepare('INSERT INTO districts (code, name) VALUES (?,?) ON CONFLICT(code) DO UPDATE SET name=excluded.name');
+  const a = db.prepare(`INSERT INTO affiliates (code, name, kind) VALUES (?,?,?)
+    ON CONFLICT(code) DO UPDATE SET name=excluded.name, kind=excluded.kind`);
+  const i = db.prepare('INSERT INTO interests (code, name) VALUES (?,?) ON CONFLICT(code) DO UPDATE SET name=excluded.name');
+  for (const r of ref.DISTRICTS) d.run(...r);
+  for (const r of ref.AFFILIATES) a.run(...r);
+  for (const r of ref.INTERESTS) i.run(...r);
+  const c = db.prepare(`INSERT INTO forum_categories (code, name, description, sort) VALUES (?,?,?,?)
+    ON CONFLICT(code) DO UPDATE SET name=excluded.name, description=excluded.description, sort=excluded.sort`);
+  ref.FORUM_CATEGORIES.forEach((r, n) => c.run(r[0], r[1], r[2], n));
+}
 
 function openDb(file = process.env.DB_FILE || path.join(__dirname, '..', 'data', 'mbs.db')) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec(SCHEMA);
+  migrate(db);
+  seedReference(db);
   return db;
 }
 

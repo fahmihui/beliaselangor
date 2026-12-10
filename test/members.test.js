@@ -1,0 +1,187 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
+const { openDb } = require('../src/db');
+const auth = require('../src/auth');
+const members = require('../src/members');
+const pii = require('../src/pii');
+const svc = require('../src/programs');
+const { createApp } = require('../src/app');
+
+const H = 3600e3;
+const PROFILE = { ic: '020315-10-5124', gender: 'P', district: 'gombak', affiliate: 'st-john',
+  education_level: 'ijazah', institution: 'UiTM', field_of_study: 'Sains Komputer', interests: ['digital', 'sukarelawan'], consent: '1' };
+
+function newMember(db, email, profile = PROFILE) {
+  const p = members.parseProfile(db, profile, { requireConsent: true });
+  return auth.createMember(db, { name: email.split('@')[0], email, password: 'password1' }, p);
+}
+
+const prog = (db, o = {}) => svc.createProgram(db, {
+  title: o.title || 'Program', starts_at: new Date(Date.now() + H).toISOString(),
+  ends_at: new Date(Date.now() + 3 * H).toISOString(), points: 10, ...o,
+});
+
+test('IC parsing: format, birth date, century, gender digit', () => {
+  assert.equal(pii.normalizeIc('020315-10-5124'), '020315105124');
+  assert.equal(pii.normalizeIc('02031510512'), null);
+  assert.equal(pii.icBirthDate('020315105124', new Date('2026-12-09')), '2002-03-15');
+  assert.equal(pii.icBirthDate('900101105011', new Date('2026-12-09')), '1990-01-01');
+  assert.equal(pii.icBirthDate('020230105124'), null, '30 Feb does not exist');
+  assert.equal(pii.icGender('020315105124'), 'P');
+  assert.equal(pii.icGender('020315105125'), 'L');
+  assert.equal(pii.ageOn('2002-03-15', new Date('2026-03-14T00:00:00Z')), 23);
+  assert.equal(pii.ageOn('2002-03-15', new Date('2026-03-15T00:00:00Z')), 24);
+});
+
+test('IC is stored encrypted, never in clear', () => {
+  const db = openDb(':memory:');
+  const id = newMember(db, 'a@x.my');
+  const row = db.prepare('SELECT * FROM members WHERE id=?').get(id);
+  assert.ok(!JSON.stringify(row).includes('020315105124'), 'no clear IC anywhere in the row');
+  assert.equal(row.ic_last4, '5124');
+  assert.equal(row.birth_date, '2002-03-15');
+  assert.equal(pii.decryptIc(row.ic_enc), '020315105124');
+  assert.notEqual(pii.encryptIc('020315105124'), row.ic_enc, 'random IV per encryption');
+});
+
+test('sign-up validation: duplicate IC, consent, district, other body', () => {
+  const db = openDb(':memory:');
+  newMember(db, 'a@x.my');
+  assert.throws(() => newMember(db, 'b@x.my', { ...PROFILE, ic: '020315105124' }), /sudah didaftarkan/);
+  assert.throws(() => newMember(db, 'c@x.my', { ...PROFILE, ic: '010101101111', consent: '' }), /Notis Privasi/);
+  assert.throws(() => newMember(db, 'c@x.my', { ...PROFILE, ic: '010101101111', district: 'putrajaya' }), /daerah/);
+  assert.throws(() => newMember(db, 'c@x.my', { ...PROFILE, ic: '010101101111', affiliate: 'lain' }), /nyatakan/);
+  const id = newMember(db, 'c@x.my', { ...PROFILE, ic: '010101101111', affiliate: 'lain', affiliate_other: 'Kelab Belia Kg Baru', interests: 'sukan' });
+  const p = members.getProfile(db, id);
+  assert.equal(p.affiliate_other, 'Kelab Belia Kg Baru');
+  assert.deepEqual(p.interests.map((i) => i.code), ['sukan']);
+  assert.ok(members.isProfileComplete(p));
+});
+
+test('reference data: 9 districts, 12 gabungan + 9 bersekutu', () => {
+  const db = openDb(':memory:');
+  const r = members.referenceData(db);
+  assert.equal(r.districts.length, 9);
+  assert.equal(r.affiliates.filter((a) => a.kind === 'gabungan').length, 12);
+  assert.equal(r.affiliates.filter((a) => a.kind === 'bersekutu').length, 9);
+});
+
+test('recommendations: shared interests first, district programs only for that district', () => {
+  const db = openDb(':memory:');
+  const me = newMember(db, 'a@x.my'); // gombak, digital + sukarelawan
+  const sports = prog(db, { title: 'Sukan', interests: ['sukan'] });
+  const digital = prog(db, { title: 'Digital', interests: ['digital', 'sukarelawan'] });
+  const vol = prog(db, { title: 'Sukarela', interests: ['sukarelawan'] });
+  const klang = prog(db, { title: 'Digital Klang', district: 'klang', interests: ['digital'] });
+  const gombak = prog(db, { title: 'Gombak', district: 'gombak' });
+  const ids = members.recommendedPrograms(db, me).map((p) => p.id);
+  assert.deepEqual(ids, [digital, vol, gombak]);
+  assert.ok(!ids.includes(sports) && !ids.includes(klang));
+  svc.register(db, digital, me);
+  assert.ok(!members.recommendedPrograms(db, me).some((p) => p.id === digital), 'already registered is hidden');
+  assert.equal(members.matchingMemberCount(db, digital), 1);
+  assert.equal(members.matchingMemberCount(db, klang), 0);
+});
+
+test('PDPA: export includes own IC; delete erases personal data but keeps points rows', () => {
+  const db = openDb(':memory:');
+  const id = newMember(db, 'a@x.my');
+  svc.awardPoints(db, id, 15, 'Ujian', 'adjustment', 'x1');
+  const data = members.exportData(db, id);
+  assert.equal(data.akaun.no_ic, '020315105124');
+  assert.equal(data.mata.length, 1);
+  members.deleteAccount(db, id);
+  const row = db.prepare('SELECT * FROM members WHERE id=?').get(id);
+  assert.equal(row.ic_enc, null);
+  assert.equal(row.ic_hash, null);
+  assert.equal(row.name, 'Ahli dipadam');
+  assert.equal(auth.login(db, 'a@x.my', 'password1'), null);
+  assert.equal(svc.pointsBalance(db, id), 15);
+  newMember(db, 'again@x.my'); // the IC can be used again after deletion
+});
+
+test('database from v0.1 upgrades in place', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mbs-')), 'old.db');
+  const old = new DatabaseSync(file);
+  old.exec(`CREATE TABLE members (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    phone TEXT, password_hash TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'member', created_at TEXT NOT NULL DEFAULT (datetime('now')));
+    INSERT INTO members (name, email, password_hash) VALUES ('Lama', 'lama@x.my', 'x');`);
+  old.close();
+  const db = openDb(file);
+  const m = db.prepare('SELECT * FROM members').get();
+  assert.equal(m.name, 'Lama');
+  assert.ok('ic_enc' in m && 'district_id' in m);
+  assert.equal(members.isProfileComplete(m), false);
+});
+
+// ---------- HTTP ----------
+async function withServer(db, fn) {
+  const server = createApp(db).listen(0);
+  try { await fn(`http://127.0.0.1:${server.address().port}`); } finally { server.close(); }
+}
+async function loginAs(base, email) {
+  const r = await fetch(`${base}/log-masuk`, { method: 'POST', redirect: 'manual',
+    body: new URLSearchParams({ email, password: 'password1', next: '/akaun' }) });
+  return r.headers.get('set-cookie').split(';')[0];
+}
+
+test('HTTP: incomplete profile is sent to /profil before registering, then can register', async () => {
+  const db = openDb(':memory:');
+  auth.createMember(db, { name: 'Lama', email: 'lama@x.my', password: 'password1' });
+  const pid = prog(db, { title: 'Forum' });
+  const slug = svc.getProgram(db, pid).slug;
+  await withServer(db, async (base) => {
+    const cookie = await loginAs(base, 'lama@x.my');
+    let r = await fetch(`${base}/program/${slug}/daftar`, { method: 'POST', redirect: 'manual', headers: { cookie } });
+    assert.match(r.headers.get('location'), /^\/profil\?m=needprofile/);
+    r = await fetch(`${base}/profil`, { method: 'POST', redirect: 'manual', headers: { cookie },
+      body: new URLSearchParams({ name: 'Lama', ...PROFILE, next: `/program/${slug}` }) });
+    assert.equal(r.status, 302);
+    r = await fetch(`${base}/program/${slug}/daftar`, { method: 'POST', redirect: 'manual', headers: { cookie } });
+    assert.match(r.headers.get('location'), /m=registered/);
+    r = await fetch(`${base}/akaun`, { headers: { cookie } });
+    const html = await r.text();
+    assert.match(html, /••••••-••-5124/);
+    assert.ok(!html.includes('020315'), 'full IC never rendered');
+  });
+});
+
+test('HTTP: sign-up form errors keep input but not the password', async () => {
+  const db = openDb(':memory:');
+  await withServer(db, async (base) => {
+    const r = await fetch(`${base}/daftar-akaun`, { method: 'POST',
+      body: new URLSearchParams({ name: 'Ali', email: 'ali@x.my', password: 'rahsia123', ic: '020315105124', gender: 'L', district: 'klang' }) });
+    assert.equal(r.status, 400);
+    const html = await r.text();
+    assert.match(html, /Notis Privasi/);
+    assert.match(html, /value="Ali"/);
+    assert.ok(!html.includes('rahsia123'));
+  });
+});
+
+test('HTTP: admin member list filters and never exposes full IC', async () => {
+  const db = openDb(':memory:');
+  auth.createMember(db, { name: 'Admin', email: 'admin@x.my', password: 'password1', role: 'admin' });
+  newMember(db, 'gombak@x.my');
+  newMember(db, 'klang@x.my', { ...PROFILE, ic: '000822106335', gender: 'L', district: 'klang', affiliate: 'abim', interests: ['sukan'] });
+  await withServer(db, async (base) => {
+    const cookie = await loginAs(base, 'admin@x.my');
+    let r = await fetch(`${base}/admin/ahli?district=klang`, { headers: { cookie } });
+    let html = await r.text();
+    assert.match(html, /klang@x\.my/);
+    assert.ok(!html.includes('gombak@x.my'));
+    assert.ok(!html.includes('000822106335') && !html.includes('000822-10'));
+    r = await fetch(`${base}/admin/ahli.csv?interest=digital`, { headers: { cookie } });
+    const csv = await r.text();
+    assert.match(csv, /gombak@x\.my/);
+    assert.ok(!csv.includes('klang@x.my'));
+    assert.ok(!csv.includes('020315'));
+    const member = await loginAs(base, 'klang@x.my');
+    r = await fetch(`${base}/admin/ahli`, { headers: { cookie: member } });
+    assert.equal(r.status, 403);
+  });
+});
