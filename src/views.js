@@ -1,0 +1,81 @@
+// Server-rendered HTML. Malay UI to match beliaselangor.com.
+const TZ = 'Asia/Kuala_Lumpur';
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const fmtDate = (iso) => new Date(iso).toLocaleString('ms-MY', {
+  timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit',
+});
+
+const CSS = `
+/* MBS brand palette: #ea272e red, #e93721 red-orange, #ef990d orange, #fbec05 yellow, #ffffff.
+   --deep is a darker shade of the brand red for hover and dark buttons (derived, not from the brand list). */
+:root{--red:#ea272e;--redorange:#e93721;--orange:#ef990d;--yellow:#fbec05;--deep:#b3161c;--ink:#1a1414;--muted:#6b5f5a;--bg:#fffdf8;--card:#fff;--line:#f4dcd2;--soft:#fff7e6;--field:#fbf6f2}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background-attachment:fixed;font:16px/1.55 Figtree,ui-sans-serif,system-ui,sans-serif;color:var(--ink);background:var(--bg);
+  background-image:radial-gradient(circle at 10% 0%,#fff3c4 0,transparent 38%),radial-gradient(circle at 100% 25%,#ffe6d6 0,transparent 35%)}
+a{color:var(--red)}
+header{background:rgba(255,255,255,.92);backdrop-filter:blur(8px);position:sticky;top:0;z-index:5}
+header::after{content:'';display:block;height:5px;background:linear-gradient(90deg,var(--red) 0 25%,var(--redorange) 25% 50%,var(--orange) 50% 75%,var(--yellow) 75%)}
+header .in{max-width:1040px;margin:auto;padding:12px 20px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+header a{color:var(--ink);text-decoration:none;font-weight:600}
+header .brand{margin-right:auto;display:flex;align-items:center;gap:10px;line-height:1.1}header .brand span{display:flex;flex-direction:column}
+header .brand b{font-weight:900;font-size:18px;letter-spacing:-.3px;color:var(--deep)}
+header .brand small{font-size:10px;font-weight:700;letter-spacing:2.2px;color:var(--red);text-transform:uppercase}
+main{max-width:1040px;margin:auto;padding:24px 20px 48px}
+h1{font-weight:900;font-size:30px;letter-spacing:-.75px;margin:0 0 6px;text-transform:uppercase}
+h2{font-weight:900;font-size:22px;letter-spacing:-.4px;margin:0 0 10px}
+h3{font-weight:800}
+.eyebrow{font-size:10px;font-weight:700;letter-spacing:2.2px;text-transform:uppercase;color:var(--red);margin:0 0 6px}
+.lead{color:var(--red);font-weight:700;margin:0 0 18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin:0 0 14px;box-shadow:0 10px 30px -18px rgba(120,30,10,.25)}
+.card.soft{background:var(--soft)}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}
+.split{display:grid;gap:20px;grid-template-columns:1fr 1fr;align-items:start}
+@media(max-width:760px){.split{grid-template-columns:1fr}.split .intro{display:none}}
+.muted{color:var(--muted)}.small{font-size:13px}
+.pill{display:inline-block;padding:3px 10px;border-radius:99px;background:#eef1f4;font-size:12px;font-weight:700}
+.pill.ok{background:var(--yellow);color:var(--ink)}.pill.pts{background:#fde7c4;color:#8a4b00}
+button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--red);color:#fff;border:0;border-radius:24px;
+  padding:12px 22px;font:600 15px Figtree,system-ui,sans-serif;cursor:pointer;text-decoration:none}
+button:hover,.btn:hover{background:var(--deep)}
+.btn.dark,button.dark{background:var(--deep);border-radius:16px}
+button.secondary,.btn.secondary{background:transparent;color:var(--redorange);border:1px solid var(--redorange);border-radius:16px}
+button.secondary:hover,.btn.secondary:hover{background:#fff0ea}
+button.block,.btn.block{width:100%;font-size:17px;padding:14px}
+form.stack{display:grid;gap:12px}label{display:grid;gap:6px;font-weight:600;font-size:14px}
+input,textarea,select{font:16px Figtree,system-ui,sans-serif;padding:14px 18px;border:1px solid rgba(226,232,240,.9);background:var(--field);border-radius:24px;color:#0f172a}
+textarea{border-radius:16px}input:focus,textarea:focus,select:focus{outline:2px solid var(--orange);border-color:transparent}
+.flash{padding:12px 16px;border-radius:16px;margin-bottom:14px;font-weight:600}.flash.err{background:#fde8e4;color:#8a1c06}.flash.ok{background:#fff6b8;color:var(--ink)}
+table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:10px 8px;border-bottom:1px solid #f3e6df;text-align:left}th{font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--muted)}
+.big{font-size:44px;font-weight:900;letter-spacing:-1px;color:var(--deep)}
+.pcard h3{margin:4px 0 6px;font-size:18px}.pcard h3 a{color:var(--ink);text-decoration:none}
+.pcard .date{color:var(--redorange);font-weight:700;font-size:13px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+`;
+
+function layout({ title, member, flash, body }) {
+  const nav = member
+    ? `<a href="/akaun">${esc(member.name)}</a>${member.role === 'admin' ? ' <a href="/admin">Admin</a>' : ''}
+       <form method="post" action="/log-keluar" style="display:inline"><button class="secondary" style="padding:6px 14px">Log keluar</button></form>`
+    : `<a href="/log-masuk">Log masuk</a> <a class="btn dark" style="padding:8px 16px" href="/daftar-akaun">Daftar ahli</a>`;
+  return `<!doctype html><html lang="ms"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="/favicon.png"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800;900&display=swap" rel="stylesheet"><title>${esc(title)} · Majlis Belia Negeri Selangor</title>
+<style>${CSS}</style></head><body>
+<header><div class="in"><a class="brand" href="/program"><img src="/logo-mbs.png" alt="" width="44" height="44"><span><small>Platform rasmi</small><b>Majlis Belia Negeri Selangor</b></span></a><a href="/program">Program</a>${nav}</div></header>
+<main>${flash ? `<div class="flash ${flash.type}">${esc(flash.msg)}</div>` : ''}${body}</main></body></html>`;
+}
+
+function programCard(p) {
+  const full = p.capacity != null && p.registered >= p.capacity;
+  return `<div class="card pcard"><div class="date">${esc(fmtDate(p.starts_at))}</div>
+<h3><a href="/program/${esc(p.slug)}">${esc(p.title)}</a></h3><div class="muted small">${esc(p.location)}</div>
+<p>${p.points ? `<span class="pill pts">+${p.points} mata</span> ` : ''}
+${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat</span>` : ''}
+${full ? ' <span class="pill">Penuh</span>' : ''}</p></div>`;
+}
+
+module.exports = { esc, fmtDate, layout, programCard, TZ };
