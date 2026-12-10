@@ -27,7 +27,7 @@ Platform for Majlis Belia Negeri Selangor (beliaselangor.com): program registrat
 - It fails closed: with no API key, or if the API errors or times out, the post stays hidden as "Menunggu semakan". The server retries those every 2 minutes, and admins can decide by hand.
 - Simple rules run first without an API call: more than 3 links, or the same text posted again within a day, is flagged as spam. Members are limited to 5 posts per 10 minutes and 30 a day.
 - Model: `claude-opus-5-5` by default (`MODERATION_MODEL` to change). The request opts into server-side refusal fallbacks, so if the model declines to read a post, the API retries on a fallback model; if that also declines, the post is flagged.
-- Cost estimate (not measured): a typical post is well under 1,000 tokens in and a short answer out, so roughly RM0.02 or less per post at Claude Opus 5.5 prices.
+- Cost estimate (not measured): about 1,000 tokens in and a few hundred out (including thinking) per post, so roughly 1 US cent (about RM0.05) per post at Claude Opus 5.5 prices. A cheaper model can be set with `MODERATION_MODEL`.
 
 ## Run locally
 
