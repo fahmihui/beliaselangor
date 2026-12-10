@@ -112,6 +112,57 @@ CREATE TABLE IF NOT EXISTS points_ledger (
 CREATE INDEX IF NOT EXISTS idx_ledger_member ON points_ledger(member_id);
 CREATE INDEX IF NOT EXISTS idx_reg_member ON registrations(member_id);
 CREATE INDEX IF NOT EXISTS idx_mi_interest ON member_interests(interest_id);
+
+-- Community forum. A thread's first post carries its body; the thread is
+-- public only while that first post is approved.
+CREATE TABLE IF NOT EXISTS forum_categories (
+  id          INTEGER PRIMARY KEY,
+  code        TEXT NOT NULL UNIQUE,
+  name        TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  sort        INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS forum_threads (
+  id           INTEGER PRIMARY KEY,
+  category_id  INTEGER NOT NULL REFERENCES forum_categories(id),
+  member_id    INTEGER NOT NULL REFERENCES members(id),
+  title        TEXT NOT NULL,
+  locked       INTEGER NOT NULL DEFAULT 0,
+  created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+  last_post_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- status: pending (not yet checked, or check failed), approved (public),
+-- flagged (hidden, in the admin queue), removed (admin removed it).
+-- mod_*: the latest moderation verdict, from the AI ('claude-...'), simple
+-- rules ('rules'), member reports ('reports') or an admin ('admin').
+CREATE TABLE IF NOT EXISTS forum_posts (
+  id           INTEGER PRIMARY KEY,
+  thread_id    INTEGER NOT NULL REFERENCES forum_threads(id) ON DELETE CASCADE,
+  member_id    INTEGER NOT NULL REFERENCES members(id),
+  body         TEXT NOT NULL,
+  status       TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','flagged','removed')),
+  mod_by       TEXT,
+  mod_labels   TEXT NOT NULL DEFAULT '',
+  mod_reason   TEXT,
+  mod_attempts INTEGER NOT NULL DEFAULT 0,
+  moderated_at TEXT,
+  reviewed_by  INTEGER REFERENCES members(id),
+  created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS forum_reports (
+  post_id    INTEGER NOT NULL REFERENCES forum_posts(id) ON DELETE CASCADE,
+  member_id  INTEGER NOT NULL REFERENCES members(id),
+  reason     TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (post_id, member_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_fp_thread ON forum_posts(thread_id, id);
+CREATE INDEX IF NOT EXISTS idx_fp_status ON forum_posts(status);
+CREATE INDEX IF NOT EXISTS idx_fp_member ON forum_posts(member_id, created_at);
 `;
 
 // Columns added after v0.1. Added with ALTER TABLE so databases created by the
@@ -159,6 +210,9 @@ function seedReference(db) {
   for (const r of ref.DISTRICTS) d.run(...r);
   for (const r of ref.AFFILIATES) a.run(...r);
   for (const r of ref.INTERESTS) i.run(...r);
+  const c = db.prepare(`INSERT INTO forum_categories (code, name, description, sort) VALUES (?,?,?,?)
+    ON CONFLICT(code) DO UPDATE SET name=excluded.name, description=excluded.description, sort=excluded.sort`);
+  ref.FORUM_CATEGORIES.forEach((r, n) => c.run(r[0], r[1], r[2], n));
 }
 
 function openDb(file = process.env.DB_FILE || path.join(__dirname, '..', 'data', 'mbs.db')) {

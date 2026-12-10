@@ -76,4 +76,14 @@ const EDUCATION_LEVELS = [
 
 const GENDERS = [['L', 'Lelaki'], ['P', 'Perempuan']];
 
-module.exports = { DISTRICTS, AFFILIATES, INTERESTS, EDUCATION_LEVELS, GENDERS };
+// GUESS: starting forum categories. MBS can rename or add more.
+const FORUM_CATEGORIES = [
+  ['umum', 'Sembang umum', 'Perbincangan bebas sesama belia Selangor.'],
+  ['idea', 'Idea & cadangan', 'Cadangan program dan penambahbaikan untuk MBS.'],
+  ['program', 'Program & aktiviti', 'Pengalaman, soalan dan gambar program MBS.'],
+  ['kerjaya', 'Kerjaya & pendidikan', 'Peluang kerja, biasiswa, latihan dan tips belajar.'],
+  ['keusahawanan', 'Keusahawanan', 'Bina perniagaan, cari rakan kongsi, kongsi pengalaman.'],
+  ['sukarelawan', 'Kesukarelawanan', 'Cari dan tawar sukarelawan untuk aktiviti komuniti.'],
+];
+
+module.exports = { DISTRICTS, AFFILIATES, INTERESTS, EDUCATION_LEVELS, GENDERS, FORUM_CATEGORIES };

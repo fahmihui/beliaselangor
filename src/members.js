@@ -133,6 +133,8 @@ function exportData(db, memberId) {
     pendaftaran_program: db.prepare(`SELECT p.title AS program, r.status, r.registered_at, r.checked_in_at
       FROM registrations r JOIN programs p ON p.id = r.program_id WHERE r.member_id = ?`).all(memberId),
     mata: db.prepare('SELECT delta, reason, created_at FROM points_ledger WHERE member_id = ? ORDER BY id').all(memberId),
+    forum: db.prepare(`SELECT t.title AS topik, p.body AS mesej, p.status, p.created_at FROM forum_posts p
+      JOIN forum_threads t ON t.id = p.thread_id WHERE p.member_id = ? ORDER BY p.id`).all(memberId),
   };
 }
 
@@ -147,6 +149,8 @@ function deleteAccount(db, memberId) {
       .run(`dipadam-${memberId}@invalid`, memberId);
     db.prepare('DELETE FROM member_interests WHERE member_id = ?').run(memberId);
     db.prepare('DELETE FROM sessions WHERE member_id = ?').run(memberId);
+    // Forum posts are their own words: take them down with the account.
+    db.prepare(`UPDATE forum_posts SET status = 'removed', mod_by = 'deleted', body = '' WHERE member_id = ?`).run(memberId);
   });
 }
 

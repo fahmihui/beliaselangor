@@ -5,6 +5,7 @@ const { openDb } = require('../src/db');
 const auth = require('../src/auth');
 const members = require('../src/members');
 const svc = require('../src/programs');
+const forum = require('../src/forum');
 
 const db = openDb();
 const ensure = (email, name, role, profile) => {
@@ -35,4 +36,19 @@ if (!db.prepare('SELECT 1 FROM programs').get()) {
     location: 'Dewan MPS Selayang', district: 'gombak', starts_at: new Date(now + 14 * 24 * h).toISOString(),
     ends_at: new Date(now + 15 * 24 * h).toISOString(), capacity: 40, points: 40, interests: ['digital', 'kepimpinan'] });
 }
-console.log('Seeded. Admin: admin@beliaselangor.com / katalaluan123 · Member: ahli@contoh.my / katalaluan123');
+// Demo forum posts. Seeding skips the AI check (stub verdicts) so it works offline.
+(async () => {
+  if (!db.prepare('SELECT 1 FROM forum_threads').get()) {
+    const id = (e) => db.prepare('SELECT id FROM members WHERE email=?').get(e).id;
+    const ok = async () => ({ decision: 'approve', labels: [], reason: 'OK', model: 'seed' });
+    const t = await forum.createThread(db, id('ahli@contoh.my'), { category: 'idea', title: 'Cadangan: kem coding untuk belia luar bandar',
+      body: 'Ramai kawan di Sabak Bernam minat belajar coding tapi tiada akses. Boleh MBS anjurkan kem hujung minggu dengan laptop pinjaman?' }, ok);
+    await forum.reply(db, id('amir@contoh.my'), t.threadId, 'Setuju! Saya boleh jadi sukarelawan fasilitator untuk bahagian asas web.', ok);
+    await forum.createThread(db, id('amir@contoh.my'), { category: 'sukarelawan', title: 'Cari 10 sukarelawan Larian Amal minggu depan',
+      body: 'Kami perlukan sukarelawan untuk kaunter air dan pendaftaran. Sila balas jika berminat.' }, ok);
+    await forum.createThread(db, id('amir@contoh.my'), { category: 'kerjaya', title: 'Kerja dari rumah RM300 sehari!!!',
+      body: 'Daftar sekarang, bayar yuran RM50 sahaja. WhatsApp 012-3456789.' },
+    async () => ({ decision: 'flag', labels: ['scam'], reason: 'Tawaran kerja yang meminta yuran pendaftaran, ciri biasa penipuan.', model: 'seed' }));
+  }
+  console.log('Seeded. Admin: admin@beliaselangor.com / katalaluan123 · Member: ahli@contoh.my / katalaluan123');
+})();

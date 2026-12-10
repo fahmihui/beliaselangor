@@ -66,7 +66,19 @@ legend{font-weight:800;font-size:12px;letter-spacing:1.6px;text-transform:upperc
 .chip input:focus-visible+span{outline:2px solid var(--orange)}
 .consent{display:flex;gap:10px;align-items:flex-start;font-weight:400}.consent input{margin-top:4px;width:18px;height:18px}
 .filters{display:flex;flex-wrap:wrap;gap:10px}.filters input,.filters select{padding:10px 14px;flex:1 1 160px}
-table.kv th{font-size:12px;width:38%}table.kv td,table.kv th{padding:7px 6px}
+/* forum */
+.post .body{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:10px}
+.hiddenpost{border-style:dashed;background:#fffaf5}
+.pill.warn{background:#fde8e4;color:#8a1c06}
+details.report{margin-top:8px}details.report summary{cursor:pointer;color:var(--muted);font-size:13px}
+details.report form{margin-top:8px}details.report select{padding:8px 12px}
+table.kv th{font-size:12px;width:38%}table.kv td,/* forum */
+.post .body{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:10px}
+.hiddenpost{border-style:dashed;background:#fffaf5}
+.pill.warn{background:#fde8e4;color:#8a1c06}
+details.report{margin-top:8px}details.report summary{cursor:pointer;color:var(--muted);font-size:13px}
+details.report form{margin-top:8px}details.report select{padding:8px 12px}
+table.kv th{padding:7px 6px}
 `;
 
 function layout({ title, member, flash, body }) {
@@ -79,7 +91,7 @@ function layout({ title, member, flash, body }) {
 <link rel="icon" href="/favicon.png"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800;900&display=swap" rel="stylesheet"><title>${esc(title)} · Majlis Belia Negeri Selangor</title>
 <style>${CSS}</style></head><body>
-<header><div class="in"><a class="brand" href="/program"><img src="/logo-mbs.png" alt="" width="44" height="44"><span><small>Platform rasmi</small><b>Majlis Belia Negeri Selangor</b></span></a><a href="/program">Program</a>${nav}</div></header>
+<header><div class="in"><a class="brand" href="/program"><img src="/logo-mbs.png" alt="" width="44" height="44"><span><small>Platform rasmi</small><b>Majlis Belia Negeri Selangor</b></span></a><a href="/program">Program</a><a href="/forum">Forum</a>${nav}</div></header>
 <main>${flash ? `<div class="flash ${flash.type}">${esc(flash.msg)}</div>` : ''}${body}</main></body></html>`;
 }
 

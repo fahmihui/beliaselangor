@@ -5,6 +5,8 @@ const svc = require('./programs');
 const members = require('./members');
 const pii = require('./pii');
 const PRIVACY_NOTICE = require('./privacy');
+const forum = require('./forum');
+const moderation = require('./moderation');
 const { currentToken, issueTicket, verifyToken, WINDOW_SECONDS } = require('./checkin');
 const { esc, fmtDate, layout, programCard } = require('./views');
 
@@ -19,6 +21,12 @@ const FLASH = {
   profile: ['ok', 'Profil anda telah dikemas kini.'],
   deleted: ['ok', 'Akaun anda telah dipadam.'],
   needprofile: ['err', 'Sila lengkapkan profil anda sebelum mendaftar program.'],
+  needprofileforum: ['err', 'Sila lengkapkan profil anda sebelum menulis di forum.'],
+  posted: ['ok', 'Hantaran anda telah disemak dan dipaparkan.'],
+  pendingpost: ['ok', 'Hantaran anda sedang disemak dan akan dipaparkan selepas lulus.'],
+  heldpost: ['err', 'Hantaran anda ditahan untuk semakan urus setia kerana mungkin melanggar garis panduan forum.'],
+  reported: ['ok', 'Terima kasih. Laporan anda telah dihantar kepada urus setia.'],
+  moderated: ['ok', 'Keputusan disimpan.'],
 };
 
 function safeNext(n) {
@@ -38,7 +46,15 @@ function sendCsv(res, filename, rows) {
     .send('\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n'));
 }
 
-function createApp(db, { adminEmail = process.env.ADMIN_EMAIL, baseUrl = process.env.BASE_URL } = {}) {
+// moderator: function that checks a post (src/moderation.js); tests pass a fake.
+// sweepMs: how often to retry posts whose AI check could not run (0 = off).
+function createApp(db, {
+  adminEmail = process.env.ADMIN_EMAIL, baseUrl = process.env.BASE_URL,
+  moderator = moderation.moderate, sweepMs = 0,
+} = {}) {
+  if (sweepMs > 0) {
+    setInterval(() => forum.sweepPending(db, moderator).catch((e) => console.error('[forum] sweep failed', e)), sweepMs).unref();
+  }
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -295,6 +311,114 @@ ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat<
     res.redirect(`/program/${p.slug}?m=cancelled`);
   }));
 
+  // ---------- Community forum ----------
+  const POSTED = {
+    approved: 'posted', flagged: 'heldpost', pending: 'pendingpost', removed: 'heldpost',
+  };
+  const canPost = (m) => m && members.isProfileComplete(m);
+  const fmtDb = (s) => fmtDate(String(s).replace(' ', 'T') + (String(s).includes('Z') ? '' : 'Z'));
+  const labelText = (labels) => String(labels || '').split(',').filter(Boolean).map((l) => moderation.LABEL_NAMES[l] || l).join(', ');
+
+  const guidelines = `<div class="card soft"><h3 style="margin:0 0 6px">Garis panduan forum</h3>
+<p class="small muted" style="margin:0">Hormati semua ahli. Dilarang spam, iklan, penipuan (scam), kandungan lucah, kebencian kaum atau agama, buli, dan mendedahkan data peribadi seperti No. IC atau alamat. Setiap hantaran disemak oleh AI sebelum dipaparkan; hantaran yang meragukan disemak oleh urus setia MBS.</p></div>`;
+
+  const threadRow = (t) => `<tr><td><a href="/forum/t/${t.id}"><strong>${esc(t.title)}</strong></a>
+<div class="muted small">${esc(t.author)} · <a href="/forum/k/${esc(t.category_code)}">${esc(t.category_name)}</a></div></td>
+<td class="small" style="white-space:nowrap">${t.replies} balasan</td><td class="small muted" style="white-space:nowrap">${esc(fmtDb(t.last_post_at))}</td></tr>`;
+
+  const newButton = (req, cat) => (canPost(req.member)
+    ? `<a class="btn" href="/forum/baru${cat ? `?k=${esc(cat)}` : ''}">+ Topik baru</a>`
+    : req.member ? '<a class="btn secondary" href="/profil?next=/forum">Lengkapkan profil untuk menulis</a>'
+      : '<a class="btn" href="/log-masuk?next=/forum">Log masuk untuk menulis</a>');
+
+  app.get('/forum', (req, res) => {
+    const cats = forum.listCategories(db);
+    const latest = forum.listThreads(db, { limit: 15 });
+    render(req, res, 'Forum', `<p class="eyebrow">Komuniti</p><h1>Forum Belia</h1>
+<p class="lead">Kongsi pandangan, idea dan pengalaman bersama belia Selangor.</p><p>${newButton(req)}</p>
+<div class="grid">${cats.map((c) => `<a class="card pcard" style="text-decoration:none;color:inherit" href="/forum/k/${esc(c.code)}">
+<h3 style="margin:0 0 4px">${esc(c.name)}</h3><p class="muted small" style="margin:0 0 8px">${esc(c.description)}</p>
+<span class="pill">${c.threads} topik</span></a>`).join('')}</div>
+<div class="card" style="margin-top:14px"><h2>Topik terkini</h2>${latest.length
+    ? `<table>${latest.map(threadRow).join('')}</table>` : '<p class="muted">Belum ada topik. Jadi yang pertama!</p>'}</div>${guidelines}`);
+  });
+
+  app.get('/forum/k/:code', (req, res) => {
+    const c = forum.getCategory(db, req.params.code);
+    if (!c) return render(req, res, 'Tidak dijumpai', '<p>Kategori tidak dijumpai.</p>', null, 404);
+    const list = forum.listThreads(db, { categoryId: c.id, limit: 100 });
+    render(req, res, c.name, `<p class="eyebrow"><a href="/forum">Forum</a></p><h1 style="text-transform:none">${esc(c.name)}</h1>
+<p class="lead">${esc(c.description)}</p><p>${newButton(req, c.code)}</p>
+<div class="card">${list.length ? `<table>${list.map(threadRow).join('')}</table>` : '<p class="muted">Belum ada topik dalam kategori ini.</p>'}</div>`);
+  });
+
+  const threadForm = (v = {}) => `<p class="eyebrow"><a href="/forum">Forum</a></p><h1 style="text-transform:none">Topik baru</h1>
+<div class="card" style="max-width:760px"><form class="stack" method="post" action="/forum/baru">
+<label>Kategori<select name="category" required>${opt('', 'Pilih kategori', v.category)}${forum.listCategories(db).map((c) => opt(c.code, c.name, v.category)).join('')}</select></label>
+<label>Tajuk<input name="title" required maxlength="${forum.TITLE_MAX}" value="${esc(v.title)}"></label>
+<label>Mesej<textarea name="body" required rows="8" maxlength="${forum.BODY_MAX}">${esc(v.body)}</textarea></label>
+<button class="block">Hantar</button></form></div>${guidelines}`;
+
+  const requirePoster = (req, res, next) => (canPost(req.member) ? next()
+    : res.redirect(`/profil?m=needprofileforum&next=${encodeURIComponent(req.originalUrl.split('?')[0] === '/forum/baru' ? '/forum/baru' : '/forum')}`));
+
+  app.get('/forum/baru', requireMember, requirePoster, (req, res) => render(req, res, 'Topik baru', threadForm({ category: req.query.k })));
+  app.post('/forum/baru', requireMember, requirePoster, async (req, res, next) => {
+    try {
+      const r = await forum.createThread(db, req.member.id, req.body, moderator);
+      res.redirect(`/forum/t/${r.threadId}?m=${POSTED[r.status]}`);
+    } catch (e) {
+      if (!(e instanceof auth.UserError)) return next(e);
+      render(req, res, 'Topik baru', threadForm(req.body), err(e.message), 400);
+    }
+  });
+
+  const postStatus = (p, isAdmin) => {
+    if (p.status === 'approved') return isAdmin && p.reports ? `<span class="pill">${p.reports} laporan</span>` : '';
+    const badge = { pending: 'Menunggu semakan', flagged: 'Ditahan untuk semakan', removed: 'Dipadam oleh urus setia' }[p.status];
+    return `<span class="pill warn">${badge}</span>${isAdmin && p.mod_labels ? ` <span class="small muted">${esc(labelText(p.mod_labels))}</span>` : ''}`;
+  };
+
+  app.get('/forum/t/:id', (req, res) => {
+    const t = forum.getThread(db, Number(req.params.id));
+    const isAdmin = req.member?.role === 'admin';
+    const posts = t ? forum.threadPosts(db, t.id, req.member) : [];
+    // A hidden thread is visible only to its author (to see the review status) and admins.
+    if (!t || (!t.public && !isAdmin && !(req.member && t.member_id === req.member.id))) {
+      return render(req, res, 'Tidak dijumpai', '<p>Topik tidak dijumpai.</p>', null, 404);
+    }
+    const reportForm = (p) => (req.member && p.status === 'approved' && p.member_id !== req.member.id
+      ? `<details class="report"><summary>Laporkan</summary><form class="row" method="post" action="/forum/p/${p.id}/lapor">
+<select name="reason">${['Spam / iklan', 'Penipuan (scam)', 'Kandungan lucah', 'Kebencian / perkauman', 'Gangguan / buli', 'Data peribadi', 'Lain-lain'].map((r) => opt(r, r)).join('')}</select>
+<button class="secondary" style="padding:6px 14px">Hantar laporan</button></form></details>` : '');
+    render(req, res, t.title, `<p class="eyebrow"><a href="/forum">Forum</a> · <a href="/forum/k/${esc(t.category_code)}">${esc(t.category_name)}</a></p>
+<h1 style="text-transform:none">${esc(t.title)}</h1>
+${posts.map((p) => `<div class="card post${p.status !== 'approved' ? ' hiddenpost' : ''}" id="p${p.id}">
+<div class="row" style="justify-content:space-between"><div><strong>${esc(p.author)}</strong>${p.district_name ? ` <span class="muted small">· ${esc(p.district_name)}</span>` : ''}
+<div class="muted small">${esc(fmtDb(p.created_at))}</div></div><div>${postStatus(p, isAdmin)}</div></div>
+<div class="body">${esc(p.body)}</div>${reportForm(p)}</div>`).join('')}
+${t.public && !t.locked ? (canPost(req.member)
+    ? `<div class="card"><form class="stack" method="post" action="/forum/t/${t.id}/balas"><label>Balas<textarea name="body" required rows="4" maxlength="${forum.BODY_MAX}"></textarea></label>
+<button>Hantar balasan</button></form></div>`
+    : `<p>${newButton(req).replace('+ Topik baru', 'Balas')}</p>`) : ''}`);
+  });
+
+  app.post('/forum/t/:id/balas', requireMember, requirePoster, async (req, res, next) => {
+    try {
+      const r = await forum.reply(db, req.member.id, Number(req.params.id), req.body.body, moderator);
+      res.redirect(`/forum/t/${req.params.id}?m=${POSTED[r.status]}#p${r.postId}`);
+    } catch (e) {
+      if (!(e instanceof auth.UserError)) return next(e);
+      render(req, res, 'Ralat', `<p><a href="/forum/t/${Number(req.params.id)}">Kembali ke topik</a></p>`, err(e.message), 400);
+    }
+  });
+
+  app.post('/forum/p/:id/lapor', requireMember, handle((req, res) => {
+    forum.report(db, Number(req.params.id), req.member.id, req.body.reason);
+    const t = db.prepare('SELECT thread_id FROM forum_posts WHERE id = ?').get(Number(req.params.id));
+    res.redirect(`/forum/t/${t.thread_id}?m=reported`);
+  }));
+
   // ---------- QR check-in (member side) ----------
   // The QR on the venue screen points here with ?t=<rotating token>.
   app.get('/checkin/:id', handle((req, res) => {
@@ -321,7 +445,7 @@ ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat<
 
   app.get('/admin', (req, res) => {
     const list = svc.listPrograms(db, { includeAll: true });
-    render(req, res, 'Admin', `<p class="eyebrow">Papan pentadbir</p><h1>Urus program</h1><p class="row"><a class="btn" href="/admin/program/baru">+ Program baru</a><a class="btn secondary" href="/admin/ahli">Senarai ahli</a></p>
+    render(req, res, 'Admin', `<p class="eyebrow">Papan pentadbir</p><h1>Urus program</h1><p class="row"><a class="btn" href="/admin/program/baru">+ Program baru</a><a class="btn secondary" href="/admin/ahli">Senarai ahli</a><a class="btn secondary" href="/admin/moderasi">Moderasi forum (${forum.pendingCount(db)})</a></p>
 <div class="card"><table><tr><th>Program</th><th>Tarikh</th><th>Status</th><th>Daftar</th><th></th></tr>
 ${list.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}</td><td>${esc(p.status)}</td>
 <td>${p.registered}${p.capacity != null ? `/${p.capacity}` : ''}</td><td><a href="/admin/program/${p.id}">Urus</a></td></tr>`).join('')}</table></div>`);
@@ -416,6 +540,28 @@ ${list.map((m) => `<tr><td>${esc(m.name)}<div class="muted small">${esc(m.email)
         m.affiliate_kind, eduName(m.education_level), m.institution, m.field_of_study, m.interests, m.created_at]));
     sendCsv(res, 'ahli-mbs.csv', rows);
   });
+
+  // Moderation queue: what the AI held back, what it couldn't check, and what members reported.
+  app.get('/admin/moderasi', (req, res) => {
+    const q = forum.moderationQueue(db);
+    const status = { flagged: 'Ditahan', pending: 'Belum disemak', approved: 'Dilaporkan (masih dipapar)' };
+    render(req, res, 'Moderasi forum', `<p class="eyebrow">Papan pentadbir</p><h1>Moderasi forum</h1>
+<p class="muted">Hantaran yang ditahan oleh AI, yang belum dapat disemak, atau yang dilaporkan ahli. Model semasa: ${esc(moderation.MODEL)}.</p>
+${q.length ? q.map((p) => `<div class="card post"><div class="row" style="justify-content:space-between">
+<div><span class="pill ${p.status === 'approved' ? '' : 'warn'}">${status[p.status]}</span> <a href="/forum/t/${p.thread_id}#p${p.id}"><strong>${esc(p.title)}</strong></a>
+<div class="muted small">${esc(p.author)} (${esc(p.author_email)}) · ${esc(fmtDb(p.created_at))}</div></div>
+<div class="row"><form method="post" action="/admin/moderasi/${p.id}/approve"><button class="secondary" style="padding:6px 14px">Lulus</button></form>
+<form method="post" action="/admin/moderasi/${p.id}/remove"><button style="padding:6px 14px">Padam</button></form></div></div>
+<div class="body">${esc(p.body)}</div>
+<p class="small" style="margin:8px 0 0"><strong>${p.mod_by === 'reports' ? 'Laporan ahli' : p.mod_by === 'rules' ? 'Peraturan automatik' : 'AI'}:</strong>
+${esc(labelText(p.mod_labels))}${p.mod_reason ? ` · ${esc(p.mod_reason)}` : ''}${p.reports ? ` · ${p.reports} laporan (${esc(p.report_reasons)})` : ''}</p></div>`).join('')
+    : '<div class="card"><p class="muted" style="margin:0">Tiada hantaran untuk disemak.</p></div>'}`);
+  });
+
+  app.post('/admin/moderasi/:id/:action', handle((req, res) => {
+    forum.adminDecide(db, Number(req.params.id), req.member.id, req.params.action);
+    res.redirect('/admin/moderasi?m=moderated');
+  }));
 
   // Venue screen: big QR that refreshes itself.
   app.get('/admin/program/:id/qr', (req, res) => {
