@@ -16,7 +16,7 @@ const clip = (v, n = 120) => String(v ?? '').trim().slice(0, n) || null;
 function referenceData(db) {
   return {
     districts: db.prepare('SELECT * FROM districts ORDER BY name').all(),
-    affiliates: db.prepare('SELECT * FROM affiliates WHERE active=1 ORDER BY kind, name').all(),
+    affiliates: db.prepare('SELECT * FROM affiliates WHERE active=1 ORDER BY kind DESC, id').all(), // report order
     interests: db.prepare('SELECT * FROM interests WHERE active=1 ORDER BY name').all(),
     educationLevels: EDUCATION_LEVELS,
     genders: GENDERS,

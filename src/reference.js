@@ -1,7 +1,8 @@
 // Reference lists seeded into the database on start. Codes are stable keys;
 // names can be corrected later without breaking member records.
 //
-// Source for districts and bodies: Penyata Tahunan MBS 2024 (pp. 1-3), with
+// Source for districts and bodies: Penyata Tahunan MBS 2024, "Wakil-Wakil Tetap"
+// lists (pp. 2-3), checked against the PDF on 2026-12-10, with
 // the Ahli Gabungan / Badan Bersekutu split confirmed by MBS on 2026-12-09.
 
 const DISTRICTS = [
@@ -19,27 +20,29 @@ const DISTRICTS = [
 // kind: 'gabungan' (Ahli Gabungan, voting) or 'bersekutu' (Badan Bersekutu,
 // cannot vote or stand for election: Perlembagaan 5.2, 8.1).
 const AFFILIATES = [
+  // Names and order exactly as "Senarai Wakil Tetap Badan Gabungan / Badan
+  // Bersekutu", Penyata Tahunan MBS 2024 (pp. 2-3).
   ['mayc', 'MAYC', 'gabungan'],
   ['4b', 'Gerakan Belia 4B', 'gabungan'],
   ['gpms', 'Gabungan Pelajar Melayu Semenanjung (GPMS)', 'gabungan'],
   ['abim', 'Angkatan Belia Islam Malaysia (ABIM)', 'gabungan'],
-  ['pepias', 'PEPIAS', 'gabungan'],
-  ['gbbm', 'GBBM', 'gabungan'],
+  ['pepias', 'Persatuan Pelajar Islam Selangor Darul Ehsan (PEPIAS)', 'gabungan'],
+  ['gbbm', 'Gerakan Belia Bersatu Malaysia (GBBM)', 'gabungan'],
   ['hyo', 'Majlis Belia Hindu (HYO)', 'gabungan'],
   ['ymm', 'Persatuan Pemuda Malaysia (YMM)', 'gabungan'],
   ['xiang-lian', 'Persatuan Belia Xiang Lian', 'gabungan'],
   ['buddhist', 'Persatuan Belia Buddhist', 'gabungan'],
-  ['mkbbt', 'MKBBT', 'gabungan'],
-  ['miyc', 'MIYC', 'gabungan'],
+  ['mkbbt', 'Majlis Kelab Bell Belia Tamil (MKBBT)', 'gabungan'],
   ['st-john', 'St. John Ambulans', 'bersekutu'],
-  ['pengakap', 'Majlis Pengakap Negeri Selangor', 'bersekutu'],
+  ['ppim', 'Pergerakan Puteri Islam Malaysia (PPIM)', 'bersekutu'],
+  ['miyc', 'MIYC', 'gabungan'],
   ['pandu-puteri', 'Persatuan Pandu Puteri', 'bersekutu'],
+  ['pengakap', 'Majlis Pengakap Negeri Selangor', 'bersekutu'],
+  ['jci-petaling', 'JCI Petaling', 'bersekutu'],
   ['briged-putera', 'Briged Putera', 'bersekutu'],
   ['briged-puteri', 'Briged Puteri', 'bersekutu'],
   ['kppms', 'KPPMS', 'bersekutu'],
   ['wi', 'Perkumpulan Wanita (WI)', 'bersekutu'],
-  ['jci-petaling', 'JCI Petaling', 'bersekutu'],
-  ['ppim', 'Puteri Islam Malaysia (PPIM)', 'bersekutu'],
 ];
 
 // GUESS: interest categories for matching members to programs. MBS should
