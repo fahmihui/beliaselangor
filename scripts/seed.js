@@ -6,6 +6,7 @@ const auth = require('../src/auth');
 const members = require('../src/members');
 const svc = require('../src/programs');
 const forum = require('../src/forum');
+const rewards = require('../src/rewards');
 
 const db = openDb();
 const ensure = (email, name, role, profile) => {
@@ -46,6 +47,11 @@ if (!db.prepare('SELECT 1 FROM programs').get()) {
     await forum.reply(db, id('amir@contoh.my'), t.threadId, 'Setuju! Saya boleh jadi sukarelawan fasilitator untuk bahagian asas web.', ok);
     await forum.createThread(db, id('amir@contoh.my'), { category: 'sukarelawan', title: 'Cari 10 sukarelawan Larian Amal minggu depan',
       body: 'Kami perlukan sukarelawan untuk kaunter air dan pendaftaran. Sila balas jika berminat.' }, ok);
+    const ini = rewards.propose(db, id('ahli@contoh.my'), t.threadId, { title: 'Kem Coding Belia Luar Bandar',
+      objective: 'Kem hujung minggu 2 hari di Sabak Bernam untuk 40 belia: asas web, AI dan projek kecil. Laptop dipinjam daripada rakan korporat.',
+      target_group: 'Belia 15-25 tahun di kawasan luar bandar', district: 'sabak-bernam', budget: 3500, help_needed: 'Dewan, 6 fasilitator sukarela, 40 laptop pinjaman' });
+    rewards.join(db, ini, id('amir@contoh.my'));
+    rewards.advance(db, ini, id('admin@beliaselangor.com'), 'shortlist', { note: 'Idea yang baik. Sila sediakan senarai fasilitator.' });
     await forum.createThread(db, id('amir@contoh.my'), { category: 'kerjaya', title: 'Kerja dari rumah RM300 sehari!!!',
       body: 'Daftar sekarang, bayar yuran RM50 sahaja. WhatsApp 012-3456789.' },
     async () => ({ decision: 'flag', labels: ['scam'], reason: 'Tawaran kerja yang meminta yuran pendaftaran, ciri biasa penipuan.', model: 'seed' }));

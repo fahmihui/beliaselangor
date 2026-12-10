@@ -3,6 +3,7 @@
 const { tx } = require('./db');
 const { UserError } = require('./errors');
 const moderation = require('./moderation');
+const rewards = require('./rewards');
 
 const TITLE_MAX = 150;
 const BODY_MAX = 5000;
@@ -103,8 +104,14 @@ async function applyModeration(db, postId, moderator = moderation.moderate) {
   db.prepare(`UPDATE forum_posts SET status = ?, mod_by = ?, mod_labels = ?, mod_reason = ?, mod_attempts = mod_attempts + 1,
       moderated_at = datetime('now') WHERE id = ? AND status = 'pending'`)
     .run(status, verdict.model, verdict.labels.join(','), verdict.reason, p.id);
-  if (status === 'approved') db.prepare(`UPDATE forum_threads SET last_post_at = datetime('now') WHERE id = ?`).run(p.thread_id);
+  if (status === 'approved') onApproved(db, p.thread_id, p.is_first);
   return status;
+}
+
+function onApproved(db, threadId, isFirst) {
+  db.prepare(`UPDATE forum_threads SET last_post_at = datetime('now') WHERE id = ?`).run(threadId);
+  if (isFirst) rewards.onTopicApproved(db, threadId);
+  else rewards.onReplyApproved(db, threadId);
 }
 
 // Retry posts whose check could not run (no key, API down). Called on a timer.
@@ -145,9 +152,15 @@ function moderationQueue(db) {
 function adminDecide(db, postId, adminId, action) {
   const status = { approve: 'approved', remove: 'removed' }[action];
   if (!status) throw new UserError('Tindakan tidak sah.');
-  const r = db.prepare(`UPDATE forum_posts SET status = ?, mod_by = 'admin', reviewed_by = ?, moderated_at = datetime('now')
-    WHERE id = ?`).run(status, adminId, postId);
-  if (!r.changes) throw new UserError('Hantaran tidak dijumpai.');
+  const p = db.prepare(`SELECT p.*, (p.id = (SELECT MIN(id) FROM forum_posts WHERE thread_id = p.thread_id)) AS is_first
+    FROM forum_posts p WHERE p.id = ?`).get(postId);
+  if (!p) throw new UserError('Hantaran tidak dijumpai.');
+  tx(db, () => {
+    db.prepare(`UPDATE forum_posts SET status = ?, mod_by = 'admin', reviewed_by = ?, moderated_at = datetime('now')
+      WHERE id = ?`).run(status, adminId, postId);
+    if (status === 'approved' && p.status !== 'approved') onApproved(db, p.thread_id, p.is_first);
+    if (status === 'removed' && p.is_first) rewards.onTopicRemoved(db, p.thread_id);
+  });
 }
 
 const pendingCount = (db) => db.prepare(`SELECT COUNT(*) AS n FROM forum_posts WHERE status IN ('flagged','pending')`).get().n;

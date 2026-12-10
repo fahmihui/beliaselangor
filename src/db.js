@@ -160,6 +160,33 @@ CREATE TABLE IF NOT EXISTS forum_reports (
   PRIMARY KEY (post_id, member_id)
 );
 
+-- An initiative grows out of a forum topic (src/rewards.js).
+CREATE TABLE IF NOT EXISTS initiatives (
+  id              INTEGER PRIMARY KEY,
+  thread_id       INTEGER NOT NULL UNIQUE REFERENCES forum_threads(id),
+  founder_id      INTEGER NOT NULL REFERENCES members(id),
+  title           TEXT NOT NULL,
+  objective       TEXT NOT NULL,
+  target_group    TEXT NOT NULL DEFAULT '',
+  district_id     INTEGER REFERENCES districts(id),
+  budget_estimate INTEGER,               -- RM, optional
+  help_needed     TEXT NOT NULL DEFAULT '',
+  stage           TEXT NOT NULL DEFAULT 'proposed' CHECK (stage IN ('proposed','shortlisted','approved','completed','declined')),
+  program_id      INTEGER REFERENCES programs(id),   -- the programme that carried it out
+  decided_by      INTEGER REFERENCES members(id),
+  note            TEXT,
+  created_at      TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS initiative_members (
+  initiative_id INTEGER NOT NULL REFERENCES initiatives(id) ON DELETE CASCADE,
+  member_id     INTEGER NOT NULL REFERENCES members(id),
+  role          TEXT NOT NULL CHECK (role IN ('founder','team')),
+  joined_at     TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (initiative_id, member_id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_fp_thread ON forum_posts(thread_id, id);
 CREATE INDEX IF NOT EXISTS idx_fp_status ON forum_posts(status);
 CREATE INDEX IF NOT EXISTS idx_fp_member ON forum_posts(member_id, created_at);

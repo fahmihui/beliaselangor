@@ -7,6 +7,7 @@ const pii = require('./pii');
 const PRIVACY_NOTICE = require('./privacy');
 const forum = require('./forum');
 const moderation = require('./moderation');
+const rewards = require('./rewards');
 const { currentToken, issueTicket, verifyToken, WINDOW_SECONDS } = require('./checkin');
 const { esc, fmtDate, layout, programCard } = require('./views');
 
@@ -27,6 +28,8 @@ const FLASH = {
   heldpost: ['err', 'Hantaran anda ditahan untuk semakan urus setia kerana mungkin melanggar garis panduan forum.'],
   reported: ['ok', 'Terima kasih. Laporan anda telah dihantar kepada urus setia.'],
   moderated: ['ok', 'Keputusan disimpan.'],
+  proposed: ['ok', 'Cadangan inisiatif dihantar. Urus setia MBS akan menilainya.'],
+  joined: ['ok', 'Anda kini ahli pasukan inisiatif ini.'],
 };
 
 function safeNext(n) {
@@ -340,7 +343,7 @@ ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat<
 <h3 style="margin:0 0 4px">${esc(c.name)}</h3><p class="muted small" style="margin:0 0 8px">${esc(c.description)}</p>
 <span class="pill">${c.threads} topik</span></a>`).join('')}</div>
 <div class="card" style="margin-top:14px"><h2>Topik terkini</h2>${latest.length
-    ? `<table>${latest.map(threadRow).join('')}</table>` : '<p class="muted">Belum ada topik. Jadi yang pertama!</p>'}</div>${guidelines}`);
+    ? `<table>${latest.map(threadRow).join('')}</table>` : '<p class="muted">Belum ada topik. Jadi yang pertama!</p>'}</div>${rewardPath}${guidelines}`);
   });
 
   app.get('/forum/k/:code', (req, res) => {
@@ -379,6 +382,8 @@ ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat<
     return `<span class="pill warn">${badge}</span>${isAdmin && p.mod_labels ? ` <span class="small muted">${esc(labelText(p.mod_labels))}</span>` : ''}`;
   };
 
+  // On a topic page: link to its initiative, or (for the author) the reward
+  // tracker and the button to turn the topic into an initiative.
   app.get('/forum/t/:id', (req, res) => {
     const t = forum.getThread(db, Number(req.params.id));
     const isAdmin = req.member?.role === 'admin';
@@ -393,6 +398,12 @@ ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat<
 <button class="secondary" style="padding:6px 14px">Hantar laporan</button></form></details>` : '');
     render(req, res, t.title, `<p class="eyebrow"><a href="/forum">Forum</a> · <a href="/forum/k/${esc(t.category_code)}">${esc(t.category_name)}</a></p>
 <h1 style="text-transform:none">${esc(t.title)}</h1>
+${(() => {
+    const ini = t.public && rewards.initiativeForThread(db, t.id);
+    if (ini) return `<div class="card soft row" style="justify-content:space-between"><div>${stagePill(ini.stage)} Topik ini telah menjadi inisiatif: <strong>${esc(ini.title)}</strong></div><a class="btn secondary" href="/inisiatif/${ini.id}">Lihat inisiatif</a></div>`;
+    if (!t.public || !req.member || req.member.id !== t.member_id) return '';
+    return `${tracker(rewards.pathFor(db, t.id))}<p><a class="btn" href="/forum/t/${t.id}/inisiatif">Jadikan inisiatif</a> <span class="muted small">Ada idea yang boleh dilaksanakan? Hantar cadangan kepada MBS.</span></p>`;
+  })()}
 ${posts.map((p) => `<div class="card post${p.status !== 'approved' ? ' hiddenpost' : ''}" id="p${p.id}">
 <div class="row" style="justify-content:space-between"><div><strong>${esc(p.author)}</strong>${p.district_name ? ` <span class="muted small">· ${esc(p.district_name)}</span>` : ''}
 <div class="muted small">${esc(fmtDb(p.created_at))}</div></div><div>${postStatus(p, isAdmin)}</div></div>
@@ -417,6 +428,104 @@ ${t.public && !t.locked ? (canPost(req.member)
     forum.report(db, Number(req.params.id), req.member.id, req.body.reason);
     const t = db.prepare('SELECT thread_id FROM forum_posts WHERE id = ?').get(Number(req.params.id));
     res.redirect(`/forum/t/${t.thread_id}?m=reported`);
+  }));
+
+  // ---------- Initiatives (from forum topics) ----------
+  const R = rewards.RATES;
+  const stagePill = (s) => `<span class="pill ${s === 'completed' ? 'ok' : s === 'declined' ? '' : 'pts'}">${esc(rewards.STAGES[s])}</span>`;
+  const rewardPath = `<div class="card soft"><h3 style="margin:0 0 8px">Dari Idea ke Inisiatif: ganjaran Mata Belia</h3>
+<ol class="path">
+<li><b>+${R.topic}</b> Mulakan topik yang diluluskan <span class="muted small">(maksimum ${R.topicMonthlyCap} topik sebulan)</span></li>
+<li><b>+${R.active}</b> Topik aktif: ${R.activeRepliers} ahli lain membalas</li>
+<li><b>+${R.shortlisted}</b> Jadikan cadangan inisiatif, disenarai pendek oleh MBS</li>
+<li><b>+${R.approvedFounder}</b> Inisiatif diluluskan MBS <span class="muted small">(+${R.approvedTeam} setiap ahli pasukan)</span></li>
+<li><b>+${R.completedFounder}</b> Inisiatif dilaksanakan sebagai program <span class="muted small">(+${R.completedTeam} setiap ahli pasukan)</span></li>
+</ol><p class="small muted" style="margin:0">Jumlah sehingga ${R.topic + R.active + R.shortlisted + R.approvedFounder + R.completedFounder} mata untuk pengasas. <a href="/inisiatif">Lihat inisiatif belia</a></p></div>`;
+
+  const tracker = (steps) => `<div class="card soft"><h3 style="margin:0 0 8px">Laluan ganjaran topik anda</h3><ol class="path track">
+${steps.map((s) => `<li class="${s.done ? 'done' : ''}"><b>${s.done ? '✓' : `+${s.points}`}</b> ${esc(s.label)}${s.done ? ` <span class="muted small">+${s.points} mata</span>` : ''}</li>`).join('')}</ol></div>`;
+
+  const initiativeForm = (t, v = {}) => `<p class="eyebrow"><a href="/forum/t/${t.id}">Kembali ke topik</a></p><h1 style="text-transform:none">Jadikan inisiatif</h1>
+<p class="lead">Ubah idea anda menjadi cadangan yang boleh dinilai dan dilaksanakan oleh MBS.</p>
+<div class="card" style="max-width:760px"><form class="stack" method="post" action="/forum/t/${t.id}/inisiatif">
+<label>Nama inisiatif<input name="title" required maxlength="150" value="${esc(v.title ?? t.title)}"></label>
+<label>Objektif dan apa yang akan dibuat<textarea name="objective" required rows="5" maxlength="2000">${esc(v.objective)}</textarea></label>
+<label>Kumpulan sasar<input name="target_group" maxlength="200" placeholder="Contoh: belia luar bandar 18-25 tahun" value="${esc(v.target_group)}"></label>
+<div class="two"><label>Daerah<select name="district">${opt('', 'Peringkat negeri', v.district)}${ref.districts.map((d) => opt(d.code, d.name, v.district)).join('')}</select></label>
+<label>Anggaran bajet (RM, jika ada)<input name="budget" type="number" min="0" value="${esc(v.budget)}"></label></div>
+<label>Bantuan yang diperlukan<textarea name="help_needed" rows="3" maxlength="1000" placeholder="Contoh: dewan, 5 sukarelawan, penaja makanan">${esc(v.help_needed)}</textarea></label>
+<button class="block">Hantar cadangan</button></form></div>`;
+
+  const threadFor = (req) => {
+    const t = forum.getThread(db, Number(req.params.id));
+    if (!t || !t.public) throw new auth.UserError('Topik tidak dijumpai.');
+    if (t.member_id !== req.member.id) throw new auth.UserError('Hanya penulis topik boleh mencadangkan inisiatif.');
+    return t;
+  };
+  app.get('/forum/t/:id/inisiatif', requireMember, requirePoster, handle((req, res) => {
+    const t = threadFor(req);
+    const existing = rewards.initiativeForThread(db, t.id);
+    if (existing) return res.redirect(`/inisiatif/${existing.id}`);
+    render(req, res, 'Jadikan inisiatif', initiativeForm(t));
+  }));
+  app.post('/forum/t/:id/inisiatif', requireMember, requirePoster, (req, res, next) => {
+    let t;
+    try {
+      t = threadFor(req);
+      const id = rewards.propose(db, req.member.id, t.id, req.body);
+      res.redirect(`/inisiatif/${id}?m=proposed`);
+    } catch (e) {
+      if (!(e instanceof auth.UserError)) return next(e);
+      if (!t) return render(req, res, 'Ralat', '', err(e.message), 400);
+      render(req, res, 'Jadikan inisiatif', initiativeForm(t, req.body), err(e.message), 400);
+    }
+  });
+
+  app.get('/inisiatif', (req, res) => {
+    const list = rewards.listInitiatives(db, { stages: ['proposed', 'shortlisted', 'approved', 'completed'] });
+    render(req, res, 'Inisiatif belia', `<p class="eyebrow"><a href="/forum">Forum</a></p><h1>Inisiatif belia</h1>
+<p class="lead">Idea dari forum yang sedang diusahakan oleh belia Selangor. Sertai pasukan untuk menjayakannya.</p>
+<div class="grid">${list.map((i) => `<a class="card pcard" style="text-decoration:none;color:inherit" href="/inisiatif/${i.id}">
+${stagePill(i.stage)}<h3>${esc(i.title)}</h3><div class="muted small">${esc(i.founder)}${i.district_name ? ` · ${esc(i.district_name)}` : ''} · ${i.team_size} ahli pasukan</div></a>`).join('')
+  || '<p class="muted">Belum ada inisiatif. Mulakan dengan topik di forum.</p>'}</div>${rewardPath}`);
+  });
+
+  app.get('/inisiatif/:id', (req, res) => {
+    const i = rewards.getInitiative(db, Number(req.params.id));
+    if (!i) return render(req, res, 'Tidak dijumpai', '<p>Inisiatif tidak dijumpai.</p>', null, 404);
+    const mine = req.member && i.team.find((m) => m.member_id === req.member.id);
+    const open = ['proposed', 'shortlisted', 'approved'].includes(i.stage);
+    const order = ['proposed', 'shortlisted', 'approved', 'completed'];
+    const at = order.indexOf(i.stage);
+    let action = '';
+    if (open && req.member && !mine) {
+      action = canPost(req.member) ? `<form method="post" action="/inisiatif/${i.id}/sertai"><button>Sertai pasukan</button></form>`
+        : '<a class="btn secondary" href="/profil">Lengkapkan profil untuk menyertai</a>';
+    } else if (open && mine?.role === 'team') {
+      action = `<form method="post" action="/inisiatif/${i.id}/keluar"><button class="secondary">Keluar pasukan</button></form>`;
+    } else if (open && !req.member) action = `<a class="btn" href="/log-masuk?next=/inisiatif/${i.id}">Log masuk untuk menyertai</a>`;
+    render(req, res, i.title, `<p class="eyebrow"><a href="/inisiatif">Inisiatif belia</a></p>
+<h1 style="text-transform:none">${esc(i.title)}</h1><p>${stagePill(i.stage)} <span class="muted small">dari topik <a href="/forum/t/${i.thread_id}">${esc(i.thread_title)}</a></span></p>
+${i.stage !== 'declined' ? `<ol class="stages">${order.map((s, n) => `<li class="${n <= at ? 'done' : ''}">${esc(rewards.STAGES[s])}</li>`).join('')}</ol>` : ''}
+<div class="split"><div class="card"><h2>Cadangan</h2><div class="body" style="white-space:pre-wrap">${esc(i.objective)}</div>
+<table class="kv" style="margin-top:10px">
+<tr><th>Kumpulan sasar</th><td>${esc(i.target_group) || '-'}</td></tr>
+<tr><th>Daerah</th><td>${esc(i.district_name || 'Peringkat negeri')}</td></tr>
+<tr><th>Anggaran bajet</th><td>${i.budget_estimate != null ? `RM${i.budget_estimate.toLocaleString('ms-MY')}` : '-'}</td></tr>
+<tr><th>Bantuan diperlukan</th><td style="white-space:pre-wrap">${esc(i.help_needed) || '-'}</td></tr>
+${i.program_slug ? `<tr><th>Program</th><td><a href="/program/${esc(i.program_slug)}">${esc(i.program_title)}</a></td></tr>` : ''}
+${i.note ? `<tr><th>Catatan MBS</th><td>${esc(i.note)}</td></tr>` : ''}</table></div>
+<div class="card"><h2>Pasukan (${i.team.length}/${R.teamMax})</h2><ul class="team">${i.team.map((m) => `<li>${esc(m.name)}${m.role === 'founder' ? ' <span class="pill pts">Pengasas</span>' : ''}</li>`).join('')}</ul>
+${action}<p class="small muted">Ahli pasukan mendapat +${R.approvedTeam} mata bila diluluskan dan +${R.completedTeam} mata bila dilaksanakan.</p></div></div>`);
+  });
+
+  app.post('/inisiatif/:id/sertai', requireMember, requirePoster, handle((req, res) => {
+    rewards.join(db, Number(req.params.id), req.member.id);
+    res.redirect(`/inisiatif/${Number(req.params.id)}?m=joined`);
+  }));
+  app.post('/inisiatif/:id/keluar', requireMember, handle((req, res) => {
+    rewards.leave(db, Number(req.params.id), req.member.id);
+    res.redirect(`/inisiatif/${Number(req.params.id)}`);
   }));
 
   // ---------- QR check-in (member side) ----------
@@ -445,7 +554,7 @@ ${t.public && !t.locked ? (canPost(req.member)
 
   app.get('/admin', (req, res) => {
     const list = svc.listPrograms(db, { includeAll: true });
-    render(req, res, 'Admin', `<p class="eyebrow">Papan pentadbir</p><h1>Urus program</h1><p class="row"><a class="btn" href="/admin/program/baru">+ Program baru</a><a class="btn secondary" href="/admin/ahli">Senarai ahli</a><a class="btn secondary" href="/admin/moderasi">Moderasi forum (${forum.pendingCount(db)})</a></p>
+    render(req, res, 'Admin', `<p class="eyebrow">Papan pentadbir</p><h1>Urus program</h1><p class="row"><a class="btn" href="/admin/program/baru">+ Program baru</a><a class="btn secondary" href="/admin/ahli">Senarai ahli</a><a class="btn secondary" href="/admin/moderasi">Moderasi forum (${forum.pendingCount(db)})</a><a class="btn secondary" href="/admin/inisiatif">Inisiatif</a></p>
 <div class="card"><table><tr><th>Program</th><th>Tarikh</th><th>Status</th><th>Daftar</th><th></th></tr>
 ${list.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}</td><td>${esc(p.status)}</td>
 <td>${p.registered}${p.capacity != null ? `/${p.capacity}` : ''}</td><td><a href="/admin/program/${p.id}">Urus</a></td></tr>`).join('')}</table></div>`);
@@ -561,6 +670,32 @@ ${esc(labelText(p.mod_labels))}${p.mod_reason ? ` · ${esc(p.mod_reason)}` : ''}
   app.post('/admin/moderasi/:id/:action', handle((req, res) => {
     forum.adminDecide(db, Number(req.params.id), req.member.id, req.params.action);
     res.redirect('/admin/moderasi?m=moderated');
+  }));
+
+  // Initiative decisions. Each step pays Mata Belia (src/rewards.js).
+  app.get('/admin/inisiatif', (req, res) => {
+    const list = rewards.listInitiatives(db, { stages: ['proposed', 'shortlisted', 'approved'] });
+    const done = rewards.listInitiatives(db, { stages: ['completed', 'declined'] });
+    const programs = svc.listPrograms(db, { includeAll: true }).filter((p) => Date.parse(p.starts_at) < Date.now());
+    const R = rewards.RATES;
+    render(req, res, 'Inisiatif', `<p class="eyebrow">Papan pentadbir</p><h1>Inisiatif</h1>
+<p class="muted">Senarai pendek +${R.shortlisted} · Lulus +${R.approvedFounder} pengasas, +${R.approvedTeam} pasukan · Dilaksanakan +${R.completedFounder} pengasas, +${R.completedTeam} pasukan (program mesti ada sekurang-kurangnya ${R.completedMinAttendees} kehadiran QR).</p>
+${list.map((i) => `<div class="card"><div class="row" style="justify-content:space-between"><div>${stagePill(i.stage)} <a href="/inisiatif/${i.id}"><strong>${esc(i.title)}</strong></a>
+<div class="muted small">${esc(i.founder)} · ${i.team_size} ahli pasukan${i.district_name ? ` · ${esc(i.district_name)}` : ''}</div></div></div>
+<form class="row" method="post" action="/admin/inisiatif/${i.id}" style="margin-top:10px">
+<input name="note" placeholder="Catatan untuk pengasas (pilihan)" style="flex:1 1 220px;padding:8px 14px">
+${i.stage === 'proposed' ? `<button name="action" value="shortlist" class="secondary" style="padding:8px 14px">Senarai pendek</button>` : ''}
+${i.stage !== 'approved' ? `<button name="action" value="approve" style="padding:8px 14px">Luluskan</button>` : ''}
+${i.stage === 'approved' ? `<select name="program_id" style="padding:8px 12px">${opt('', 'Pilih program pelaksanaan')}${programs.map((p) => opt(p.id, p.title)).join('')}</select>
+<button name="action" value="complete" style="padding:8px 14px">Tanda dilaksanakan</button>` : ''}
+<button name="action" value="decline" class="secondary" style="padding:8px 14px">Tidak diteruskan</button></form></div>`).join('')
+  || '<div class="card"><p class="muted" style="margin:0">Tiada inisiatif menunggu keputusan.</p></div>'}
+${done.length ? `<div class="card"><h2>Selesai</h2><table>${done.map((i) => `<tr><td><a href="/inisiatif/${i.id}">${esc(i.title)}</a></td><td>${stagePill(i.stage)}</td><td class="small">${esc(i.founder)}</td></tr>`).join('')}</table></div>` : ''}`);
+  });
+
+  app.post('/admin/inisiatif/:id', handle((req, res) => {
+    rewards.advance(db, Number(req.params.id), req.member.id, req.body.action, { programId: req.body.program_id, note: req.body.note });
+    res.redirect('/admin/inisiatif?m=moderated');
   }));
 
   // Venue screen: big QR that refreshes itself.
