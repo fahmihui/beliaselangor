@@ -185,3 +185,13 @@ test('HTTP: admin member list filters and never exposes full IC', async () => {
     assert.equal(r.status, 403);
   });
 });
+
+test('ensureAdmin creates the first admin once from env values', () => {
+  const db = openDb(':memory:');
+  assert.equal(auth.ensureAdmin(db, { email: 'urusetia@x.my' }), null);
+  const id = auth.ensureAdmin(db, { email: 'Urusetia@x.my', password: 'rahsia-panjang-1' });
+  assert.ok(id);
+  assert.equal(auth.login(db, 'urusetia@x.my', 'rahsia-panjang-1').role, 'admin');
+  assert.equal(auth.ensureAdmin(db, { email: 'urusetia@x.my', password: 'lain-lain-123' }), null);
+  assert.ok(auth.login(db, 'urusetia@x.my', 'rahsia-panjang-1'));
+});
