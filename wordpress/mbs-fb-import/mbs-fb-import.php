@@ -45,6 +45,8 @@ add_action('init', function () {
         $out = mbs_fbi_run($req);
     } elseif ($do === 'publish') {
         $out = mbs_fbi_publish();
+    } elseif ($do === 'fixdates') {
+        $out = mbs_fbi_fixdates();
     } elseif ($do === 'attach') {
         $out = mbs_fbi_attach($req);
     } else {
@@ -76,10 +78,33 @@ function mbs_fbi_report()
     return array('counts' => $counts, 'total' => count($rows), 'first' => array_slice($rows, 0, 3), 'last' => array_slice($rows, -3));
 }
 
+/** Restore each imported post's original Facebook date (wp_update_post resets draft dates). */
+function mbs_fbi_fixdates()
+{
+    $items = mbs_fbi_items();
+    if (is_wp_error($items)) {
+        return $items;
+    }
+    $n = 0;
+    foreach ($items as $it) {
+        $pid = mbs_fbi_existing(preg_replace('/\D/', '', $it['fb_id']));
+        if (!$pid) {
+            continue;
+        }
+        $d = str_replace('T', ' ', $it['date']);
+        wp_update_post(array('ID' => $pid, 'post_date' => $d, 'post_date_gmt' => get_gmt_from_date($d), 'edit_date' => true));
+        $n++;
+    }
+    return array('fixed' => $n);
+}
+
 function mbs_fbi_publish()
 {
     $n = 0;
     foreach (mbs_fbi_imported('draft') as $p) {
+        if (!empty($_GET['img_only']) && !has_post_thumbnail($p)) {
+            continue;
+        }
         wp_update_post(array('ID' => $p->ID, 'post_status' => 'publish', 'post_date' => $p->post_date, 'post_date_gmt' => get_gmt_from_date($p->post_date), 'edit_date' => true));
         $n++;
     }
@@ -137,6 +162,12 @@ function mbs_fbi_items()
     $items = json_decode(wp_remote_retrieve_body($res), true);
     set_transient('mbs_fbi_items2', $items, HOUR_IN_SECONDS);
     return $items;
+}
+
+function mbs_fbi_author()
+{
+    $u = get_users(array('role' => 'administrator', 'number' => 1, 'orderby' => 'ID', 'fields' => 'ID'));
+    return $u ? (int) $u[0] : 1;
 }
 
 function mbs_fbi_existing($fb_id)
@@ -202,6 +233,7 @@ function mbs_fbi_run(WP_REST_Request $req)
         $post_id = wp_insert_post(array(
             'post_type' => 'post',
             'post_status' => 'draft',
+            'post_author' => mbs_fbi_author(),
             'post_title' => wp_strip_all_tags($it['title']),
             'post_content' => wp_kses_post($it['content']) . "\n" . $source,
             'post_date' => str_replace('T', ' ', $it['date']),
