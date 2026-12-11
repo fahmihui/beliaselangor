@@ -9,7 +9,8 @@ const forum = require('./forum');
 const moderation = require('./moderation');
 const rewards = require('./rewards');
 const { currentToken, issueTicket, verifyToken, WINDOW_SECONDS } = require('./checkin');
-const { esc, fmtDate, layout, programCard } = require('./views');
+const { esc, fmtDate, layout, programCard, initials } = require('./views');
+const avatars = require('./avatars');
 
 // Fixed flash messages, picked by code in the query string, so the URL can't
 // be used to put arbitrary text on our page.
@@ -113,6 +114,7 @@ ${icMasked
 ${opt('lain', 'Lain-lain (nyatakan)', aff)}</select></label>
 <label id="aff-other"${aff === 'lain' ? '' : ' hidden'}>Nama badan<input name="affiliate_other" maxlength="120" value="${esc(v.affiliate_other)}"></label>
 </fieldset>
+${positionFields(v)}
 <fieldset><legend>Maklumat pendidikan</legend>
 <label>Tahap pendidikan tertinggi / semasa<select name="education_level">${opt('', 'Pilih', v.education_level)}${ref.educationLevels.map(([c, n]) => opt(c, n, v.education_level)).join('')}</select></label>
 <div class="two"><label>Institusi / sekolah<input name="institution" maxlength="120" value="${esc(v.institution)}"></label>
@@ -123,8 +125,52 @@ ${opt('lain', 'Lain-lain (nyatakan)', aff)}</select></label>
 </fieldset>
 ${signup || needConsent ? `<label class="consent"><input type="checkbox" name="consent" value="1" required${v.consent ? ' checked' : ''}>
 <span>Saya telah membaca <a href="/privasi" target="_blank">Notis Privasi</a> dan bersetuju MBS memproses data peribadi saya bagi tujuan yang dinyatakan.</span></label>` : ''}
-<script>(function(){var s=document.getElementById('aff'),o=document.getElementById('aff-other');if(s)s.onchange=function(){o.hidden=s.value!=='lain'}})()</script>`;
+<script>(function(){var s=document.getElementById('aff'),o=document.getElementById('aff-other');if(s)s.onchange=function(){o.hidden=s.value!=='lain'};
+var rows=document.getElementById('pos-rows');document.querySelectorAll('input[name=has_position]').forEach(function(r){r.onchange=function(){rows.hidden=!document.getElementById('pos-ya').checked}});
+document.querySelectorAll('[data-other]').forEach(function(sel){var t=document.getElementById(sel.dataset.other);sel.onchange=function(){t.hidden=sel.value!=='lain'}})})()</script>`;
   };
+
+  // "Ada jawatan?" Ya/Tidak, then up to 3 jawatan rows. v.positions holds
+  // stored rows; after a failed submit the raw pos_N fields are used instead.
+  const positionFields = (v) => {
+    const has = v.has_position ?? '';
+    const rowVal = (n) => {
+      const stored = Array.isArray(v.positions) ? v.positions[n - 1] : null;
+      if (stored) {
+        return { pos: stored.position, other: stored.position_other,
+          org: stored.affiliate_code ? `a:${stored.affiliate_code}` : stored.district_code ? `d:${stored.district_code}` : stored.org_other ? 'lain' : '',
+          orgOther: stored.org_other };
+      }
+      return { pos: v[`pos_${n}`], other: v[`pos_other_${n}`], org: v[`pos_org_${n}`], orgOther: v[`pos_org_other_${n}`] };
+    };
+    const rows = Array.from({ length: ref.maxPositions }, (_, i) => {
+      const n = i + 1, r = rowVal(n);
+      return `<div class="posrow"><div class="two">
+<label>Jawatan ${n}<select name="pos_${n}" data-other="pos-other-${n}">${opt('', 'Pilih jawatan', r.pos)}${ref.positions.map(([c, name]) => opt(c, name, r.pos)).join('')}</select></label>
+<label>Di badan<select name="pos_org_${n}" data-other="pos-org-other-${n}">${opt('', 'Pilih badan', r.org)}
+<optgroup label="Ahli Gabungan">${ref.affiliates.filter((a) => a.kind === 'gabungan').map((a) => opt(`a:${a.code}`, a.name, r.org)).join('')}</optgroup>
+<optgroup label="Badan Bersekutu">${ref.affiliates.filter((a) => a.kind === 'bersekutu').map((a) => opt(`a:${a.code}`, a.name, r.org)).join('')}</optgroup>
+<optgroup label="Majlis Belia Daerah">${ref.districts.map((d) => opt(`d:${d.code}`, `MBS Daerah ${d.name}`, r.org)).join('')}</optgroup>
+${opt('lain', 'Lain-lain (nyatakan)', r.org)}</select></label></div>
+<div class="two"><label id="pos-other-${n}"${r.pos === 'lain' ? '' : ' hidden'}>Nama jawatan<input name="pos_other_${n}" maxlength="80" value="${esc(r.other)}"></label>
+<label id="pos-org-other-${n}"${r.org === 'lain' ? '' : ' hidden'}>Nama badan<input name="pos_org_other_${n}" maxlength="120" value="${esc(r.orgOther)}"></label></div></div>`;
+    }).join('');
+    const yes = has === 'ya' || has === 1, no = has === 'tidak' || has === 0;
+    return `<fieldset><legend>Jawatan</legend>
+<p class="hint" style="margin:0 0 8px">Adakah anda memegang jawatan dalam badan gabungan, badan bersekutu atau Majlis Belia Daerah? Isi sehingga 3 jawatan.</p>
+<div class="chips"><label class="chip"><input type="radio" name="has_position" id="pos-ya" value="ya" required${yes ? ' checked' : ''}><span>Ya</span></label>
+<label class="chip"><input type="radio" name="has_position" value="tidak"${no ? ' checked' : ''}><span>Tidak</span></label></div>
+<div id="pos-rows"${yes ? '' : ' hidden'}>${rows}</div></fieldset>`;
+  };
+
+  // Profile page only: username for logging in and an avatar.
+  const accountFields = (v) => `<fieldset><legend>Log masuk &amp; avatar</legend>
+<label>Nama pengguna<input name="username" maxlength="30" pattern="[a-zA-Z0-9._]{3,30}" value="${esc(v.username)}" autocomplete="username" autocapitalize="none" spellcheck="false">
+<span class="hint">Pilihan. Boleh digunakan untuk log masuk selain e-mel. 3-30 aksara: huruf, nombor, titik atau garis bawah.</span></label>
+<div><span class="lbl">Pilih avatar</span><div class="avpick">
+<label class="avopt"><input type="radio" name="avatar" value=""${v.avatar ? '' : ' checked'}><span class="avnone" aria-label="Tiada avatar (guna huruf awal nama)">${esc(initials(v.name))}</span></label>
+${avatars.AVATARS.map((a) => `<label class="avopt" title="${esc(a.label)}"><input type="radio" name="avatar" value="${a.code}"${v.avatar === a.code ? ' checked' : ''}>${avatars.avatarSvg(a.code, 64)}</label>`).join('')}
+</div><span class="hint">Tanpa avatar, huruf awal nama anda dipaparkan.</span></div></fieldset>`;
 
   const intro = `<div class="card soft intro"><img src="/logo-mbs.png" alt="Logo Majlis Belia Negeri Selangor" width="88" height="88" style="display:block;margin-bottom:14px"><p class="eyebrow">Platform rasmi belia Selangor</p><h1>Ekosistem Belia</h1>
 <p class="lead">Belia Selangor Teguh &amp; Mara Bersama.</p>
@@ -136,7 +182,7 @@ ${signup || needConsent ? `<label class="consent"><input type="checkbox" name="c
   const loginForm = (next, values = {}) => `<div class="split">${intro}
 <div class="card"><h1 style="text-transform:none;font-size:28px">Log Masuk</h1><p class="muted" style="margin-top:0">Akses akaun ahli anda.</p>
 <form class="stack" method="post" action="/log-masuk"><input type="hidden" name="next" value="${esc(next)}">
-<input type="email" name="email" required placeholder="E-mel" aria-label="E-mel" value="${esc(values.email)}" autocomplete="email">
+<input name="email" required placeholder="E-mel atau nama pengguna" aria-label="E-mel atau nama pengguna" value="${esc(values.email)}" autocomplete="username" autocapitalize="none" spellcheck="false">
 <input type="password" name="password" required placeholder="Kata laluan" aria-label="Kata laluan" autocomplete="current-password">
 <button class="block">Log Masuk</button></form>
 <div class="card soft" style="margin:16px 0 0;text-align:center"><p style="margin:0 0 10px;font-weight:600">Belum ada akaun?</p>
@@ -173,7 +219,7 @@ ${profileFields(values, { signup: true })}
   app.post('/log-masuk', (req, res) => {
     const next = safeNext(req.body.next);
     const m = auth.login(db, req.body.email, req.body.password);
-    if (!m) return render(req, res, 'Log masuk', loginForm(next, req.body), err('E-mel atau kata laluan salah.'), 401);
+    if (!m) return render(req, res, 'Log masuk', loginForm(next, req.body), err('E-mel / nama pengguna atau kata laluan salah.'), 401);
     auth.setSessionCookie(res, auth.createSession(db, m.id), req.secure);
     res.redirect(next);
   });
@@ -189,11 +235,14 @@ ${profileFields(values, { signup: true })}
     name: p.name, phone: p.phone, gender: p.gender, district: p.district_code,
     affiliate: p.affiliate_code || (p.affiliate_other ? 'lain' : ''), affiliate_other: p.affiliate_other,
     education_level: p.education_level, institution: p.institution, field_of_study: p.field_of_study, interests: p.interests,
+    has_position: p.has_position == null ? '' : p.has_position ? 'ya' : 'tidak', positions: p.positions,
+    username: p.username, avatar: p.avatar,
   });
 
   const profilePage = (p, next, values) => `<p class="eyebrow">Akaun ahli</p><h1>Profil saya</h1>
 ${members.isProfileComplete(p) ? '' : '<p class="lead">Lengkapkan profil anda untuk mendaftar program MBS.</p>'}
 <div class="card" style="max-width:720px"><form class="stack" method="post" action="/profil"><input type="hidden" name="next" value="${esc(next)}">
+${accountFields(values)}
 ${profileFields(values, { icMasked: p.ic_last4 ? pii.maskIc(p.ic_last4) : null, needConsent: !p.consent_at })}
 <button class="block">Simpan profil</button></form></div>`;
 
@@ -227,8 +276,9 @@ ${profileFields(values, { icMasked: p.ic_last4 ? pii.maskIc(p.ic_last4) : null, 
 <div class="split">
 <div class="card soft" style="margin:0"><div class="eyebrow">Baki mata ganjaran</div><div class="big">${balance}</div></div>
 <div class="card" style="margin:0"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Profil</h2><a class="btn secondary" style="padding:6px 14px" href="/profil">Kemas kini</a></div>
-${members.isProfileComplete(p) ? `<table class="kv">${row('No. MyKad', esc(pii.maskIc(p.ic_last4)))}${row('Jantina', esc(genderName(p.gender)))}
+${members.isProfileComplete(p) ? `<table class="kv">${p.username ? row('Nama pengguna', esc(p.username)) : ''}${row('No. MyKad', esc(pii.maskIc(p.ic_last4)))}${row('Jantina', esc(genderName(p.gender)))}
 ${row('Daerah', esc(p.district_name))}${row('Badan', esc(p.affiliate_name || p.affiliate_other || 'Ahli individu'))}
+${row('Jawatan', p.positions.length ? p.positions.map((r) => `${esc(r.title)} <span class="muted">· ${esc(r.org)}</span>`).join('<br>') : p.has_position === 0 ? 'Tiada' : '')}
 ${row('Pendidikan', esc([eduName(p.education_level), p.field_of_study, p.institution].filter(Boolean).join(', ')))}
 ${row('Minat', p.interests.map((i) => `<span class="pill">${esc(i.name)}</span>`).join(' '))}</table>`
     : '<p>Profil anda belum lengkap. <a href="/profil">Lengkapkan sekarang</a> untuk mendaftar program.</p>'}</div></div>
@@ -621,7 +671,7 @@ ${people.map((a) => `<tr><td>${esc(a.name)}${a.walk_in ? ' <span class="pill">wa
   // Member directory. Shows IC as last 4 digits only; no export of IC at all.
   const memberFilters = (q) => ({
     district: q.district || '', affiliate: q.affiliate || '', interest: q.interest || '', gender: q.gender || '',
-    q: String(q.q || '').slice(0, 60),
+    position: q.position === 'ya' ? 'ya' : '', q: String(q.q || '').slice(0, 60),
   });
   app.get('/admin/ahli', (req, res) => {
     const f = memberFilters(req.query);
@@ -629,24 +679,25 @@ ${people.map((a) => `<tr><td>${esc(a.name)}${a.walk_in ? ' <span class="pill">wa
     const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
     render(req, res, 'Senarai ahli', `<p class="eyebrow">Papan pentadbir</p><h1>Senarai ahli</h1>
 <form class="card filters" method="get" action="/admin/ahli">
-<input name="q" placeholder="Cari nama atau e-mel" value="${esc(f.q)}">
+<input name="q" placeholder="Cari nama, e-mel atau nama pengguna" value="${esc(f.q)}">
 <select name="district">${opt('', 'Semua daerah', f.district)}${ref.districts.map((d) => opt(d.code, d.name, f.district)).join('')}</select>
 <select name="affiliate">${opt('', 'Semua badan', f.affiliate)}${opt('individu', 'Ahli individu', f.affiliate)}${ref.affiliates.map((a) => opt(a.code, a.name, f.affiliate)).join('')}</select>
 <select name="interest">${opt('', 'Semua minat', f.interest)}${ref.interests.map((i) => opt(i.code, i.name, f.interest)).join('')}</select>
 <select name="gender">${opt('', 'Semua jantina', f.gender)}${ref.genders.map(([c, n]) => opt(c, n, f.gender)).join('')}</select>
+<select name="position">${opt('', 'Semua ahli', f.position)}${opt('ya', 'Ada jawatan', f.position)}</select>
 <button>Tapis</button></form>
 <p class="row"><strong>${list.length}</strong> ahli <a class="btn secondary" style="padding:6px 14px" href="/admin/ahli.csv${qs ? `?${qs}` : ''}">Muat turun CSV</a></p>
-<div class="card" style="overflow-x:auto"><table><tr><th>Nama</th><th>MyKad</th><th>Umur</th><th>Jantina</th><th>Daerah</th><th>Badan</th><th>Minat</th></tr>
+<div class="card" style="overflow-x:auto"><table><tr><th>Nama</th><th>MyKad</th><th>Umur</th><th>Jantina</th><th>Daerah</th><th>Badan</th><th>Jawatan</th><th>Minat</th></tr>
 ${list.map((m) => `<tr><td>${esc(m.name)}<div class="muted small">${esc(m.email)}</div></td><td class="small" style="white-space:nowrap">${esc(pii.maskIc(m.ic_last4))}</td>
 <td>${m.birth_date ? pii.ageOn(m.birth_date) : ''}</td><td>${esc(m.gender || '')}</td><td>${esc(m.district_name)}</td>
-<td class="small">${esc(m.affiliate_name || m.affiliate_other || (m.district_name ? 'Individu' : ''))}</td><td class="small">${esc(m.interests)}</td></tr>`).join('')}</table></div>`);
+<td class="small">${esc(m.affiliate_name || m.affiliate_other || (m.district_name ? 'Individu' : ''))}</td><td class="small">${esc(m.positions)}</td><td class="small">${esc(m.interests)}</td></tr>`).join('')}</table></div>`);
   });
 
   app.get('/admin/ahli.csv', (req, res) => {
-    const rows = [['Nama', 'E-mel', 'Telefon', 'Umur', 'Jantina', 'Daerah', 'Badan', 'Jenis badan', 'Pendidikan', 'Institusi', 'Bidang', 'Minat', 'Tarikh daftar']]
+    const rows = [['Nama', 'E-mel', 'Telefon', 'Umur', 'Jantina', 'Daerah', 'Badan', 'Jenis badan', 'Jawatan', 'Pendidikan', 'Institusi', 'Bidang', 'Minat', 'Tarikh daftar']]
       .concat(members.listMembers(db, memberFilters(req.query)).map((m) => [m.name, m.email, m.phone,
         m.birth_date ? pii.ageOn(m.birth_date) : '', m.gender, m.district_name, m.affiliate_name || m.affiliate_other,
-        m.affiliate_kind, eduName(m.education_level), m.institution, m.field_of_study, m.interests, m.created_at]));
+        m.affiliate_kind, m.positions, eduName(m.education_level), m.institution, m.field_of_study, m.interests, m.created_at]));
     sendCsv(res, 'ahli-mbs.csv', rows);
   });
 

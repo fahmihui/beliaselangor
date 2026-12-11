@@ -4,7 +4,8 @@
 const pii = require('./pii');
 const { tx } = require('./db');
 const { UserError } = require('./errors');
-const { EDUCATION_LEVELS, GENDERS } = require('./reference');
+const { EDUCATION_LEVELS, GENDERS, POSITIONS, MAX_POSITIONS } = require('./reference');
+const avatars = require('./avatars');
 
 // Bump when the privacy notice text in app.js changes; members who agreed to
 // an older version can be asked again.
@@ -20,6 +21,8 @@ function referenceData(db) {
     interests: db.prepare('SELECT * FROM interests WHERE active=1 ORDER BY name').all(),
     educationLevels: EDUCATION_LEVELS,
     genders: GENDERS,
+    positions: POSITIONS,
+    maxPositions: MAX_POSITIONS,
   };
 }
 
@@ -67,6 +70,8 @@ function parseProfile(db, body, { memberId = null, hasIc = false, requireConsent
   const find = db.prepare('SELECT id FROM interests WHERE code = ? AND active = 1');
   out.interest_ids = codes.map((c) => find.get(c)?.id).filter(Boolean);
 
+  Object.assign(out, parsePositions(db, body));
+
   if (requireConsent) {
     if (!body.consent) throw new UserError('Sila baca dan bersetuju dengan Notis Privasi untuk mendaftar.');
     out.consent_version = CONSENT_VERSION;
@@ -75,8 +80,58 @@ function parseProfile(db, body, { memberId = null, hasIc = false, requireConsent
   return out;
 }
 
+// Jawatan: "Ada jawatan?" Ya/Tidak, then up to MAX_POSITIONS rows of
+// jawatan + where (badan gabungan, MBS Daerah or another body). Form fields
+// are has_position and pos_N / pos_other_N / pos_org_N / pos_org_other_N.
+// pos_org is 'a:<affiliate code>', 'd:<district code>' or 'lain'.
+function parsePositions(db, body) {
+  if (body.has_position !== 'ya' && body.has_position !== 'tidak') {
+    // Older forms without the section leave what is stored alone.
+    if (body.has_position === undefined) return {};
+    throw new UserError('Sila jawab sama ada anda memegang jawatan.');
+  }
+  if (body.has_position === 'tidak') return { has_position: 0, positions: [] };
+  const findA = db.prepare('SELECT id FROM affiliates WHERE code = ? AND active = 1');
+  const findD = db.prepare('SELECT id FROM districts WHERE code = ?');
+  const positions = [];
+  for (let n = 1; n <= MAX_POSITIONS; n++) {
+    const code = String(body[`pos_${n}`] || '');
+    const org = String(body[`pos_org_${n}`] || '');
+    if (!code && !org) continue;
+    const row = { n };
+    if (!POSITIONS.some(([c]) => c === code)) throw new UserError(`Jawatan ${n}: sila pilih jawatan.`);
+    row.position = code;
+    row.position_other = code === 'lain' ? clip(body[`pos_other_${n}`], 80) : null;
+    if (code === 'lain' && !row.position_other) throw new UserError(`Jawatan ${n}: sila nyatakan nama jawatan.`);
+    row.affiliate_id = row.district_id = row.org_other = null;
+    if (org.startsWith('a:')) row.affiliate_id = findA.get(org.slice(2))?.id ?? null;
+    else if (org.startsWith('d:')) row.district_id = findD.get(org.slice(2))?.id ?? null;
+    else if (org === 'lain') row.org_other = clip(body[`pos_org_other_${n}`]);
+    if (!row.affiliate_id && !row.district_id && !row.org_other) {
+      throw new UserError(`Jawatan ${n}: sila pilih badan ${org === 'lain' ? 'dan nyatakan namanya' : 'tempat jawatan ini dipegang'}.`);
+    }
+    positions.push(row);
+  }
+  if (!positions.length) throw new UserError('Anda memilih "Ya": sila isi sekurang-kurangnya satu jawatan.');
+  return { has_position: 1, positions };
+}
+
+// Username for logging in instead of the e-mail. Lowercase letters, digits,
+// dot and underscore, 3-30 characters; never an e-mail (no @).
+const USERNAME_RE = /^[a-z0-9._]{3,30}$/;
+function parseUsername(db, value, memberId) {
+  const u = String(value ?? '').trim().toLowerCase();
+  if (!u) return null;
+  if (!USERNAME_RE.test(u) || /^[._]|[._]$/.test(u)) {
+    throw new UserError('Nama pengguna: 3-30 aksara, huruf kecil, nombor, titik atau garis bawah sahaja.');
+  }
+  const taken = db.prepare('SELECT id FROM members WHERE username = ? COLLATE NOCASE').get(u);
+  if (taken && taken.id !== memberId) throw new UserError('Nama pengguna ini sudah digunakan. Sila pilih yang lain.');
+  return u;
+}
+
 const PROFILE_COLUMNS = ['ic_enc', 'ic_hash', 'ic_last4', 'birth_date', 'gender', 'district_id', 'affiliate_id',
-  'affiliate_other', 'education_level', 'institution', 'field_of_study', 'consent_version', 'consent_at'];
+  'affiliate_other', 'education_level', 'institution', 'field_of_study', 'consent_version', 'consent_at', 'has_position'];
 
 // Write parsed profile values. Call inside a transaction if pairing with other writes.
 function writeProfile(db, memberId, p) {
@@ -90,6 +145,12 @@ function writeProfile(db, memberId, p) {
     const ins = db.prepare('INSERT INTO member_interests (member_id, interest_id) VALUES (?,?)');
     for (const id of p.interest_ids) ins.run(memberId, id);
   }
+  if (p.positions) {
+    db.prepare('DELETE FROM member_positions WHERE member_id = ?').run(memberId);
+    const ins = db.prepare(`INSERT INTO member_positions (member_id, position, position_other, affiliate_id, district_id, org_other)
+      VALUES (?,?,?,?,?,?)`);
+    for (const r of p.positions) ins.run(memberId, r.position, r.position_other, r.affiliate_id, r.district_id, r.org_other);
+  }
 }
 
 function updateProfile(db, memberId, body) {
@@ -97,8 +158,11 @@ function updateProfile(db, memberId, body) {
   const name = String(body.name || '').trim();
   if (!name) throw new UserError('Sila isi nama.');
   const p = parseProfile(db, body, { memberId, hasIc: !!m.ic_hash, requireConsent: !m.consent_at });
+  const username = parseUsername(db, body.username, memberId);
+  const avatar = body.avatar && avatars.CODES.has(String(body.avatar)) ? String(body.avatar) : null;
   tx(db, () => {
-    db.prepare('UPDATE members SET name = ?, phone = ? WHERE id = ?').run(name.slice(0, 120), clip(body.phone, 30), memberId);
+    db.prepare('UPDATE members SET name = ?, phone = ?, username = ?, avatar = ? WHERE id = ?')
+      .run(name.slice(0, 120), clip(body.phone, 30), username, avatar, memberId);
     writeProfile(db, memberId, p);
   });
 }
@@ -111,8 +175,21 @@ function getProfile(db, memberId) {
   if (!m) return null;
   m.interests = db.prepare(`SELECT i.code, i.name FROM member_interests mi JOIN interests i ON i.id = mi.interest_id
     WHERE mi.member_id = ? ORDER BY i.name`).all(memberId);
+  m.positions = memberPositions(db, memberId);
   return m;
 }
+
+// A member's jawatan with readable names, for the profile, admin and export.
+function memberPositions(db, memberId) {
+  return db.prepare(`SELECT p.*, a.code AS affiliate_code, a.name AS affiliate_name, d.code AS district_code, d.name AS district_name
+    FROM member_positions p LEFT JOIN affiliates a ON a.id = p.affiliate_id LEFT JOIN districts d ON d.id = p.district_id
+    WHERE p.member_id = ? ORDER BY p.id`).all(memberId).map((r) => ({
+    ...r,
+    title: r.position === 'lain' ? r.position_other : POSITIONS.find(([c]) => c === r.position)?.[1] || r.position,
+    org: r.affiliate_name || (r.district_name ? `MBS Daerah ${r.district_name}` : r.org_other),
+  }));
+}
+const positionsText = (list) => list.map((r) => `${r.title}, ${r.org}`).join('; ');
 
 const isProfileComplete = (m) => !!(m && m.ic_hash && m.gender && m.district_id && m.consent_at);
 
@@ -123,11 +200,12 @@ function exportData(db, memberId) {
   return {
     dijana_pada: new Date().toISOString(),
     akaun: {
-      nama: m.name, emel: m.email, telefon: m.phone, dicipta: m.created_at,
+      nama: m.name, emel: m.email, nama_pengguna: m.username, telefon: m.phone, dicipta: m.created_at,
       no_ic: m.ic_enc ? pii.decryptIc(m.ic_enc) : null, tarikh_lahir: m.birth_date, jantina: m.gender,
       daerah: m.district_name, badan_gabungan: m.affiliate_name || m.affiliate_other,
       pendidikan: { tahap: m.education_level, institusi: m.institution, bidang: m.field_of_study },
       minat: m.interests.map((i) => i.name),
+      jawatan: m.positions.map((r) => ({ jawatan: r.title, badan: r.org })),
       persetujuan_privasi: { versi: m.consent_version, pada: m.consent_at },
     },
     pendaftaran_program: db.prepare(`SELECT p.title AS program, r.status, r.registered_at, r.checked_in_at
@@ -142,12 +220,13 @@ function exportData(db, memberId) {
 // program attendance numbers and the points ledger still add up.
 function deleteAccount(db, memberId) {
   tx(db, () => {
-    db.prepare(`UPDATE members SET name = 'Ahli dipadam', email = ?, phone = NULL, password_hash = '!',
+    db.prepare(`UPDATE members SET name = 'Ahli dipadam', email = ?, phone = NULL, password_hash = '!', username = NULL, avatar = NULL, has_position = NULL,
       ic_enc = NULL, ic_hash = NULL, ic_last4 = NULL, birth_date = NULL, gender = NULL,
       affiliate_other = NULL, institution = NULL, field_of_study = NULL, education_level = NULL,
       deleted_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`)
       .run(`dipadam-${memberId}@invalid`, memberId);
     db.prepare('DELETE FROM member_interests WHERE member_id = ?').run(memberId);
+    db.prepare('DELETE FROM member_positions WHERE member_id = ?').run(memberId);
     db.prepare('DELETE FROM sessions WHERE member_id = ?').run(memberId);
     // Forum posts are their own words: take them down with the account.
     db.prepare(`UPDATE forum_posts SET status = 'removed', mod_by = 'deleted', body = '' WHERE member_id = ?`).run(memberId);
@@ -165,13 +244,15 @@ function listMembers(db, f = {}) {
     where.push('EXISTS (SELECT 1 FROM member_interests mi JOIN interests i ON i.id = mi.interest_id WHERE mi.member_id = m.id AND i.code = ?)');
     args.push(f.interest);
   }
-  if (f.q) { where.push('(m.name LIKE ? OR m.email LIKE ?)'); args.push(`%${f.q}%`, `%${f.q}%`); }
-  return db.prepare(`SELECT m.id, m.name, m.email, m.phone, m.role, m.gender, m.birth_date, m.ic_last4, m.created_at,
+  if (f.q) { where.push('(m.name LIKE ? OR m.email LIKE ? OR m.username LIKE ?)'); args.push(`%${f.q}%`, `%${f.q}%`, `%${f.q}%`); }
+  if (f.position === 'ya') where.push('EXISTS (SELECT 1 FROM member_positions mp WHERE mp.member_id = m.id)');
+  return db.prepare(`SELECT m.id, m.name, m.email, m.username, m.phone, m.role, m.gender, m.birth_date, m.ic_last4, m.created_at,
       m.education_level, m.institution, m.field_of_study, m.affiliate_other,
       d.name AS district_name, a.name AS affiliate_name, a.kind AS affiliate_kind,
       (SELECT group_concat(i.name, ', ') FROM member_interests mi JOIN interests i ON i.id = mi.interest_id WHERE mi.member_id = m.id) AS interests
     FROM members m LEFT JOIN districts d ON d.id = m.district_id LEFT JOIN affiliates a ON a.id = m.affiliate_id
-    WHERE ${where.join(' AND ')} ORDER BY m.name LIMIT 2000`).all(...args);
+    WHERE ${where.join(' AND ')} ORDER BY m.name LIMIT 2000`).all(...args)
+    .map((m) => ({ ...m, positions: positionsText(memberPositions(db, m.id)) }));
 }
 
 // ---------- Matching members and programs ----------
@@ -217,6 +298,6 @@ function recommendedPrograms(db, memberId, { limit = 6, nowIso = new Date().toIS
 }
 
 module.exports = {
-  CONSENT_VERSION, referenceData, parseProfile, writeProfile, updateProfile, getProfile, isProfileComplete,
+  CONSENT_VERSION, referenceData, parseProfile, parsePositions, parseUsername, memberPositions, positionsText, writeProfile, updateProfile, getProfile, isProfileComplete,
   exportData, deleteAccount, listMembers, programInterests, setProgramInterests, matchingMemberCount, recommendedPrograms,
 };

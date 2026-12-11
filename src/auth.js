@@ -48,8 +48,11 @@ function ensureAdmin(db, { email, password, name = 'Urus Setia MBS' } = {}) {
   return createMember(db, { name, email, password, role: 'admin' });
 }
 
-function login(db, email, password) {
-  const m = db.prepare('SELECT * FROM members WHERE email = ? AND deleted_at IS NULL').get(String(email || '').trim().toLowerCase());
+// login accepts the e-mail or the username (anything without an @).
+function login(db, emailOrUsername, password) {
+  const id = String(emailOrUsername || '').trim().toLowerCase();
+  if (!id) return null;
+  const m = db.prepare(`SELECT * FROM members WHERE ${id.includes('@') ? 'email' : 'username'} = ? COLLATE NOCASE AND deleted_at IS NULL`).get(id);
   if (!m || !verifyPassword(password || '', m.password_hash)) return null;
   return m;
 }
@@ -72,7 +75,7 @@ function parseCookies(header = '') {
 
 // Express middleware: attaches req.member (or null).
 function sessionMiddleware(db) {
-  const find = db.prepare(`SELECT m.id, m.name, m.email, m.role, m.ic_hash, m.gender, m.district_id, m.consent_at
+  const find = db.prepare(`SELECT m.id, m.name, m.email, m.username, m.avatar, m.role, m.ic_hash, m.gender, m.district_id, m.consent_at
     FROM sessions s JOIN members m ON m.id = s.member_id
     WHERE s.id = ? AND s.expires_at > ? AND m.deleted_at IS NULL`);
   return (req, res, next) => {

@@ -187,6 +187,18 @@ CREATE TABLE IF NOT EXISTS initiative_members (
   PRIMARY KEY (initiative_id, member_id)
 );
 
+-- Jawatan held by a member: in a listed badan, an MBS Daerah, or elsewhere.
+CREATE TABLE IF NOT EXISTS member_positions (
+  id           INTEGER PRIMARY KEY,
+  member_id    INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  position     TEXT NOT NULL,                       -- code from POSITIONS
+  position_other TEXT,                              -- when position = 'lain'
+  affiliate_id INTEGER REFERENCES affiliates(id),
+  district_id  INTEGER REFERENCES districts(id),    -- MBS Daerah
+  org_other    TEXT                                 -- body not on the list
+);
+CREATE INDEX IF NOT EXISTS idx_mpos_member ON member_positions(member_id);
+
 CREATE INDEX IF NOT EXISTS idx_fp_thread ON forum_posts(thread_id, id);
 CREATE INDEX IF NOT EXISTS idx_fp_status ON forum_posts(status);
 CREATE INDEX IF NOT EXISTS idx_fp_member ON forum_posts(member_id, created_at);
@@ -212,6 +224,9 @@ const ADDED_COLUMNS = {
     ['consent_at', 'TEXT'],
     ['updated_at', 'TEXT'],
     ['deleted_at', 'TEXT'],        // set when the member deletes their account
+    ['username', 'TEXT'],          // optional login name, set on the profile page
+    ['avatar', 'TEXT'],            // code from src/avatars.js
+    ['has_position', 'INTEGER'],   // 1 = holds a jawatan, 0 = none, NULL = not answered
   ],
   programs: [
     ['district_id', 'INTEGER REFERENCES districts(id)'],   // NULL = peringkat negeri
@@ -225,7 +240,8 @@ function migrate(db) {
   }
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_members_ic ON members(ic_hash) WHERE ic_hash IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_members_district ON members(district_id);
-    CREATE INDEX IF NOT EXISTS idx_members_affiliate ON members(affiliate_id);`);
+    CREATE INDEX IF NOT EXISTS idx_members_affiliate ON members(affiliate_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_members_username ON members(username COLLATE NOCASE) WHERE username IS NOT NULL;`);
 }
 
 function seedReference(db) {
