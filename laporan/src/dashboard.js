@@ -4,9 +4,9 @@ const path = require('node:path');
 const { esc, fmtDay, BULAN } = require('./views');
 const { tx, getSetting, setSetting } = require('./db');
 
-// Loads data/program-<year>.json once per year (2024 comes from the
+// Loads seed/program-<year>.json once per year (2024 comes from the
 // Penyata Tahunan 2024). Later years come from the admin import.
-function seed(db, dir = path.join(__dirname, '..', 'data')) {
+function seed(db, dir = path.join(__dirname, '..', 'seed')) {
   for (const f of fs.readdirSync(dir).filter((n) => /^program-\d{4}\.json$/.test(n))) {
     const data = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
     if (db.prepare('SELECT 1 FROM programs WHERE year = ? LIMIT 1').get(data.year)) continue;

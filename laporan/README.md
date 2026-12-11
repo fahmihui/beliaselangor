@@ -9,7 +9,7 @@ Portal rasmi dokumen Perhimpunan Agung Tahunan (PAT) Majlis Belia Negeri Selango
 - Log masuk dengan akaun ahli.beliaselangor.com (`/sso` di aplikasi ahli, tiket HMAC 2 minit, sekali guna).
 - Semua ahli boleh baca; Laporan Kewangan (11) dan Peringatan/minit (09) untuk Para Perwakilan dalam senarai Urusetia.
   Laporan Kewangan tidak boleh dimuat turun.
-- Laman Utama dan Dashboard terbuka kepada umum. Data dashboard 2024 dari Penyata Tahunan 2024 (`data/program-2024.json`);
+- Laman Utama dan Dashboard terbuka kepada umum. Data dashboard 2024 dari Penyata Tahunan 2024 (`seed/program-2024.json`);
   tahun lain diimport dari CSV/Google Sheet di /admin/program.
 
 ## Hostinger (Node.js web app)
