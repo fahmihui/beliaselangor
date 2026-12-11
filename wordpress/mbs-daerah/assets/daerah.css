@@ -1,0 +1,31 @@
+/* MBS Daerah page, on top of MBS Hub's hub.css (palette #ea272e #fbec05 #e93721 #ef990d #ffffff) */
+.dz-jump{margin-top:-64px;position:relative;z-index:2}
+.dz-jump-in{background:#fff;border-radius:18px;padding:18px 22px;box-shadow:0 14px 36px rgba(92,11,15,.16);border-top:6px solid var(--yel);display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px}
+.dz-jump-lbl{font:800 15px Archivo,sans-serif;color:var(--red)}
+.dz-jump ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px}
+.dz-jump a{display:inline-flex;align-items:center;min-height:40px;padding:0 16px;border-radius:999px;border:2px solid var(--line);text-decoration:none;font-weight:600;font-size:15px}
+.dz-jump a:hover{border-color:var(--red);color:var(--red)}
+.dz-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:start}
+.dz{background:#fff;border:1px solid var(--line);border-radius:18px;padding:22px;display:flex;flex-direction:column;gap:16px;box-shadow:0 6px 24px rgba(0,0,0,.05);scroll-margin-top:100px;border-top:6px solid var(--red)}
+.dz-c1{border-top-color:var(--org)}
+.dz-c2{border-top-color:var(--yel)}
+.dz-c1 .badge{background:var(--org);color:var(--ink)}
+.dz-c2 .badge{background:var(--yel);color:var(--ink)}
+.dz:target{box-shadow:0 0 0 3px var(--org),0 12px 30px rgba(92,11,15,.14)}
+.dz-head{display:grid;grid-template-columns:64px 1fr;gap:14px;align-items:center}
+.dz-head h2{font-size:24px;font-weight:900}
+.dz-facts{margin:0;display:grid;gap:10px}
+.dz-facts div{display:grid;gap:1px}
+.dz-facts dt{font-size:13px;color:var(--mut)}
+.dz-facts dd{margin:0;font-weight:600}
+.dz-tbc{font-weight:500;color:var(--mut);font-style:italic}
+.dz-hl{margin:0;background:var(--soft);border-radius:12px;padding:12px 14px;font-size:15px}
+.dz-hl b{display:block;color:var(--red);font-family:Archivo,sans-serif;margin-bottom:2px}
+.dz-mem summary{cursor:pointer;font-weight:600;color:var(--red);min-height:32px;display:flex;align-items:center}
+.dz-mem ul{margin:8px 0 0;padding-left:18px;font-size:14px;color:var(--mut);display:grid;gap:3px}
+.dz-contact{border-top:1px solid var(--line);padding-top:14px;display:grid;gap:6px;font-size:15px}
+.dz-addr{margin:0;color:var(--mut)}
+.dz-mail{color:var(--ink)!important;overflow-wrap:anywhere}
+.dz-links{display:flex;flex-wrap:wrap;gap:6px 16px}
+@media (max-width:1080px){.dz-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){.dz-grid{grid-template-columns:1fr}.dz-jump{margin-top:-56px}}
