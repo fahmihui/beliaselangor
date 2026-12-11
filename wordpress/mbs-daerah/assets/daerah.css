@@ -9,10 +9,10 @@
 .dz{background:#fff;border:1px solid var(--line);border-radius:18px;padding:22px;display:flex;flex-direction:column;gap:16px;box-shadow:0 6px 24px rgba(0,0,0,.05);scroll-margin-top:100px;border-top:6px solid var(--red)}
 .dz-c1{border-top-color:var(--org)}
 .dz-c2{border-top-color:var(--yel)}
-.dz-c1 .badge{background:var(--org);color:var(--ink)}
-.dz-c2 .badge{background:var(--yel);color:var(--ink)}
 .dz:target{box-shadow:0 0 0 3px var(--org),0 12px 30px rgba(92,11,15,.14)}
 .dz-head{display:grid;grid-template-columns:64px 1fr;gap:14px;align-items:center}
+.dz-logo{width:64px;height:64px;border-radius:16px;background:#fff;border:1px solid var(--line);display:grid;place-items:center;padding:6px}
+.dz-logo img{width:100%;height:100%;object-fit:contain}
 .dz-head h2{font-size:24px;font-weight:900}
 .dz-facts{margin:0;display:grid;gap:10px}
 .dz-facts div{display:grid;gap:1px}
