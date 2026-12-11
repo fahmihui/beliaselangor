@@ -26,7 +26,7 @@ foreach (array('2026/01/IMG_8246-scaled.jpg', '2026/01/611622579_126538059229181
 }
 $gallery = array_slice($gallery, 0, 9);
 ?>
-<section class="hero" style="--hero:url('<?php echo esc_url($up . '2025/12/8971B4D5-757A-4ED0-B9BD-B49EB4DEF70E-scaled.jpg'); ?>')">
+<section class="hero" style="--hero:url('<?php echo esc_url($up . '2026/12/mbs-cover-facebook.jpg'); ?>')">
   <div class="wrap hero-in">
     <div class="hero-copy">
       <p class="kicker">Majlis Belia Negeri Selangor</p>
