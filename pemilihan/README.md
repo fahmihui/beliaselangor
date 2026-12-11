@@ -56,6 +56,7 @@ Then log in at `/admin/log-masuk`, set the dates in **Tetapan**, upload the Perl
 | `UPLOAD_DIR` | Uploaded files. Also outside the deploy folder |
 | `PORT` | Set by the host |
 | `NODE_ENV` | `production` on the host |
+| `PUBLIC_ACCESS` | Leave unset to keep the portal **locked**: only logged-in JK admins can open any page, everyone else is sent to `/admin/log-masuk`, and search engines are told not to index it (`robots.txt`, `X-Robots-Tag`, meta robots). Set to `1` when MBS opens the portal to the public. |
 
 ## Hosting (not done yet)
 
