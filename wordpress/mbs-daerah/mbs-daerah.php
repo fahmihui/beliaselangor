@@ -2,7 +2,7 @@
 /**
  * Plugin Name: MBS Hub – MBS Daerah
  * Description: Halaman baharu /mbs-daerah/ (9 Majlis Belia Selangor Daerah) dalam reka bentuk MBS Hub. Perlu plugin MBS Hub aktif. Hidupkan atau matikan di Tetapan > MBS Daerah; halaman asal tidak diubah.
- * Version: 1.0.0
+ * Version: 1.0.1
  * Author: Majlis Belia Negeri Selangor
  * Requires at least: 6.4
  * Requires PHP: 7.4
@@ -12,7 +12,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('MBS_DAERAH_VER', '1.0.0');
+define('MBS_DAERAH_VER', '1.0.1');
 define('MBS_DAERAH_DIR', plugin_dir_path(__FILE__));
 define('MBS_DAERAH_URL', plugin_dir_url(__FILE__));
 

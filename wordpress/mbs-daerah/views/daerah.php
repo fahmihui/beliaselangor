@@ -33,7 +33,7 @@ $pending = '<span class="dz-tbc">Akan dikemas kini</span>';
       <?php foreach ($daerah as $i => $d) : ?>
         <article class="dz dz-c<?php echo (int) ($i % 3); ?>" id="<?php echo esc_attr($d['slug']); ?>">
           <header class="dz-head">
-            <span class="badge"><?php echo esc_html($d['code']); ?></span>
+            <span class="dz-logo"><img src="<?php echo esc_url(content_url('/uploads/2026/01/LOGO-MBNS.png')); ?>" alt="Logo MBS Daerah <?php echo esc_attr($d['name']); ?>" width="64" height="64" loading="lazy"></span>
             <div>
               <span class="cat">Majlis Belia Selangor Daerah</span>
               <h2><?php echo esc_html($d['name']); ?></h2>
