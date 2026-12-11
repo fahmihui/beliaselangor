@@ -15,8 +15,8 @@ const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46
 const PDF = Buffer.from('%PDF-1.4\n%test\n');
 const UPLOADS = ['gambar', 'ic_calon', 'ic_pencadang', 'ic_penyokong', 'insolvensi', 'borang', 'syarat'];
 
-function start(db, now) {
-  const app = createApp(db, { now: () => now.value });
+function start(db, now, locked = false) {
+  const app = createApp(db, { now: () => now.value, locked });
   return new Promise((resolve) => {
     const srv = app.listen(0, () => resolve({ srv, base: `http://127.0.0.1:${srv.address().port}` }));
   });
@@ -233,4 +233,33 @@ test('settings validation and admin-only pages', async (t) => {
   assert.equal(settings.getSettings(db).submit_open_at, '2027-11-01T02:00:00.000Z', 'input read as Malaysia time');
   const csv = await a.get('/admin/eksport.csv');
   assert.match(csv.type, /text\/csv/);
+});
+
+test('locked portal: only JK admins get in, search engines blocked', async (t) => {
+  const db = openDb(':memory:');
+  process.env.ADMIN_EMAIL = 'jk1@mbs.test'; process.env.ADMIN_PASSWORD = 'jkpass1234';
+  const now = { value: new Date('2027-11-01T03:00:00Z') };
+  const { srv, base } = await start(db, now, true);
+  t.after(() => srv.close());
+  settings.setSettings(db, { submit_open_at: '2027-11-01T02:00:00Z', submit_close_at: '2027-11-01T09:00:00Z' });
+  const anon = client(base);
+  for (const u of ['/', '/taklimat', '/hantar', '/calon', '/kempen', '/ruang-calon', '/admin', '/nope']) {
+    const r = await anon.get(u);
+    assert.equal(r.status, 303, u); assert.equal(r.location, '/admin/log-masuk', u);
+  }
+  assert.equal((await anon.post('/hantar', form(person))).status, 403);
+  assert.equal((await anon.post('/ruang-calon/log-masuk', { email: 'a@b.c', password: 'x' })).status, 403);
+  assert.equal(db.prepare('SELECT COUNT(*) c FROM nominations').get().c, 0);
+  const login = await anon.get('/admin/log-masuk');
+  assert.equal(login.status, 200);
+  assert.match(login.text, /<meta name="robots" content="noindex, nofollow">/);
+  assert.doesNotMatch(login.text, /href="\/kempen"/, 'no public nav for visitors');
+  const robots = await anon.get('/robots.txt');
+  assert.match(robots.text, /Disallow: \//);
+  const head = await fetch(base + '/admin/log-masuk');
+  assert.equal(head.headers.get('x-robots-tag'), 'noindex, nofollow');
+  // A JK admin can still open every page.
+  const a = client(base);
+  await a.post('/admin/log-masuk', { email: 'jk1@mbs.test', password: 'jkpass1234' });
+  for (const u of ['/', '/taklimat', '/hantar', '/calon', '/kempen', '/admin']) assert.equal((await a.get(u)).status, 200, u);
 });

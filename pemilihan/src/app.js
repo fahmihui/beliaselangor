@@ -37,7 +37,10 @@ const withUploads = (fields) => (req, res, next) => upload.fields(fields)(req, r
 });
 const firstFiles = (req) => Object.fromEntries(Object.entries(req.files || {}).map(([k, v]) => [k, v[0]]));
 
-function createApp(db, { now = () => new Date() } = {}) {
+// locked: while the election is confidential only JK admins can open the
+// portal. Every other request goes to the JK login page, and search engines
+// are told not to index anything. Set PUBLIC_ACCESS=1 on the host to open it.
+function createApp(db, { now = () => new Date(), locked = process.env.PUBLIC_ACCESS !== '1' } = {}) {
   auth.seedAdmin(db);
   const app = express();
   app.disable('x-powered-by');
@@ -46,6 +49,10 @@ function createApp(db, { now = () => new Date() } = {}) {
     res.set('X-Frame-Options', 'DENY').set('Referrer-Policy', 'same-origin').set('X-Content-Type-Options', 'nosniff');
     next();
   });
+  if (locked) {
+    app.use((req, res, next) => { res.set('X-Robots-Tag', 'noindex, nofollow'); next(); });
+    app.get('/robots.txt', (req, res) => res.type('text/plain').send('User-agent: *\nDisallow: /\n'));
+  }
   app.use(express.static(path.join(__dirname, '..', 'public'), { maxAge: '7d' }));
   app.use(express.urlencoded({ extended: false, limit: '200kb' }));
   // Cross-site form posts are refused (on top of SameSite cookies).
@@ -58,12 +65,20 @@ function createApp(db, { now = () => new Date() } = {}) {
     next();
   });
   app.use(auth.sessionMiddleware(db));
+  if (locked) {
+    const open = new Set(['/admin/log-masuk', '/log-keluar']);
+    app.use((req, res, next) => {
+      if (req.admin || open.has(req.path)) return next();
+      if (req.method === 'GET' || req.method === 'HEAD') return res.redirect(303, '/admin/log-masuk');
+      return res.status(403).send('Portal ini terhad kepada Jawatankuasa Pemilihan.');
+    });
+  }
 
   const S = () => settingsSvc.getSettings(db);
   const render = (req, res, title, body, flash, status = 200) => {
     const f = flash || (FLASH[req.query.m] && { type: FLASH[req.query.m][0], msg: FLASH[req.query.m][1] });
     res.status(status).set('Cache-Control', 'no-store').type('html').send(layout({
-      title, path: req.path, admin: req.admin, candidate: req.candidate, flash: f, body, settings: S(),
+      title, path: req.path, admin: req.admin, candidate: req.candidate, flash: f, body, settings: S(), locked,
     }));
   };
   const ctx = { db, render, S, now, FLASH, withUploads, firstFiles };

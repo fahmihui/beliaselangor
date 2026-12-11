@@ -86,14 +86,14 @@ details summary{cursor:pointer;font-weight:700}
 
 const NAV = [['/', 'Utama'], ['/taklimat', 'Taklimat'], ['/hantar', 'Hantar Borang'], ['/calon', 'Calon'], ['/kempen', 'Kempen'], ['/ruang-calon', 'Ruang Calon']];
 
-function layout({ title, path = '', admin, candidate, flash, body, settings }) {
-  const nav = NAV.map(([h, l]) => `<a href="${h}"${(h === '/' ? path === '/' : path.startsWith(h)) ? ' class="on"' : ''}>${l}</a>`).join('');
+function layout({ title, path = '', admin, candidate, flash, body, settings, locked = false }) {
+  const nav = locked && !admin ? '' : NAV.map(([h, l]) => `<a href="${h}"${(h === '/' ? path === '/' : path.startsWith(h)) ? ' class="on"' : ''}>${l}</a>`).join('');
   const who = admin
     ? `<a href="/admin"${path.startsWith('/admin') ? ' class="on"' : ''}>Panel JK</a><form method="post" action="/log-keluar" style="display:inline"><button class="secondary small">Log keluar</button></form>`
     : candidate ? '<form method="post" action="/log-keluar" style="display:inline"><button class="secondary small">Log keluar</button></form>' : '';
   const s = settings || {};
   return `<!doctype html><html lang="ms"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1">${locked ? '<meta name="robots" content="noindex, nofollow">' : ''}
 <link rel="icon" href="/favicon.png"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800;900&display=swap" rel="stylesheet">
 <title>${esc(title)} · Pemilihan MBS</title><style>${CSS}</style></head><body>

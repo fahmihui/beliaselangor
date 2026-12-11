@@ -31,6 +31,7 @@ module.exports = function adminRoutes(app, { db, render, S, now, withUploads, fi
   };
 
   app.get('/admin/log-masuk', (req, res) => render(req, res, 'Log masuk JK', `<h1>Panel Jawatankuasa Pemilihan</h1>
+<p class="lead">Portal ini terhad kepada Jawatankuasa Pemilihan buat masa ini.</p>
 <div class="card" style="max-width:460px"><form class="stack" method="post" action="/admin/log-masuk">
 <label>E-mel<input type="email" name="email" required autocomplete="username"></label>
 <label>Kata laluan<input type="password" name="password" required autocomplete="current-password"></label><button>Log masuk</button></form></div>`));
