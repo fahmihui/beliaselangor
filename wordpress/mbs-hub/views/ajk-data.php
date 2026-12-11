@@ -9,7 +9,7 @@ function mbs_hub_ajk()
 {
     return array(
         'penaung' => array('Penaung', 'Duli Yang Teramat Mulia Raja Muda Selangor', 'penaung'),
-        'presiden' => array('Presiden', "Dato' Mohamad Imran bin Tamrin", 'presiden'),
+        'presiden' => array('Presiden', "Dato' Mohd Imran bin Tamrin", 'presiden'),
         'tertinggi' => array(
             array('Pengerusi Tetap', 'Mohd Al-Hafizi bin Abu Bakar', 'pengerusi-tetap'),
             array('Timb. Pengerusi Tetap', 'Abdul Basid bin Mohammad Khosim', 'timb-pengerusi-tetap'),
