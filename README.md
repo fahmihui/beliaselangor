@@ -10,6 +10,7 @@ Platform for Majlis Belia Negeri Selangor (beliaselangor.com): program registrat
 - **Matching**: programs can be tagged with interests and limited to one daerah. Members see *Disyorkan untuk anda*; admins see how many members match a program.
 - **Forum** (`/forum`): categories, topics and replies for members with a complete profile. Every post is checked by Claude before it is public (see below). Members can report posts; 3 reports hide a post until an admin reviews it. Admins work through `/admin/moderasi` (approve or remove).
 - **Rewards for topics and initiatives** (`src/rewards.js`, `/inisiatif`, `/admin/inisiatif`): Mata Belia for starting a topic (+10, max 3 a month) and for an active topic (+40 when 5 other members reply). The author can turn a topic into an initiative proposal; MBS shortlists (+100), approves (+300 founder, +50 each team member) and marks it done once a programme carried it out with at least 10 QR check-ins (+500 founder, +150 team). Admins can't decide on an initiative they're part of. A removed topic loses its points.
+- **Papan pendahulu** (`/papan-pendahulu`, `src/leaderboard.js`): members only. Top 20 members by Mata Belia earned in the current points year, with avatar, daerah and badan; the signed-in member's own row is shown below the cut. Filter by daerah or badan. Also ranks Badan Gabungan by their members' total. Redemptions don't lower a member's rank; penalties do. Ties share a rank, and whoever reached the total first is listed first. Admin accounts and deleted accounts are left out. No prizes yet (to be planned). `/akaun` shows the member's rank.
 - **Member directory** (`/admin/ahli`): filter by daerah, badan, minat, jantina; CSV export (no IC numbers).
 - **QR check-in**: an organiser opens *Buka skrin QR daftar masuk* on a laptop/tablet at the venue. The QR changes every 30 seconds, so a photo forwarded on WhatsApp stops working within about a minute. Members scan it with their phone camera and get points straight away. Members who scan while signed out get 15 minutes to sign in or sign up.
 - **Points ledger**: append-only `points_ledger` table; balance = sum of rows. Each check-in can award points only once (database unique key).
@@ -56,6 +57,7 @@ Demo logins after seeding: `admin@beliaselangor.com` / `katalaluan123`, `ahli@co
 | `PII_KEY` | **Required in production.** 64 hex chars (`openssl rand -hex 32`) used to encrypt IC numbers. Keep a copy somewhere safe outside the server: if it is lost, stored IC numbers cannot be read. Never commit it. |
 | `ANTHROPIC_API_KEY` | Claude API key for forum moderation (from platform.claude.com). Without it, every forum post waits for an admin. |
 | `MODERATION_MODEL` | Optional. Claude model for moderation (default `claude-opus-5-5`). |
+| `POINTS_YEAR_START` | Optional. First day of the points year for the leaderboard, `YYYY-MM-DD` in Malaysia time (e.g. the day after the AGM). Default: 1 January of the current year. |
 | `NODE_ENV` | Set to `production` on the server (the app then refuses to start without `PII_KEY`). |
 
 ## Deploying on Hostinger

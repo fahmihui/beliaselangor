@@ -8,6 +8,7 @@ const PRIVACY_NOTICE = require('./privacy');
 const forum = require('./forum');
 const moderation = require('./moderation');
 const rewards = require('./rewards');
+const board = require('./leaderboard');
 const { currentToken, issueTicket, verifyToken, WINDOW_SECONDS } = require('./checkin');
 const { esc, fmtDate, layout, programCard, initials } = require('./views');
 const avatars = require('./avatars');
@@ -268,13 +269,17 @@ ${profileFields(values, { icMasked: p.ic_last4 ? pii.maskIc(p.ic_last4) : null, 
     const regs = svc.myRegistrations(db, req.member.id);
     const ledger = svc.pointsHistory(db, req.member.id);
     const balance = svc.pointsBalance(db, req.member.id);
+    const ranked = board.standings(db, { since: board.yearStart().utc });
+    const myRank = ranked.find((r) => r.member_id === req.member.id);
+    const rankedCount = ranked.length;
     const p = members.getProfile(db, req.member.id);
     const recs = members.isProfileComplete(p) ? members.recommendedPrograms(db, req.member.id, { limit: 3 }) : [];
     const row = (k, v) => `<tr><th style="width:38%">${k}</th><td>${v || '<span class="muted">-</span>'}</td></tr>`;
     render(req, res, 'Akaun saya', `
 <p class="eyebrow">Akaun ahli</p><h1>${esc(p.name)}</h1>
 <div class="split">
-<div class="card soft" style="margin:0"><div class="eyebrow">Baki mata ganjaran</div><div class="big">${balance}</div></div>
+<div class="card soft" style="margin:0"><div class="eyebrow">Baki mata ganjaran</div><div class="big">${balance}</div>
+${myRank ? `<p style="margin:6px 0 0">Kedudukan <b>ke-${myRank.rank}</b> daripada ${rankedCount} ahli tahun ini · <a href="/papan-pendahulu">Papan pendahulu</a></p>` : '<p class="small muted" style="margin:6px 0 0">Kumpul mata tahun ini untuk masuk <a href="/papan-pendahulu">papan pendahulu</a>.</p>'}</div>
 <div class="card" style="margin:0"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Profil</h2><a class="btn secondary" style="padding:6px 14px" href="/profil">Kemas kini</a></div>
 ${members.isProfileComplete(p) ? `<table class="kv">${p.username ? row('Nama pengguna', esc(p.username)) : ''}${row('No. MyKad', esc(pii.maskIc(p.ic_last4)))}${row('Jantina', esc(genderName(p.gender)))}
 ${row('Daerah', esc(p.district_name))}${row('Badan', esc(p.affiliate_name || p.affiliate_other || 'Ahli individu'))}
@@ -292,6 +297,47 @@ ${ledger.map((l) => `<tr><td>${esc(fmtDate(l.created_at.replace(' ', 'T') + (l.c
 <td>${l.delta > 0 ? '+' : ''}${l.delta}</td></tr>`).join('')}</table>` : '<p class="muted">Hadir program untuk kumpul mata.</p>'}</div>
 <div class="card soft"><h2>Data peribadi anda</h2><p class="muted small" style="margin-top:0">Di bawah Akta Perlindungan Data Peribadi 2010, anda boleh melihat, membetulkan dan memadam data anda. <a href="/privasi">Notis Privasi</a></p>
 <div class="row"><a class="btn secondary" href="/akaun/data.json">Muat turun data saya</a><a class="btn secondary" href="/akaun/padam">Padam akaun</a></div></div>`);
+  });
+
+  // ---------- Papan pendahulu (src/leaderboard.js) ----------
+  // Members only: it shows other members' names.
+  app.get('/papan-pendahulu', requireMember, (req, res) => {
+    const start = board.yearStart();
+    const district = ref.districts.some((d) => d.code === req.query.daerah) ? req.query.daerah : '';
+    const affiliate = ref.affiliates.some((a) => a.code === req.query.badan) ? req.query.badan : '';
+    const all = board.standings(db, { since: start.utc, district, affiliate });
+    const top = all.slice(0, board.PAGE);
+    const me = all.find((r) => r.member_id === req.member.id);
+    const bodies = district || affiliate ? [] : board.affiliateStandings(db, { since: start.utc }).slice(0, 10);
+    const sinceText = new Date(`${start.ymd}T00:00:00+08:00`).toLocaleDateString('ms-MY', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'long', year: 'numeric' });
+    const face = (r) => (r.avatar ? avatars.avatarSvg(r.avatar, 36)
+      : `<span class="avatar" aria-hidden="true" style="width:36px;height:36px;font-size:12px;box-shadow:none">${esc(initials(r.name))}</span>`);
+    const row = (r) => `<tr${r.member_id === req.member.id ? ' class="me"' : ''}>
+<td><span class="rank${r.rank <= 3 ? ' top' : ''}">${r.rank}</span></td>
+<td><span class="who">${face(r)}<span>${esc(r.name)}${r.member_id === req.member.id ? ' <span class="pill ok">Anda</span>' : ''}</span></span></td>
+<td class="muted">${esc(r.district_name || '')}</td><td class="muted">${esc(r.affiliate_short || 'Individu')}</td>
+<td style="text-align:right"><b>${r.points.toLocaleString('en-US')}</b></td></tr>`;
+    const filters = `<form method="get" class="filters" style="margin-bottom:14px" aria-label="Tapis papan pendahulu">
+<select name="daerah" aria-label="Daerah"><option value="">Semua daerah</option>${ref.districts.map((d) => opt(d.code, d.name, district)).join('')}</select>
+<select name="badan" aria-label="Badan gabungan atau bersekutu"><option value="">Semua badan</option>${ref.affiliates.map((a) => opt(a.code, a.name, affiliate)).join('')}</select>
+<button class="secondary" style="padding:10px 18px">Tapis</button>${district || affiliate ? ' <a href="/papan-pendahulu" style="align-self:center">Set semula</a>' : ''}</form>`;
+    render(req, res, 'Papan pendahulu', `<style>
+.rank{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;font-weight:800}.rank.top{background:var(--yellow)}
+.who{display:flex;align-items:center;gap:10px;font-weight:600}.who svg{flex-shrink:0;border-radius:50%}
+tr.me td{background:#fff0ea}.board{overflow-x:auto}.board table{min-width:560px}
+.bodies{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+.bodies div{display:flex;gap:12px;align-items:center;padding:12px 14px;border-radius:14px;background:var(--soft)}.bodies b.n{color:var(--deep);width:22px}
+</style>
+<p class="eyebrow">Mata Belia</p><h1>Papan pendahulu</h1>
+<p class="muted" style="margin-top:0">Kedudukan ikut mata yang dikumpul sejak ${esc(sinceText)}. Mata yang ditebus untuk ganjaran tidak mengurangkan kedudukan.</p>
+${filters}
+<div class="card board">${top.length ? `<table><tr><th>#</th><th>Ahli</th><th>Daerah</th><th>Badan</th><th style="text-align:right">Mata</th></tr>
+${top.map(row).join('')}
+${me && me.rank > board.PAGE ? `<tr><td colspan="5" class="small muted" style="text-align:center">...</td></tr>${row(me)}` : ''}</table>`
+      : '<p class="muted">Belum ada mata dikumpul untuk pilihan ini. Hadir program dan imbas QR untuk mula mengumpul.</p>'}
+${!me && top.length && !district && !affiliate ? '<p class="small muted" style="margin:12px 0 0">Anda belum ada mata tahun ini. Hadir program untuk masuk senarai.</p>' : ''}</div>
+${bodies.length ? `<div class="card"><h2>Badan Gabungan paling aktif</h2><p class="small muted" style="margin-top:0">Jumlah mata ahli setiap badan tahun ini.</p>
+<div class="bodies">${bodies.map((b) => `<div><b class="n">${b.rank}</b><span style="flex:1;min-width:0"><b>${esc(b.short)}</b><br><span class="small muted">${b.members} ahli</span></span><b>${b.points.toLocaleString('en-US')}</b></div>`).join('')}</div></div>` : ''}`);
   });
 
   app.get('/akaun/data.json', requireMember, (req, res) => {
