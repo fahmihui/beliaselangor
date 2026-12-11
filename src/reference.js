@@ -89,4 +89,21 @@ const FORUM_CATEGORIES = [
   ['sukarelawan', 'Kesukarelawanan', 'Cari dan tawar sukarelawan untuk aktiviti komuniti.'],
 ];
 
-module.exports = { DISTRICTS, AFFILIATES, INTERESTS, EDUCATION_LEVELS, GENDERS, FORUM_CATEGORIES };
+// Jawatan a member can hold in a badan or MBS Daerah. A guess at the usual
+// committee posts; 'lain' lets them type their own.
+const POSITIONS = [
+  ['presiden', 'Presiden / Pengerusi'],
+  ['timbalan-presiden', 'Timbalan Presiden / Timbalan Pengerusi'],
+  ['naib-presiden', 'Naib Presiden / Naib Pengerusi'],
+  ['setiausaha', 'Setiausaha'],
+  ['penolong-setiausaha', 'Penolong Setiausaha'],
+  ['bendahari', 'Bendahari'],
+  ['penolong-bendahari', 'Penolong Bendahari'],
+  ['ketua-biro', 'Ketua Biro / Exco'],
+  ['ajk', 'Ahli Jawatankuasa'],
+  ['pemeriksa', 'Pemeriksa Kira-kira / Juru Audit'],
+  ['lain', 'Lain-lain (nyatakan)'],
+];
+const MAX_POSITIONS = 3;
+
+module.exports = { DISTRICTS, AFFILIATES, INTERESTS, EDUCATION_LEVELS, GENDERS, FORUM_CATEGORIES, POSITIONS, MAX_POSITIONS };

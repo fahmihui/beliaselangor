@@ -80,27 +80,7 @@ ol.stages li{flex:1 1 120px;padding:10px 12px;text-align:center;font-weight:700;
 ol.stages li:first-child{border-radius:16px 0 0 16px}ol.stages li:last-child{border-radius:0 16px 16px 0;border:0}
 ol.stages li.done{background:var(--yellow);color:var(--ink)}
 ul.team{padding-left:18px;margin:0 0 12px}ul.team li{margin:4px 0}
-/* header avatar: name shows on hover or keyboard focus */
-.avatar{position:relative;display:inline-grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--red);color:#fff!important;
-  font-weight:800;font-size:14px;letter-spacing:.5px;text-decoration:none;box-shadow:0 0 0 3px var(--yellow)}
-.avatar:hover,.avatar:focus-visible{background:var(--deep);outline:none}
-.avatar::after{content:attr(data-name);position:absolute;top:calc(100% + 10px);right:0;white-space:nowrap;background:var(--ink);color:#fff;
-  font-size:13px;font-weight:600;letter-spacing:0;padding:6px 10px;border-radius:10px;opacity:0;pointer-events:none;transform:translateY(-4px);transition:.15s}
-.avatar:hover::after,.avatar:focus-visible::after{opacity:1;transform:none}
-table.kv th{font-size:12px;width:38%}table.kv td,/* forum */
-.post .body{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:10px}
-.hiddenpost{border-style:dashed;background:#fffaf5}
-.pill.warn{background:#fde8e4;color:#8a1c06}
-details.report{margin-top:8px}details.report summary{cursor:pointer;color:var(--muted);font-size:13px}
-details.report form{margin-top:8px}details.report select{padding:8px 12px}
-ol.path{margin:0 0 8px;padding-left:0;list-style:none;display:grid;gap:6px}
-ol.path li{display:flex;gap:10px;align-items:baseline}ol.path b{min-width:52px;color:var(--deep);font-weight:900}
-ol.track li.done b{color:#2b7a2b}ol.track li:not(.done){opacity:.75}
-ol.stages{display:flex;gap:0;list-style:none;padding:0;margin:8px 0 16px;flex-wrap:wrap}
-ol.stages li{flex:1 1 120px;padding:10px 12px;text-align:center;font-weight:700;font-size:13px;background:#f6ece6;color:var(--muted);border-right:2px solid #fff}
-ol.stages li:first-child{border-radius:16px 0 0 16px}ol.stages li:last-child{border-radius:0 16px 16px 0;border:0}
-ol.stages li.done{background:var(--yellow);color:var(--ink)}
-ul.team{padding-left:18px;margin:0 0 12px}ul.team li{margin:4px 0}
+table.kv th{font-size:12px;width:38%}
 /* header avatar: name shows on hover or keyboard focus */
 .avatar{position:relative;display:inline-grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--red);color:#fff!important;
   font-weight:800;font-size:14px;letter-spacing:.5px;text-decoration:none;box-shadow:0 0 0 3px var(--yellow)}
@@ -109,10 +89,23 @@ ul.team{padding-left:18px;margin:0 0 12px}ul.team li{margin:4px 0}
   font-size:13px;font-weight:600;letter-spacing:0;padding:6px 10px;border-radius:10px;opacity:0;pointer-events:none;transform:translateY(-4px);transition:.15s}
 .avatar:hover::after,.avatar:focus-visible::after{opacity:1;transform:none}
 table.kv th{padding:7px 6px}
+.avatar.pic{background:none;overflow:hidden;padding:0}.avatar.pic svg{display:block;width:40px;height:40px}
+.avatar.pic:hover,.avatar.pic:focus-visible{background:none;box-shadow:0 0 0 3px var(--red)}
+.lbl{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
+.avpick{display:flex;flex-wrap:wrap;gap:10px}
+.avopt{position:relative;cursor:pointer;display:block}
+.avopt input{position:absolute;opacity:0;width:1px;height:1px}
+.avopt svg,.avopt .avnone{display:block;width:64px;height:64px;border-radius:50%;box-shadow:0 0 0 2px #eadfd6;transition:box-shadow .15s}
+.avopt .avnone{display:grid;place-items:center;background:var(--red);color:#fff;font-weight:800;font-size:20px}
+.avopt input:checked+svg,.avopt input:checked+.avnone{box-shadow:0 0 0 4px var(--red)}
+.avopt input:focus-visible+svg,.avopt input:focus-visible+.avnone{outline:3px solid var(--ink);outline-offset:3px}
+.posrow{border-top:1px dashed #eadfd6;padding-top:10px;margin-top:10px}
 `;
 
 // Avatar initials: first letters of the first two words, skipping
 // bin/binti/a/l/a/p style connectors (no photo upload yet).
+const { avatarSvg } = require('./avatars');
+
 function initials(name) {
   const skip = new Set(['bin', 'binti', 'bt', 'bte', 'b.', 'a/l', 'a/p', 'al', 'ap', 'anak', 'ak', 'd/o', 's/o']);
   const words = String(name || '').trim().split(/\s+/).filter((w) => !skip.has(w.toLowerCase()));
@@ -121,7 +114,7 @@ function initials(name) {
 
 function layout({ title, member, flash, body }) {
   const nav = member
-    ? `${member.role === 'admin' ? '<a href="/admin">Admin</a>' : ''}<a class="avatar" href="/akaun" aria-label="Akaun saya: ${esc(member.name)}" data-name="${esc(member.name)}">${esc(initials(member.name))}</a>
+    ? `${member.role === 'admin' ? '<a href="/admin">Admin</a>' : ''}<a class="avatar${member.avatar ? ' pic' : ''}" href="/akaun" aria-label="Akaun saya: ${esc(member.name)}" data-name="${esc(member.name)}">${member.avatar ? avatarSvg(member.avatar, 40) : esc(initials(member.name))}</a>
        <form method="post" action="/log-keluar" style="display:inline"><button class="secondary" style="padding:6px 14px">Log keluar</button></form>`
     : `<a href="/log-masuk">Log masuk</a> <a class="btn dark" style="padding:8px 16px" href="/daftar-akaun">Daftar ahli</a>`;
   return `<!doctype html><html lang="ms"><head><meta charset="utf-8">
