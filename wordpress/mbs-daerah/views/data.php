@@ -41,7 +41,7 @@ function mbs_daerah_list()
             'code' => 'HLT',
             'est' => '',
             'reg' => '',
-            'chair' => '',
+            'chair' => 'Sdr. Muhamad Tassim bin Zainal',
             'wakil' => 'Sdr. Mohammad Syafiq Ridzwan bin Jamaluddin',
             'agm' => '29 September 2024',
             'address' => '',
