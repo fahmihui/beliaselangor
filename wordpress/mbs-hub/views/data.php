@@ -17,7 +17,6 @@ function mbs_hub_menu()
         array('MBS Daerah', home_url('/mbs-daerah/'), array()),
         array('Badan Gabungan', mbs_hub_link('badan-gabungan'), array(
             array('Direktori & Pautan', mbs_hub_link('badan-gabungan')),
-            array('Presiden Badan Gabungan', home_url('/presiden-badan-gabungan/')),
         )),
         array('Berita', home_url('/category/berita/'), array(
             array('Berita MBS', home_url('/category/berita/')),
