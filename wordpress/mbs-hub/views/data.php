@@ -24,7 +24,6 @@ function mbs_hub_menu()
             array('Akhbar', home_url('/category/akhbar/')),
             array('Kenyataan Media', home_url('/category/kenyataan-media/')),
         )),
-        array('Program Utama', home_url('/program/'), array()),
         array('Arkib', home_url('/arkib-video/'), array()),
     );
 }
