@@ -1,0 +1,22 @@
+/* Flipbook reader. Pages keep their own colours; the frame uses the portal palette. */
+.fb-top{display:flex;gap:12px;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px}
+.fb-title{font-size:26px;margin:0}
+#fb-wrap{background:var(--brick);border-radius:18px;padding:14px;display:flex;justify-content:center;overflow:hidden;touch-action:pan-y}
+#flipbook{width:100%;max-width:1000px;margin:auto}
+#flipbook .page{background:#fff;overflow:hidden}
+#flipbook .page img{width:100%;height:100%;object-fit:contain;display:block;user-select:none;-webkit-user-drag:none;background:#fff}
+#flipbook .page img:not([src]){visibility:hidden}
+.fb-bar{position:sticky;bottom:0;z-index:5;display:flex;gap:8px;flex-wrap:wrap;justify-content:center;align-items:center;background:var(--maroon);
+  padding:10px;border-top:4px solid var(--orange);margin:12px -20px 0}
+.fb-jump{display:flex;flex-direction:row;align-items:center;gap:6px;font-weight:700}
+.fb-jump input{width:76px;padding:10px;min-height:44px;text-align:center}
+#fb-thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:10px;margin-top:14px;max-height:60vh;overflow:auto;padding:6px}
+#fb-thumbs .thumb{display:flex;flex-direction:column;gap:4px;padding:6px;min-height:44px;background:var(--brick);color:var(--white);border-radius:10px}
+#fb-thumbs .thumb img{width:100%;height:auto;background:#fff;border-radius:4px;aspect-ratio:1/1.414}
+#fb-thumbs .thumb.on{outline:3px solid var(--amber)}
+#fb-zoombox{position:fixed;inset:0;z-index:50;background:#2a0a09;display:flex;flex-direction:column}
+#fb-zoombox .zb-bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px;border-bottom:4px solid var(--orange)}
+#fb-zoombox .zb-bar span{margin-right:auto;font-weight:700}
+#fb-zoombox .zb-scroll{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;text-align:center}
+#fb-zoombox img{width:100%;max-width:none;height:auto;background:#fff}
+@media(max-width:560px){#fb-wrap{padding:6px;border-radius:12px}.fb-title{font-size:22px}.fb-bar button{padding:8px 12px}}
