@@ -127,6 +127,7 @@ function layout({ title, user, body, flash, active = '', isAdmin = false, extraH
     ['/dokumen', 'Dokumen PAT', 'dokumen'],
     ['/dashboard', 'Dashboard', 'dashboard'],
     ['/arkib', 'Arkib', 'arkib'],
+    ['/galeri', 'Galeri', 'galeri'],
     ...(isAdmin ? [['/admin', 'Admin', 'admin']] : []),
   ];
   const navLinks = links.map(([href, label, key]) =>
