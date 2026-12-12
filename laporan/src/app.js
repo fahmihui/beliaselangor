@@ -168,8 +168,8 @@ function createApp(db, {
   const docsOf = (patId) => db.prepare('SELECT * FROM documents WHERE pat_id = ? ORDER BY sort_key').all(patId);
   const firstPage = (docId) => `/d/${docId}/t/1.webp`;
   const galleryForms = (p) => `<form class="stack" method="post" action="/admin/galeri/${p.id}/pautan">
-<label>Pautan fail foto Google Drive (satu setiap baris)<textarea name="pautan" rows="4" placeholder="https://drive.google.com/file/d/.../view"></textarea>
-<span class="small muted">Setiap fail mesti dikongsi "Sesiapa yang ada pautan boleh lihat". Pautan folder tidak boleh dibaca tanpa kunci Google.</span></label>
+<label>Pautan foto: fail Google Drive, gambar Facebook atau beliaselangor.com (satu setiap baris)<textarea name="pautan" rows="4" placeholder="https://drive.google.com/file/d/.../view"></textarea>
+<span class="small muted">Fail Drive mesti dikongsi "Sesiapa yang ada pautan boleh lihat". Pautan folder tidak boleh dibaca tanpa kunci Google. Pautan gambar Facebook (scontent…fbcdn.net) luput selepas beberapa hari.</span></label>
 <div><button class="sm">Tambah foto dari pautan</button></div></form>
 <form class="stack" method="post" action="/admin/galeri/${p.id}/muat-naik" enctype="multipart/form-data" style="margin-top:12px">
 <label>Atau muat naik foto (JPG, PNG, WebP; hingga 100 fail, 30 MB setiap satu)<input type="file" name="foto" accept="image/jpeg,image/png,image/webp" multiple required></label>
