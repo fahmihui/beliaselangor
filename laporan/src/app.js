@@ -63,11 +63,13 @@ const safeNext = (n) => (typeof n === 'string' && n.startsWith('/') && !n.starts
 
 // Seeds PAT ke-42 (current) and ke-41 on a fresh install.
 function ensurePats(db, env = process.env) {
+  // PAT ke-41 was held on 19 Dec 2025 (date of its photos, confirmed by MBS).
+  db.prepare("UPDATE pats SET date = '2025-12-19' WHERE number = 41 AND date = ''").run();
   if (db.prepare('SELECT 1 FROM pats LIMIT 1').get()) return;
   const ins = db.prepare('INSERT INTO pats (number, year, report_year, date, venue, folder_id, is_current) VALUES (?,?,?,?,?,?,?)');
   ins.run(42, 2026, 2025, '2026-12-19', 'Dewan Bunga Lili, Alam Budiman, Seksyen U10, Shah Alam',
     env.PAT42_FOLDER_ID ?? '1PwD39kSowipllT_ek8HkMN1U_mD3XBLM', 1);
-  ins.run(41, 2025, 2024, '', '', env.PAT41_FOLDER_ID ?? '1m268wgzO7gPS-AWsMYRpShnI6AIFlAVo', 0);
+  ins.run(41, 2025, 2024, '2025-12-19', '', env.PAT41_FOLDER_ID ?? '1m268wgzO7gPS-AWsMYRpShnI6AIFlAVo', 0);
 }
 
 // drive: from drive.js (null = not configured). syncMs: automatic sync interval (0 = off).
