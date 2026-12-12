@@ -3,10 +3,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const express = require('express');
 const sso = require('./sso');
-const { SECTIONS } = require('./sections');
+const { SECTIONS, labelMeta } = require('./sections');
 const { syncAll, pdfPath, pagesDir, cacheDir, ingest, addManual, docDir } = require('./sync');
 const multer = require('multer');
 const dashboard = require('./dashboard');
+const { createGallery } = require('./gallery');
 const { esc, fmtDay, fmtTime, todayMyt, layout } = require('./views');
 
 const SESSION_DAYS = 14;
@@ -21,9 +22,37 @@ const FLASH = {
   uploaded: ['ok', 'Dokumen diterima. Flipbook sedang disediakan; muat semula halaman ini dalam seminit.'],
   deleted: ['ok', 'Dokumen dipadam.'],
   badlink: ['err', 'Pautan Google Drive tidak sah.'],
+  photos: ['ok', 'Foto diterima. Foto sedang diproses di latar belakang; muat semula halaman ini sebentar lagi.'],
+  nophoto: ['err', 'Tiada pautan fail atau foto yang sah.'],
+  photodel: ['ok', 'Foto dipadam.'],
   nofile: ['err', 'Sila pilih fail PDF.'],
   badlogin: ['err', 'Log masuk tidak berjaya. Sila cuba lagi.'],
 };
+
+const GALLERY_CSS = `<style>
+.gal{columns:4 240px;column-gap:12px}
+.gph{display:block;width:100%;padding:0;margin:0 0 12px;border:0;border-radius:12px;overflow:hidden;background:var(--brick);cursor:zoom-in;break-inside:avoid;min-height:44px}
+.gph img{display:block;width:100%;height:auto}
+.gph:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.gcard{display:flex;gap:14px;align-items:center;background:var(--brick);border-radius:16px;padding:12px;text-decoration:none;color:var(--white)}
+.gcard img{width:120px;height:90px;object-fit:cover;border-radius:10px}
+#lb{position:fixed;inset:0;z-index:50;background:rgba(30,6,6,.96);display:flex;align-items:center;justify-content:center}
+#lb[hidden]{display:none}
+#lb-img{max-width:calc(100vw - 32px);max-height:calc(100vh - 120px);object-fit:contain;border-radius:6px;touch-action:pan-y pinch-zoom}
+.lb-bar{position:absolute;top:0;left:0;right:0;display:flex;gap:12px;align-items:center;padding:10px 14px;flex-wrap:wrap}
+#lb-n{font-weight:800;color:var(--amber)}#lb-cap{margin-right:auto;font-size:14px}
+.lb-nav{position:absolute;top:50%;transform:translateY(-50%);width:56px;height:72px;font-size:40px;line-height:1;border-radius:12px;background:rgba(88,21,20,.85);color:var(--white);border:2px solid var(--brick)}
+#lb-prev{left:8px}#lb-next{right:8px}
+.gprev{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.gprev a{display:block;border-radius:12px;overflow:hidden;background:var(--brick);min-height:44px}
+.gprev img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}
+.gprev a:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.gadm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
+.gadm{background:var(--brick);border-radius:12px;padding:8px;display:grid;gap:6px;min-width:0;overflow-wrap:anywhere}
+.gadm img,.gph-wait{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px}
+.gph-wait{display:flex;align-items:center;justify-content:center;background:var(--maroon);font-size:14px;text-align:center;padding:6px}
+@media(max-width:560px){.gprev{grid-template-columns:repeat(2,1fr);gap:8px}.gal{columns:2 140px;column-gap:8px}.gph{margin-bottom:8px}.lb-nav{width:44px;height:60px;font-size:32px}}
+</style>`;
 
 function parseCookies(header = '') {
   const out = {};
@@ -38,16 +67,18 @@ const safeNext = (n) => (typeof n === 'string' && n.startsWith('/') && !n.starts
 
 // Seeds PAT ke-42 (current) and ke-41 on a fresh install.
 function ensurePats(db, env = process.env) {
+  // PAT ke-41 was held on 21 Dec 2025 (MBS, 2026-12-12).
+  db.prepare("UPDATE pats SET date = '2025-12-21' WHERE number = 41 AND date IN ('', '2025-12-19')").run();
   if (db.prepare('SELECT 1 FROM pats LIMIT 1').get()) return;
   const ins = db.prepare('INSERT INTO pats (number, year, report_year, date, venue, folder_id, is_current) VALUES (?,?,?,?,?,?,?)');
   ins.run(42, 2026, 2025, '2026-12-19', 'Dewan Bunga Lili, Alam Budiman, Seksyen U10, Shah Alam',
     env.PAT42_FOLDER_ID ?? '1PwD39kSowipllT_ek8HkMN1U_mD3XBLM', 1);
-  ins.run(41, 2025, 2024, '', '', env.PAT41_FOLDER_ID ?? '1m268wgzO7gPS-AWsMYRpShnI6AIFlAVo', 0);
+  ins.run(41, 2025, 2024, '2025-12-21', '', env.PAT41_FOLDER_ID ?? '1m268wgzO7gPS-AWsMYRpShnI6AIFlAVo', 0);
 }
 
 // drive: from drive.js (null = not configured). syncMs: automatic sync interval (0 = off).
 function createApp(db, {
-  drive = null, env = process.env, syncMs = 0, cache = cacheDir(env), render, fetchImpl = globalThis.fetch,
+  drive = null, env = process.env, syncMs = 0, cache = cacheDir(env), render, fetchImpl = globalThis.fetch, gallerySettings,
 } = {}) {
   const baseUrl = (env.BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
   const ahliUrl = (env.AHLI_URL || 'https://ahli.beliaselangor.com').replace(/\/$/, '');
@@ -63,6 +94,7 @@ function createApp(db, {
       .finally(() => { if (cleanup) fs.rmSync(file, { force: true }); });
     return queue;
   };
+  const MAX_ROWS = 30; // rows in the Dokumen form: 15 Kandungan slots + Dokumen lain
   const incoming = path.join(cache, 'masuk');
   fs.mkdirSync(incoming, { recursive: true });
   const upload = multer({
@@ -84,6 +116,27 @@ function createApp(db, {
     return { id: m[1], name };
   };
   dashboard.seed(db);
+  const gallery = createGallery(db, { cache, fetchImpl, ...(gallerySettings || {}) });
+  gallery.resume();
+  // One-time gallery seeds: seed/galeri-pat<N>.txt holds photo links (here: the public
+  // PAT ke-41 highlights on MBS's Facebook page). Added once, on the live site only.
+  if (env.NODE_ENV === 'production') {
+    const seedDir = path.join(__dirname, '..', 'seed');
+    for (const f of fs.readdirSync(seedDir).filter((n) => /^galeri-pat\d+\.txt$/.test(n))) {
+      const num = Number(f.match(/\d+/)[0]);
+      const key = `galeri-seed:${f}`;
+      const pat = db.prepare('SELECT id FROM pats WHERE number = ?').get(num);
+      if (!pat || db.prepare('SELECT 1 FROM settings WHERE key = ?').get(key)) continue;
+      const r = gallery.addLinks(pat.id, fs.readFileSync(path.join(seedDir, f), 'utf8'));
+      db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(key, JSON.stringify(r));
+      console.log(`[galeri] ${f}: ${r.added} foto ditambah`);
+    }
+  }
+  const photoUpload = multer({
+    dest: incoming,
+    limits: { fileSize: 30 * 1024 * 1024, files: 100 },
+    fileFilter: (req, file, cb) => cb(null, /\.(jpe?g|png|webp)$/i.test(file.originalname) || /^image\/(jpeg|png|webp)$/.test(file.mimetype)),
+  });
 
   if (syncMs > 0 && drive) {
     const run = () => syncAll(db, drive, syncOpts).catch((e) => console.error('[sync]', e));
@@ -133,6 +186,13 @@ function createApp(db, {
   const pastPats = () => db.prepare('SELECT * FROM pats WHERE is_current = 0 ORDER BY number DESC').all();
   const docsOf = (patId) => db.prepare('SELECT * FROM documents WHERE pat_id = ? ORDER BY sort_key').all(patId);
   const firstPage = (docId) => `/d/${docId}/t/1.webp`;
+  const galleryForms = (p) => `<form class="stack" method="post" action="/admin/galeri/${p.id}/pautan">
+<label>Pautan foto: fail Google Drive, gambar Facebook atau beliaselangor.com (satu setiap baris)<textarea name="pautan" rows="4" placeholder="https://drive.google.com/file/d/.../view"></textarea>
+<span class="small muted">Fail Drive mesti dikongsi "Sesiapa yang ada pautan boleh lihat". Pautan folder tidak boleh dibaca tanpa kunci Google. Pautan gambar Facebook (scontent…fbcdn.net) luput selepas beberapa hari.</span></label>
+<div><button class="sm">Tambah foto dari pautan</button></div></form>
+<form class="stack" method="post" action="/admin/galeri/${p.id}/muat-naik" enctype="multipart/form-data" style="margin-top:12px">
+<label>Atau muat naik foto (JPG, PNG, WebP; hingga 100 fail, 30 MB setiap satu)<input type="file" name="foto" accept="image/jpeg,image/png,image/webp" multiple required></label>
+<div><button class="sm ghost">Muat naik foto</button></div></form>`;
 
   // ---------- sign-in with the ahli. account ----------
   app.get('/log-masuk', (req, res) => {
@@ -167,8 +227,21 @@ function createApp(db, {
   // ---------- public pages ----------
   const patLabel = (p) => `PAT Kali ke-${p.number}`;
   const pastCards = (pats) => (pats.length ? `<div class="grid">${pats.map((p) => `<a class="patcard" href="/pat/${p.number}">
-<span class="num">${patLabel(p)}</span><b>Penyata Tahunan ${p.report_year}</b><br><span class="muted">${p.date ? esc(fmtDay(p.date)) : `Tahun ${p.year}`}</span></a>`).join('')}</div>`
+<span class="num">${patLabel(p)}</span><b>Penyata Tahunan ${p.report_year}</b><br><span class="muted">${p.date ? esc(fmtDay(p.date)) : `Tahun ${p.year}`}${gallery.counts()[p.id] ? ` · ${gallery.counts()[p.id]} foto` : ''}</span></a>`).join('')}</div>`
     : '<p class="muted">Belum ada laporan terdahulu.</p>');
+
+  // Ten photos spread across the newest PAT gallery, for the bottom of Laman Utama.
+  const galleryPreview = () => {
+    const counts = gallery.counts();
+    const pat = db.prepare('SELECT * FROM pats ORDER BY number DESC').all().find((p) => counts[p.id]);
+    if (!pat) return '';
+    const all = gallery.list(pat.id);
+    const step = all.length / Math.min(10, all.length);
+    const pick = Array.from({ length: Math.min(10, all.length) }, (_, i) => all[Math.floor(i * step)]);
+    return `<section style="margin-top:22px"><h2>Galeri ${patLabel(pat)}</h2>
+<div class="gprev">${pick.map((ph, i) => `<a href="/pat/${pat.number}/galeri#foto-${all.indexOf(ph) + 1}"><img loading="lazy" src="/g/${ph.id}/t.webp" alt="Foto ${i + 1}, ${esc(patLabel(pat))}"></a>`).join('')}</div>
+<p style="margin-top:14px"><a class="btn ghost" href="/pat/${pat.number}/galeri">Lihat semua ${all.length} foto</a></p></section>`;
+  };
 
   app.get('/', (req, res) => {
     const pat = currentPat();
@@ -190,8 +263,9 @@ ${quick.length ? `<section style="margin-bottom:22px"><h2>Dokumen utama</h2><div
 <section style="margin-bottom:22px"><h2>Laporan PAT Terdahulu</h2>${pastCards(pastPats())}
 <p style="margin-top:12px"><a href="/arkib">Lihat semua dalam Arkib</a></p></section>
 <section class="panel"><h2 class="amber">Dashboard Program Tahunan</h2><p>Ringkasan program dan aktiviti MBS sepanjang tahun, mengikut bulan, kategori dan daerah.</p>
-<a class="btn" href="/dashboard">Buka Dashboard</a></section>`;
-    page(req, res, { title: 'Laman Utama', body, active: 'utama' });
+<a class="btn" href="/dashboard">Buka Dashboard</a></section>
+${galleryPreview()}`;
+    page(req, res, { title: 'Laman Utama', body, active: 'utama', extraHead: GALLERY_CSS });
   });
 
   app.get('/dashboard', (req, res) => {
@@ -223,6 +297,7 @@ ${locked && user ? '<br><span class="meta">🔒 Untuk Para Perwakilan sahaja</sp
     const ready = docs.filter((d) => d.status === 'sedia');
     const body = `<p class="eyebrow">${patLabel(pat)}${pat.date ? ` · ${esc(fmtDay(pat.date))}` : ''}</p>
 <h1>Dokumen PAT ${pat.year}</h1><p class="muted">Penyata Tahunan ${pat.report_year}${pat.venue ? ` · ${esc(pat.venue)}` : ''}</p>
+${(() => { const n = gallery.counts()[pat.id]; return n ? `<p><a class="btn sm" href="/pat/${pat.number}/galeri">Galeri foto (${n})</a></p>` : ''; })()}
 ${ready.length ? `<div class="grid">${ready.map((d) => docCard(d, req.user)).join('')}</div>`
     : '<div class="panel"><p>Dokumen belum dimuat naik. Sila semak semula nanti.</p></div>'}
 ${!req.user.isDelegate && !req.user.isAdmin && ready.some((d) => d.restricted)
@@ -309,6 +384,52 @@ ${d.downloadable ? `<a class="btn sm ghost" href="/d/${d.id}/pdf">Buka PDF (bole
 <div style="max-width:900px;margin:auto">${imgs}</div>` });
   });
 
+  // ---------- photo gallery (public) ----------
+  const fmtTaken = (iso) => {
+    if (!iso) return '';
+    const d = new Date(Date.parse(iso) + 8 * 3600e3);
+    const h = d.getUTCHours(); const m = String(d.getUTCMinutes()).padStart(2, '0');
+    return `${fmtDay(d.toISOString().slice(0, 10))}, ${h % 12 || 12}:${m} ${h < 12 ? 'PG' : 'PTG'}`;
+  };
+
+  app.get('/galeri', (req, res) => {
+    const counts = gallery.counts();
+    const pats = db.prepare('SELECT * FROM pats ORDER BY number DESC').all().filter((p) => counts[p.id]);
+    const cards = pats.map((p) => {
+      const first = gallery.list(p.id)[0];
+      return `<a class="gcard" href="/pat/${p.number}/galeri"><img loading="lazy" src="/g/${first.id}/t.webp" alt="">
+<span><b>${patLabel(p)}</b><br><span class="muted">${counts[p.id]} foto</span></span></a>`;
+    }).join('');
+    page(req, res, { title: 'Galeri', active: 'galeri', extraHead: GALLERY_CSS, body: `<p class="eyebrow">Galeri</p><h1>Galeri foto PAT</h1>
+${cards ? `<div class="grid">${cards}</div>` : '<div class="panel"><p>Belum ada foto.</p></div>'}` });
+  });
+
+  app.get('/pat/:number/galeri', (req, res) => {
+    const pat = db.prepare('SELECT * FROM pats WHERE number = ?').get(Number(req.params.number));
+    if (!pat) return page(req, res, { title: 'Tiada', body: '<h1>PAT tidak dijumpai</h1>', status: 404 });
+    const photos = gallery.list(pat.id);
+    const items = photos.map((ph, i) => `<button class="gph" data-i="${i}" data-src="/g/${ph.id}/b.webp" data-w="${ph.w}" data-h="${ph.h}"
+data-cap="${esc(fmtTaken(ph.taken))}"${ph.source.startsWith('drive:') ? ` data-asal="https://drive.google.com/file/d/${esc(ph.source.slice(6))}/view"` : ''}
+aria-label="Buka foto ${i + 1}"><img loading="lazy" src="/g/${ph.id}/t.webp" alt="Foto ${i + 1}, ${esc(patLabel(pat))}" width="${Math.round((ph.w * 480) / Math.max(ph.w, ph.h, 1))}" height="${Math.round((ph.h * 480) / Math.max(ph.w, ph.h, 1))}"></button>`).join('');
+    page(req, res, { title: `Galeri ${patLabel(pat)}`, active: 'galeri', extraHead: GALLERY_CSS, body: `<p class="eyebrow">Galeri · ${patLabel(pat)}${pat.date ? ` · ${esc(fmtDay(pat.date))}` : ''}</p>
+<h1>Foto ${patLabel(pat)}</h1><p class="muted">${photos.length} foto. Ketik foto untuk paparan besar.</p>
+<p><a class="btn sm ghost" href="/pat/${pat.number}">Dokumen ${patLabel(pat)}${req.user ? '' : ' (log masuk)'}</a></p>
+${photos.length ? `<div class="gal">${items}</div>` : '<div class="panel"><p>Belum ada foto.</p></div>'}
+<div id="lb" hidden role="dialog" aria-modal="true" aria-label="Paparan foto"><div class="lb-bar"><span id="lb-n"></span><span id="lb-cap" class="muted"></span>
+<a id="lb-asal" class="btn sm ghost" target="_blank" rel="noopener">Muat turun asal</a><button class="sm ghost" id="lb-close">Tutup</button></div>
+<button class="lb-nav" id="lb-prev" aria-label="Foto sebelum">‹</button><img id="lb-img" alt=""><button class="lb-nav" id="lb-next" aria-label="Foto seterusnya">›</button></div>
+<script src="/galeri.js"></script>` });
+  });
+
+  app.get('/g/:id/:kind', (req, res) => {
+    const kind = String(req.params.kind).replace(/\.webp$/, '');
+    if (!['b', 't'].includes(kind)) return res.status(404).end();
+    const ph = db.prepare("SELECT id FROM photos WHERE id = ? AND status = 'sedia'").get(Number(req.params.id));
+    if (!ph) return res.status(404).end();
+    res.set('Cache-Control', 'public, max-age=604800').type('image/webp')
+      .sendFile(gallery.file(ph.id, kind), (e) => e && !res.headersSent && res.status(404).end());
+  });
+
   // ---------- admin (Urusetia) ----------
   const statusLabel = { sedia: 'Sedia', baru: 'Sedang diproses', ralat: 'Ralat', tidak_disokong: 'Bukan PDF' };
 
@@ -328,23 +449,13 @@ ${d.downloadable ? `<a class="btn sm ghost" href="/d/${d.id}/pdf">Buka PDF (bole
 <label>ID folder Google Drive<input name="folder_id" value="${esc(p.folder_id)}" placeholder="cth. 1PwD39kSowipllT_ek8HkMN1U_mD3XBLM"><span class="small muted">Bahagian selepas /folders/ dalam pautan folder.</span></label>
 <label class="check"><input type="checkbox" name="is_current" value="1"${p.is_current ? ' checked' : ''}> PAT semasa (dipaparkan di Laman Utama)</label>
 <div><button class="sm">Simpan</button></div></form>
-<h3 style="margin-top:18px">Tambah dokumen</h3>
-<form class="stack" method="post" action="/admin/pat/${p.id}/muat-naik" enctype="multipart/form-data">
-<label>Fail PDF (boleh pilih beberapa)<input type="file" name="fail" accept="application/pdf,.pdf" multiple required></label>
-<div><button class="sm">Muat naik</button></div></form>
-<form class="stack" method="post" action="/admin/pat/${p.id}/pautan" style="margin-top:12px">
-<label>Atau tampal pautan fail Google Drive<input name="pautan" placeholder="https://drive.google.com/file/d/.../view"><span class="small muted">Fail mesti dikongsi "Sesiapa yang ada pautan boleh lihat".</span></label>
-<div><button class="sm ghost">Tambah dari pautan</button></div></form>
+<h3 style="margin-top:18px">Dokumen</h3>
+<p>${(() => { const filled = new Set(docs.map((d) => d.section).filter((k) => k <= 12)).size; return `${docs.length} dokumen · ${filled} daripada 13 bahagian Kandungan diisi`; })()}</p>
+<p><a class="btn sm" href="/admin/pat/${p.id}/dokumen">Urus dokumen ikut Kandungan</a></p>
+<h3 style="margin-top:18px">Galeri foto</h3>
+<p>${(() => { const st = gallery.stats(p.id); return `${st.sedia || 0} foto sedia${st.baru ? ` · ${st.baru} sedang diproses` : ''}${st.ralat ? ` · ${st.ralat} ralat` : ''}`; })()}
+· <a href="/admin/galeri/${p.id}">Urus galeri</a></p>
 <p class="small muted" style="margin-top:12px">Segerak terakhir: ${p.synced_at ? esc(fmtTime(p.synced_at)) : 'belum'}${p.sync_error ? ` · <b>Ralat:</b> ${esc(p.sync_error)}` : ''}</p>
-${docs.length ? `<div style="overflow-x:auto"><table><thead><tr><th>Fail</th><th>Seksyen</th><th>Status</th><th>Dibaca</th><th>Akses</th></tr></thead><tbody>
-${docs.map((d) => `<tr><td>${esc(d.file_name)}${d.pages ? `<br><span class="small muted">${d.pages} m/s</span>` : ''}${d.error ? `<br><span class="small">${esc(d.error)}</span>` : ''}</td>
-<td>${String(d.section).padStart(2, '0')} ${esc(SECTIONS[d.section])}<br><span class="small muted">${d.drive_id.startsWith('upload:') ? 'Muat naik' : d.drive_id.startsWith('link:') ? 'Pautan Drive' : 'Folder Drive'}</span></td><td>${statusLabel[d.status]}</td><td>${vmap[d.id] || 0}</td>
-<td><form method="post" action="/admin/dokumen/${d.id}" class="stack" style="gap:4px">
-<select name="section" aria-label="Seksyen">${Object.entries(SECTIONS).map(([k, v]) => `<option value="${k}"${Number(k) === d.section ? ' selected' : ''}>${String(k).padStart(2, '0')} ${esc(v)}</option>`).join('')}</select>
-<label class="check"><input type="checkbox" name="restricted" value="1"${d.restricted ? ' checked' : ''}> Perwakilan sahaja</label>
-<label class="check"><input type="checkbox" name="downloadable" value="1"${d.downloadable ? ' checked' : ''}> Boleh muat turun</label>
-<button class="sm ghost">Simpan</button></form>
-<form method="post" action="/admin/dokumen/${d.id}/padam" style="margin-top:6px"><button class="sm ghost">Padam</button></form></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Tiada fail lagi.</p>'}
 </section>`;
     }).join('');
     page(req, res, { title: 'Admin', active: 'admin', body: `<p class="eyebrow">Urusetia</p><h1>Admin Portal Laporan</h1>
@@ -356,7 +467,8 @@ ${patBlocks}
 <section class="panel"><h2>Tambah PAT</h2><form class="stack" method="post" action="/admin/pat">
 <div class="two"><label>Kali ke-<input name="number" type="number" required></label><label>Tahun PAT<input name="year" type="number" required></label></div>
 <div class="two"><label>Tahun laporan<input name="report_year" type="number" required></label><label>ID folder Google Drive<input name="folder_id"></label></div>
-<div><button class="sm">Tambah</button></div></form></section>` });
+<div><button class="sm">Tambah</button></div></form></section>
+` });
   });
 
   const intIn = (v, min, max) => { const n = Number(v); return Number.isInteger(n) && n >= min && n <= max ? n : null; };
@@ -390,10 +502,11 @@ ${patBlocks}
     const d = db.prepare('SELECT * FROM documents WHERE id = ?').get(Number(req.params.id));
     if (!d) return res.redirect('/admin');
     const section = req.body.section in SECTIONS ? Number(req.body.section) : d.section;
-    db.prepare('UPDATE documents SET restricted = ?, downloadable = ?, section = ?, sort_key = ?, overridden = 1 WHERE id = ?')
-      .run(req.body.restricted ? 1 : 0, req.body.downloadable ? 1 : 0, section,
-        `${String(section).padStart(2, '0')} ${d.file_name.toLowerCase()}`, d.id);
-    res.redirect('/admin?m=saved');
+    const title = req.body.title === undefined ? d.title : labelMeta(section, req.body.title).title;
+    db.prepare('UPDATE documents SET restricted = ?, downloadable = ?, section = ?, title = ?, sort_key = ?, overridden = 1 WHERE id = ?')
+      .run(req.body.restricted ? 1 : 0, req.body.downloadable ? 1 : 0, section, title,
+        `${String(section).padStart(2, '0')} ${title.toLowerCase()}`, d.id);
+    res.redirect(`/admin/pat/${d.pat_id}/dokumen?m=saved`);
   });
 
   app.post('/admin/dokumen/:id/padam', requireLogin, requireAdmin, (req, res) => {
@@ -402,10 +515,147 @@ ${patBlocks}
       db.prepare('DELETE FROM documents WHERE id = ?').run(d.id);
       fs.rmSync(docDir(cache, d), { recursive: true, force: true });
     }
-    res.redirect('/admin?m=deleted');
+    res.redirect(d ? `/admin/pat/${d.pat_id}/dokumen?m=deleted` : '/admin');
   });
 
   const patById = (id) => db.prepare('SELECT * FROM pats WHERE id = ?').get(Number(id));
+
+
+  // ---------- Dokumen PAT, ikut Kandungan Penyata Tahunan ----------
+  // Default label for each Kandungan item, worded like the Penyata.
+  const tocLabel = (k, p) => ({
+    0: `Penyata Tahunan ${p.report_year}`,
+    5: 'Senarai Ahli Jawatankuasa',
+    6: `Notis Perhimpunan Agung Tahunan Kali ke-${p.number}`,
+    7: `Aturcara Majlis Perasmian Perhimpunan Agung Tahunan Kali ke-${p.number}`,
+    8: `Aturan Urusan Mesyuarat Perhimpunan Agung Tahunan Kali ke-${p.number}`,
+    9: `Peringatan Perhimpunan Agung Tahunan Kali ke-${p.number - 1}`,
+    10: `Laporan Program & Aktiviti ${p.report_year}`,
+    11: `Laporan Kewangan bagi Tahun Berakhir ${p.report_year}`,
+    12: `Laporan Program & Aktiviti Badan Gabungan ${p.report_year}`,
+    13: `Usul-Usul PAT Kali ke-${p.number}`,
+    14: `Resolusi PAT Kali ke-${p.number}`,
+  }[k] || SECTIONS[k]);
+  const TOC = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]; // row n = k + 1
+  const EXTRA_FIRST = 16; // "Dokumen lain" rows start here
+  const srcInputs = (n) => `<div class="two"><label>Fail PDF<input type="file" name="fail_${n}" accept="application/pdf,.pdf"></label>
+<label>atau pautan Google Drive<input name="pautan_${n}" placeholder="https://drive.google.com/file/d/.../view"></label></div>`;
+  const secOpts = (sel) => Object.entries(SECTIONS).map(([k, v]) => `<option value="${k}"${Number(k) === sel ? ' selected' : ''}>${String(k).padStart(2, '0')} ${esc(v)}</option>`).join('');
+  const extraRow = (n) => `<div class="tocx"><div class="two"><label>Seksyen<select name="section_${n}">${secOpts(15)}</select></label>
+<label>Label dokumen<input name="label_${n}" maxlength="150" placeholder="cth. Kertas Kerja Program 2026"></label></div>${srcInputs(n)}</div>`;
+
+  app.get('/admin/pat/:id/dokumen', requireLogin, requireAdmin, (req, res) => {
+    const p = patById(req.params.id);
+    if (!p) return res.redirect('/admin');
+    const docs = docsOf(p.id);
+    const views = Object.fromEntries(db.prepare('SELECT doc_id, SUM(views) v FROM doc_views GROUP BY doc_id').all().map((r) => [r.doc_id, r.v]));
+    const vmap = views;
+    const docLine = (d) => `<li><a href="/d/${d.id}">${esc(d.title)}</a> <span class="small muted">· ${statusLabel[d.status]}${d.pages ? ` · ${d.pages} m/s` : ''}${d.restricted ? ' · Perwakilan sahaja' : ''}</span></li>`;
+    const items = TOC.map((k) => {
+      const mine = docs.filter((d) => d.section === k), n = k + 1;
+      return `<div class="toc${mine.length ? ' ada' : ''}"><div class="tocno">${String(k).padStart(2, '0')}</div><div class="tocbody">
+<div class="tochead"><b>${esc(SECTIONS[k])}</b>${k === 0 ? ' <span class="small muted">(seluruh buku, pilihan)</span>' : k > 12 ? ' <span class="small muted">(jika ada)</span>' : ''}
+<span class="tag ${mine.length ? 'ok' : ''}">${mine.length ? `${mine.length} dokumen` : 'Belum ada'}</span></div>
+${mine.length ? `<ul class="toclist">${mine.map(docLine).join('')}</ul>` : ''}
+<details${mine.length ? '' : ''}><summary>${mine.length ? '+ Tambah lagi' : '+ Muat naik'}</summary>
+<input type="hidden" name="section_${n}" value="${k}">
+<label>Label dokumen<input name="label_${n}" maxlength="150" value="${esc(tocLabel(k, p))}"></label>
+${srcInputs(n)}</details></div></div>`;
+    }).join('');
+    const filled = new Set(docs.map((d) => d.section).filter((k) => k <= 12)).size;
+    page(req, res, { title: `Dokumen ${patLabel(p)}`, active: 'admin', body: `<p class="eyebrow"><a href="/admin">Admin</a> · ${patLabel(p)}</p>
+<h1>Dokumen ${patLabel(p)}</h1>
+<p>Disusun ikut <b>Kandungan Penyata Tahunan</b>. ${filled} daripada 13 bahagian (00-12) sudah ada dokumen. Klik <b>+ Muat naik</b> pada bahagian yang berkenaan, semak label, pilih fail PDF <b>atau</b> tampal pautan Google Drive, kemudian klik <b>Simpan</b> di bawah. Boleh isi beberapa bahagian sekaligus.</p>
+<form class="docadd" method="post" action="/admin/pat/${p.id}/tambah" enctype="multipart/form-data">
+<section class="panel tocpanel"><h2>Kandungan</h2>${items}</section>
+<section class="panel"><h2>Dokumen lain</h2><p class="small muted" style="margin-top:0">Dokumen yang tiada dalam Kandungan, contohnya kertas kerja atau slaid.</p>
+<div class="docrows">${extraRow(EXTRA_FIRST)}</div><template class="docrow-tpl">${extraRow('__N__')}</template>
+<button type="button" class="sm ghost addrow">+ Tambah baris</button></section>
+<div class="savebar"><button>Simpan dokumen</button></div></form>
+${docs.length ? `<section class="panel"><h2>Urus label dan akses</h2><div style="overflow-x:auto"><table><thead><tr><th>Dokumen</th><th>Seksyen</th><th>Status</th><th>Dibaca</th><th>Tetapan</th></tr></thead><tbody>
+${docs.map((d) => `<tr><td><b>${esc(d.title)}</b><br><span class="small muted">${esc(d.file_name)}</span>${d.error ? `<br><span class="small">${esc(d.error)}</span>` : ''}</td>
+<td>${String(d.section).padStart(2, '0')} ${esc(SECTIONS[d.section])}<br><span class="small muted">${d.drive_id.startsWith('upload:') ? 'Muat naik' : d.drive_id.startsWith('link:') ? 'Pautan Drive' : 'Folder Drive'}</span></td><td>${statusLabel[d.status]}</td><td>${vmap[d.id] || 0}</td>
+<td><form method="post" action="/admin/dokumen/${d.id}" class="stack" style="gap:4px">
+<input name="title" value="${esc(d.title)}" maxlength="150" aria-label="Label dokumen">
+<select name="section" aria-label="Seksyen">${secOpts(d.section)}</select>
+<label class="check"><input type="checkbox" name="restricted" value="1"${d.restricted ? ' checked' : ''}> Perwakilan sahaja</label>
+<label class="check"><input type="checkbox" name="downloadable" value="1"${d.downloadable ? ' checked' : ''}> Boleh muat turun</label>
+<button class="sm ghost">Simpan</button></form>
+<form method="post" action="/admin/dokumen/${d.id}/padam" style="margin-top:6px"><button class="sm ghost">Padam</button></form></td></tr>`).join('')}</tbody></table></div></section>` : ''}
+<style>
+.toc{display:flex;gap:14px;padding:14px 0;border-bottom:1px solid rgba(255,248,239,.18)}.toc:last-child{border-bottom:0}
+.tocno{font-size:28px;font-weight:800;color:#FFA52E;min-width:44px;line-height:1}.toc:not(.ada) .tocno{opacity:.55}
+.tocbody{flex:1;min-width:0}.tochead{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tag.ok{background:#FFA52E;color:#581514}.toclist{margin:6px 0 0;padding-left:18px}.toclist a{color:#FFF8EF}
+.toc details{margin-top:8px}.toc summary{cursor:pointer;color:#FFA52E;font-weight:700;min-height:44px;display:flex;align-items:center}
+.toc details[open]{background:rgba(0,0,0,.15);border-radius:12px;padding:0 12px 12px}.toc details .two{margin-top:8px}
+.tocx{border-top:1px solid rgba(255,248,239,.18);padding-top:10px;margin-bottom:10px}
+.savebar{position:sticky;bottom:0;padding:12px 0;background:linear-gradient(transparent,#581514 35%);z-index:5}
+</style>
+<script>
+for (const form of document.querySelectorAll('form.docadd')) {
+  const rows = form.querySelector('.docrows'), tpl = form.querySelector('.docrow-tpl');
+  form.querySelector('.addrow').addEventListener('click', () => {
+    const n = ${EXTRA_FIRST} + rows.children.length;
+    if (n > ${MAX_ROWS}) return;
+    rows.insertAdjacentHTML('beforeend', tpl.innerHTML.replaceAll('__N__', n));
+  });
+}
+</script>` });
+  });
+
+  // One row per document: section + label + (PDF file or Drive link).
+  // Every row is checked, and every link fetched, before anything is added.
+  app.post('/admin/pat/:id/tambah', requireLogin, requireAdmin, upload.any(), async (req, res) => {
+    const pat = patById(req.params.id);
+    const files = req.files || [];
+    const tmps = files.map((f) => f.path);
+    const fail = (msg) => {
+      for (const t of tmps) fs.rmSync(t, { force: true });
+      page(req, res, { title: 'Admin', active: 'admin', status: 400, flash: { type: 'err', msg },
+        body: `<p>Tiada dokumen disimpan. Sila kembali dan cuba lagi (fail perlu dipilih semula).</p><p><a class="btn" href="${pat ? `/admin/pat/${pat.id}/dokumen` : '/admin'}">Kembali</a></p>` });
+    };
+    if (!pat) return fail('PAT tidak dijumpai.');
+    const rows = [];
+    for (let n = 1; n <= MAX_ROWS; n++) {
+      const file = files.find((f) => f.fieldname === `fail_${n}`);
+      const link = String(req.body[`pautan_${n}`] || '').trim();
+      const sec = String(req.body[`section_${n}`] ?? '');
+      const label = String(req.body[`label_${n}`] || '').trim();
+      if (!file && !link) continue; // nothing to add in this row
+      const name = `${sec in SECTIONS ? `${String(sec).padStart(2, '0')} ${SECTIONS[sec]}` : `Baris ${n}`}`;
+      if (!(sec in SECTIONS)) return fail(`${name}: sila pilih seksyen.`);
+      if (file && link) return fail(`${name}: pilih fail PDF atau pautan, bukan kedua-duanya.`);
+      rows.push({ n, file, link, section: Number(sec), title: label || tocLabel(Number(sec), pat), name });
+    }
+    if (!rows.length) return fail('Tiada fail dipilih. Pilih fail PDF atau tampal pautan pada sekurang-kurangnya satu bahagian.');
+    for (const r of rows) {
+      if (r.file) {
+        if (!/\.pdf$/i.test(r.file.originalname) && r.file.mimetype !== 'application/pdf') return fail(`${r.name}: fail mesti PDF.`);
+        r.tmp = r.file.path;
+        r.name = Buffer.from(r.file.originalname, 'latin1').toString('utf8').replace(/[\\/]/g, '-').slice(0, 200);
+        r.key = `upload:${crypto.randomBytes(8).toString('hex')}`;
+      } else {
+        r.tmp = path.join(incoming, `pautan-${crypto.randomBytes(6).toString('hex')}.pdf`);
+        tmps.push(r.tmp);
+        try {
+          const { id, name } = await fetchDriveLink(r.link, r.tmp);
+          Object.assign(r, { name, key: `link:${id}` });
+        } catch (e) {
+          return fail(`${r.name}: ${e.message === 'badlink' ? 'pautan Google Drive tidak sah.' : e.message}`);
+        }
+      }
+    }
+    for (const r of rows) {
+      if (r.key.startsWith('link:')) {
+        const old = db.prepare('SELECT * FROM documents WHERE pat_id = ? AND drive_id = ?').get(pat.id, r.key);
+        if (old) { db.prepare('DELETE FROM documents WHERE id = ?').run(old.id); fs.rmSync(docDir(cache, old), { recursive: true, force: true }); }
+      }
+      enqueue(addManual(db, pat.id, { key: r.key, fileName: r.name, section: r.section, title: r.title }), r.tmp);
+    }
+    for (const f of files) if (!rows.some((r) => r.file === f)) fs.rmSync(f.path, { force: true });
+    res.redirect(`/admin/pat/${pat.id}/dokumen?m=uploaded`);
+  });
 
   app.post('/admin/pat/:id/muat-naik', requireLogin, requireAdmin, upload.array('fail', 20), (req, res) => {
     const pat = patById(req.params.id);
@@ -496,12 +746,58 @@ ${patBlocks}
     }
   });
 
+  // ---------- admin: gallery ----------
+  app.get('/admin/galeri/:id', requireLogin, requireAdmin, (req, res) => {
+    const pat = db.prepare('SELECT * FROM pats WHERE id = ?').get(Number(req.params.id));
+    if (!pat) return res.redirect('/admin');
+    const all = gallery.list(pat.id, true);
+    const st = gallery.stats(pat.id);
+    const cell = (ph) => `<div class="gadm">${ph.status === 'sedia' ? `<img loading="lazy" src="/g/${ph.id}/t.webp" alt="">`
+      : `<div class="gph-wait">${ph.status === 'baru' ? 'Sedang diproses' : `Ralat: ${esc(ph.error)}`}</div>`}
+<span class="small muted">${esc(ph.file_name || ph.source.replace(/^drive:/, 'Drive '))}</span>
+<form method="post" action="/admin/foto/${ph.id}/padam"><button class="sm ghost">Padam</button></form></div>`;
+    page(req, res, { title: 'Galeri', active: 'admin', extraHead: GALLERY_CSS, body: `<p class="eyebrow">Urusetia · ${patLabel(pat)}</p><h1>Urus galeri</h1>
+<p>${st.sedia || 0} sedia · ${st.baru || 0} sedang diproses · ${st.ralat || 0} ralat. <a href="/pat/${pat.number}/galeri">Lihat galeri</a></p>
+${st.ralat ? `<form method="post" action="/admin/galeri/${pat.id}/cuba-semula"><button class="sm">Cuba semula foto yang ralat</button></form>` : ''}
+${galleryForms(pat)}
+<div class="gadm-grid" style="margin-top:18px">${all.map(cell).join('')}</div>` });
+  });
+
+  app.post('/admin/galeri/:id/pautan', requireLogin, requireAdmin, (req, res) => {
+    const pat = db.prepare('SELECT * FROM pats WHERE id = ?').get(Number(req.params.id));
+    if (!pat) return res.redirect('/admin');
+    const r = gallery.addLinks(pat.id, req.body.pautan || '');
+    res.redirect(`/admin/galeri/${pat.id}?m=${r.added || r.skipped ? 'photos' : 'nophoto'}`);
+  });
+
+  app.post('/admin/galeri/:id/muat-naik', requireLogin, requireAdmin, photoUpload.array('foto', 100), (req, res) => {
+    const pat = db.prepare('SELECT * FROM pats WHERE id = ?').get(Number(req.params.id));
+    if (!pat) return res.redirect('/admin');
+    const files = (req.files || []).map((f) => ({ path: f.path, originalname: Buffer.from(f.originalname, 'latin1').toString('utf8') }));
+    const n = files.length ? gallery.addFiles(pat.id, files) : 0;
+    res.redirect(`/admin/galeri/${pat.id}?m=${n || files.length ? 'photos' : 'nophoto'}`);
+  });
+
+  app.post('/admin/galeri/:id/cuba-semula', requireLogin, requireAdmin, (req, res) => {
+    const id = Number(req.params.id);
+    const bad = db.prepare("SELECT source FROM photos WHERE pat_id = ? AND status = 'ralat' AND source LIKE 'drive:%'").all(id);
+    gallery.addLinks(id, bad.map((b) => `https://drive.google.com/file/d/${b.source.slice(6)}/view`).join('\n'));
+    res.redirect(`/admin/galeri/${id}?m=photos`);
+  });
+
+  app.post('/admin/foto/:id/padam', requireLogin, requireAdmin, (req, res) => {
+    const ph = db.prepare('SELECT * FROM photos WHERE id = ?').get(Number(req.params.id));
+    if (ph) gallery.remove(ph.id);
+    res.redirect(ph ? `/admin/galeri/${ph.pat_id}?m=photodel` : '/admin');
+  });
+
   app.use((req, res) => page(req, res, { title: 'Tiada', body: '<h1>Halaman tidak dijumpai</h1><p><a href="/">Kembali ke Laman Utama</a></p>', status: 404 }));
   app.use((e, req, res, _next) => {
     console.error(e);
     if (!res.headersSent) res.status(500).type('text').send('Ralat pelayan.');
   });
   app.whenIdle = () => queue;
+  app.galleryIdle = () => gallery.whenIdle();
   return app;
 }
 

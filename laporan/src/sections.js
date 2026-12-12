@@ -45,4 +45,17 @@ function parseFileName(name) {
   };
 }
 
-module.exports = { SECTIONS, RESTRICTED, NO_DOWNLOAD, parseFileName };
+// Section and label typed by the Urusetia. Access follows the section rules
+// (and a label mentioning "kewangan" is treated as financial, to be safe).
+function labelMeta(section, title) {
+  const t = String(title || '').replace(/\s+/g, ' ').trim().slice(0, 150) || SECTIONS[section];
+  const kew = /kewangan/i.test(t);
+  return {
+    section, title: t,
+    sortKey: `${String(section).padStart(2, '0')} ${t.toLowerCase()}`,
+    restricted: RESTRICTED.has(section) || kew,
+    downloadable: !(NO_DOWNLOAD.has(section) || kew),
+  };
+}
+
+module.exports = { SECTIONS, RESTRICTED, NO_DOWNLOAD, parseFileName, labelMeta };

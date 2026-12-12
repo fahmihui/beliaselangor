@@ -50,12 +50,14 @@ async function ingest(db, doc, srcPath, { cache = cacheDir(), render = renderPdf
 const isManual = (driveId) => /^(upload|link):/.test(driveId);
 
 // Adds a document to a PAT from a local file (admin upload or Drive link).
-function addManual(db, patId, { key, fileName }) {
-  const { parseFileName } = require('./sections');
-  const meta = parseFileName(fileName);
+// section + title: the Urusetia's own label; without them both come from the file name.
+function addManual(db, patId, { key, fileName, section, title }) {
+  const { parseFileName, labelMeta } = require('./sections');
+  const meta = section != null ? labelMeta(section, title) : parseFileName(fileName);
   const r = db.prepare(`INSERT INTO documents (pat_id, drive_id, file_name, section, title, sort_key, mime, version, restricted, downloadable)
     VALUES (?,?,?,?,?,?,?,?,?,?)`).run(patId, key, fileName, meta.section, meta.title, meta.sortKey, 'application/pdf', '',
     meta.restricted ? 1 : 0, meta.downloadable ? 1 : 0);
+  if (section != null) db.prepare('UPDATE documents SET overridden = 1 WHERE id = ?').run(Number(r.lastInsertRowid));
   return db.prepare('SELECT * FROM documents WHERE id = ?').get(Number(r.lastInsertRowid));
 }
 
@@ -98,8 +100,10 @@ async function syncPat(db, drive, pat, { cache = cacheDir(), render = renderPdf,
         meta.restricted ? 1 : 0, meta.downloadable ? 1 : 0);
       doc = db.prepare('SELECT * FROM documents WHERE id = ?').get(Number(r.lastInsertRowid));
     } else if (doc.file_name !== f.name) {
-      db.prepare(`UPDATE documents SET file_name = ?, section = ?, title = ?, sort_key = ? ${doc.overridden ? '' : ', restricted = ?, downloadable = ?'} WHERE id = ?`)
-        .run(...[f.name, meta.section, meta.title, meta.sortKey, ...(doc.overridden ? [] : [meta.restricted ? 1 : 0, meta.downloadable ? 1 : 0]), doc.id]);
+      // A document the Urusetia labelled by hand keeps its section, label and access.
+      if (doc.overridden) db.prepare('UPDATE documents SET file_name = ? WHERE id = ?').run(f.name, doc.id);
+      else db.prepare('UPDATE documents SET file_name = ?, section = ?, title = ?, sort_key = ?, restricted = ?, downloadable = ? WHERE id = ?')
+        .run(f.name, meta.section, meta.title, meta.sortKey, meta.restricted ? 1 : 0, meta.downloadable ? 1 : 0, doc.id);
     }
     if (doc.version === f.version && doc.status !== 'baru') continue;
     if (!canRender(f.mimeType)) {
