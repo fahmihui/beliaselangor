@@ -54,6 +54,15 @@ const isImage = (buf) => (buf[0] === 0xff && buf[1] === 0xd8) // JPEG
   || buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) // PNG
   || (buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WEBP');
 
+// Direct photo links we accept besides Drive: Facebook's image CDN and MBS's own site.
+const IMAGE_HOSTS = [/(^|\.)fbcdn\.net$/i, /(^|\.)beliaselangor\.com$/i];
+function imageUrlOf(line) {
+  try {
+    const u = new URL(String(line).trim());
+    return u.protocol === 'https:' && IMAGE_HOSTS.some((re) => re.test(u.hostname)) ? u : null;
+  } catch { return null; }
+}
+
 const driveIdOf = (link) => (String(link).match(/(?:\/d\/|[?&]id=)([\w-]{20,})/) || [])[1] || null;
 
 function createGallery(db, { cache, fetchImpl = globalThis.fetch, process: proc = processImage, concurrency = 2 }) {
@@ -95,20 +104,28 @@ function createGallery(db, { cache, fetchImpl = globalThis.fetch, process: proc 
     return { buf: Buffer.from(await r.arrayBuffer()), name };
   };
 
+  const fromUrl = (href) => async () => {
+    const r = await fetchImpl(href, { redirect: 'follow' });
+    if (!r.ok) throw new Error(`Pautan gambar ${r.status}. Pautan Facebook luput selepas beberapa hari; salin semula.`);
+    return { buf: Buffer.from(await r.arrayBuffer()), name: decodeURIComponent(new URL(href).pathname.split('/').pop() || '') };
+  };
+
   return {
     // Text with one Drive link per line (other text ignored). Returns { added, skipped, bad }.
     addLinks(patId, text) {
       let added = 0; let skipped = 0; let bad = 0;
-      for (const line of String(text).split(/[\s,]+/).filter(Boolean)) {
+      for (const line of String(text).split(/\s+/).filter(Boolean)) {
         const id = driveIdOf(line);
-        if (!id) { bad++; continue; }
-        const src = `drive:${id}`;
+        const url = id ? null : imageUrlOf(line);
+        if (!id && !url) { bad++; continue; }
+        // A Facebook image link changes its signature every time; its path names the photo.
+        const src = id ? `drive:${id}` : `url:${url.hostname}${url.pathname}`;
         const prev = bySource.get(patId, src);
         if (prev && prev.status !== 'ralat') { skipped++; continue; }
         if (!prev) insert.run(patId, src, '', '');
         const row = bySource.get(patId, src);
         db.prepare("UPDATE photos SET status = 'baru', error = '' WHERE id = ?").run(row.id);
-        push({ id: row.id, load: fromDrive(id) });
+        push({ id: row.id, load: id ? fromDrive(id) : fromUrl(url.href) });
         added++;
       }
       return { added, skipped, bad };
@@ -132,6 +149,7 @@ function createGallery(db, { cache, fetchImpl = globalThis.fetch, process: proc 
     resume() {
       for (const p of db.prepare("SELECT * FROM photos WHERE status = 'baru'").all()) {
         if (p.source.startsWith('drive:')) push({ id: p.id, load: fromDrive(p.source.slice(6)) });
+        else if (p.source.startsWith('url:beliaselangor.com') || p.source.startsWith('url:www.beliaselangor.com')) push({ id: p.id, load: fromUrl(`https://${p.source.slice(4)}`) });
         else setErr.run('Muat naik terganggu. Sila muat naik semula.', p.id);
       }
     },
@@ -149,4 +167,4 @@ function createGallery(db, { cache, fetchImpl = globalThis.fetch, process: proc 
   };
 }
 
-module.exports = { createGallery, takenFromName, driveIdOf, processImage };
+module.exports = { createGallery, takenFromName, driveIdOf, imageUrlOf, processImage };

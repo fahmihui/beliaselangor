@@ -189,7 +189,8 @@ test('gallery: Drive photo links and uploads become a public gallery', async () 
     const t = sso.sign({ sub: 1, email: 'urusetia@beliaselangor.com', name: 'U', role: 'admin', aud: BASE, exp: Math.floor(Date.now() / 1000) + 60, jti: 'g1' }, SECRET);
     const cookie = (await fetch(`${base}/sso/kembali?ticket=${encodeURIComponent(t)}`, { redirect: 'manual' })).headers.get('set-cookie').split(';')[0];
     const pat = db.prepare('SELECT id FROM pats WHERE number = 41').get();
-    const links = ['https://drive.google.com/file/d/1GoodGoodGoodGoodGoodGoodGo/view?usp=drivesdk', 'https://drive.google.com/file/d/1BadBadBadBadBadBadBadBadBad/view', 'bukan-pautan'].join('\n');
+    const links = ['https://drive.google.com/file/d/1GoodGoodGoodGoodGoodGoodGo/view?usp=drivesdk', 'https://drive.google.com/file/d/1BadBadBadBadBadBadBadBadBad/view', 'bukan-pautan',
+      'https://scontent.fkul3-1.fna.fbcdn.net/v/t39.30808-6/604712573_n.jpg?stp=a&oh=1', 'https://scontent.fkul3-1.fna.fbcdn.net/v/t39.30808-6/604712573_n.jpg?stp=b&oh=2', 'https://evil.example.com/x.jpg'].join('\n');
     let r = await fetch(`${base}/admin/galeri/${pat.id}/pautan`, { method: 'POST', headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' }, body: 'pautan=' + encodeURIComponent(links), redirect: 'manual' });
     assert.equal(r.headers.get('location'), `/admin/galeri/${pat.id}?m=photos`);
     const fd = new FormData();
@@ -198,17 +199,18 @@ test('gallery: Drive photo links and uploads become a public gallery', async () 
     assert.equal(r.headers.get('location'), `/admin/galeri/${pat.id}?m=photos`);
     await app.galleryIdle();
     const rows = db.prepare('SELECT status, w, h, taken FROM photos ORDER BY id').all().map((x) => ({ ...x }));
-    assert.equal(rows.length, 3);
+    assert.equal(rows.length, 4, 'one Drive photo, one bad Drive link, one Facebook photo (same photo twice), one upload; other hosts refused');
     assert.deepEqual(rows[0], { status: 'sedia', w: 900, h: 600, taken: '2025-12-19T02:09:47.000Z' });
     assert.equal(rows[1].status, 'ralat');
     assert.equal(rows[2].status, 'sedia');
+    assert.equal(rows[3].status, 'sedia');
     const html = await (await fetch(`${base}/pat/41/galeri`, { headers: { cookie } })).text();
-    assert.match(html, /2 foto/);
+    assert.match(html, /3 foto/);
     assert.match(html, /19 Disember 2025, 10:09 PG/, 'time shown in Malaysia time');
     const ok = await fetch(`${base}/g/1/t.webp`, { headers: { cookie } });
     assert.equal(ok.headers.get('content-type'), 'image/webp');
     assert.equal((await fetch(`${base}/g/1/t.webp`)).status, 200, 'gallery photos are public');
-    assert.match(await (await fetch(`${base}/pat/41/galeri`)).text(), /2 foto/, 'gallery page is public');
+    assert.match(await (await fetch(`${base}/pat/41/galeri`)).text(), /3 foto/, 'gallery page is public');
     assert.equal(db.prepare('SELECT date FROM pats WHERE number = 41').get().date, '2025-12-21');
   } finally { server.close(); }
 });
