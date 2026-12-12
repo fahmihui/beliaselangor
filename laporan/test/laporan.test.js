@@ -132,3 +132,40 @@ test('portal: public pages, sign-in, sections and Para Perwakilan access', async
     assert.equal((await fetch(`${base}/admin`, { headers: { cookie: admin } })).status, 200);
   } finally { close(); }
 });
+
+test('admin: upload a PDF and add one from a Drive link (no Google key)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'laporan-up-'));
+  const cache = path.join(dir, 'cache');
+  const db = openDb(':memory:');
+  const pdf = Buffer.from('%PDF-1.4 kewangan');
+  const fetchImpl = async (url) => {
+    assert.match(String(url), /drive\.usercontent\.google\.com\/download\?id=1AbCdEfGhIjKlMnOpQrStUvWxYz/);
+    return new Response(pdf, { headers: { 'content-disposition': 'attachment; filename="11 Laporan Kewangan 2025.pdf"' } });
+  };
+  const app = createApp(db, { env: { BASE_URL: BASE, SSO_SECRET: SECRET, PAT42_FOLDER_ID: '', PAT41_FOLDER_ID: '' }, cache, render: fakeRender, fetchImpl });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const t = sso.sign({ sub: 1, email: 'urusetia@beliaselangor.com', name: 'U', role: 'admin', aud: BASE, exp: Math.floor(Date.now() / 1000) + 60, jti: 'up1' }, SECRET);
+    const cookie = (await fetch(`${base}/sso/kembali?ticket=${encodeURIComponent(t)}`, { redirect: 'manual' })).headers.get('set-cookie').split(';')[0];
+    const pat = db.prepare('SELECT id FROM pats WHERE number = 42').get();
+    const fd = new FormData();
+    fd.append('fail', new Blob(['%PDF-1.4 notis'], { type: 'application/pdf' }), '06 Notis PAT Kali ke-42.pdf');
+    fd.append('fail', new Blob(['bukan pdf'], { type: 'text/plain' }), 'nota.txt');
+    let r = await fetch(`${base}/admin/pat/${pat.id}/muat-naik`, { method: 'POST', body: fd, headers: { cookie }, redirect: 'manual' });
+    assert.equal(r.headers.get('location'), '/admin?m=uploaded');
+    r = await fetch(`${base}/admin/pat/${pat.id}/pautan`, { method: 'POST', headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: 'pautan=' + encodeURIComponent('https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view?usp=sharing'), redirect: 'manual' });
+    assert.equal(r.headers.get('location'), '/admin?m=uploaded');
+    r = await fetch(`${base}/admin/pat/${pat.id}/pautan`, { method: 'POST', headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' }, body: 'pautan=salah', redirect: 'manual' });
+    assert.equal(r.headers.get('location'), '/admin?m=badlink');
+    await app.whenIdle();
+    const docs = db.prepare('SELECT file_name, section, status, restricted, downloadable FROM documents ORDER BY section').all().map((d) => ({ ...d }));
+    assert.deepEqual(docs, [
+      { file_name: '06 Notis PAT Kali ke-42.pdf', section: 6, status: 'sedia', restricted: 0, downloadable: 1 },
+      { file_name: '11 Laporan Kewangan 2025.pdf', section: 11, status: 'sedia', restricted: 1, downloadable: 0 },
+    ]);
+    const html = await (await fetch(`${base}/`, { headers: { cookie } })).text();
+    assert.match(html, /Notis PAT Kali ke-42/, 'Notis shows under Dokumen utama');
+  } finally { server.close(); }
+});

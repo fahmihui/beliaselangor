@@ -4,7 +4,8 @@ const path = require('node:path');
 const express = require('express');
 const sso = require('./sso');
 const { SECTIONS } = require('./sections');
-const { syncAll, pdfPath, pagesDir, cacheDir } = require('./sync');
+const { syncAll, pdfPath, pagesDir, cacheDir, ingest, addManual, docDir } = require('./sync');
+const multer = require('multer');
 const dashboard = require('./dashboard');
 const { esc, fmtDay, fmtTime, todayMyt, layout } = require('./views');
 
@@ -17,6 +18,10 @@ const FLASH = {
   syncing: ['ok', 'Segerak sedang berjalan. Muat semula halaman ini sebentar lagi.'],
   saved: ['ok', 'Disimpan.'],
   imported: ['ok', 'Data program diimport.'],
+  uploaded: ['ok', 'Dokumen diterima. Flipbook sedang disediakan; muat semula halaman ini dalam seminit.'],
+  deleted: ['ok', 'Dokumen dipadam.'],
+  badlink: ['err', 'Pautan Google Drive tidak sah.'],
+  nofile: ['err', 'Sila pilih fail PDF.'],
   badlogin: ['err', 'Log masuk tidak berjaya. Sila cuba lagi.'],
 };
 
@@ -42,13 +47,42 @@ function ensurePats(db, env = process.env) {
 
 // drive: from drive.js (null = not configured). syncMs: automatic sync interval (0 = off).
 function createApp(db, {
-  drive = null, env = process.env, syncMs = 0, cache = cacheDir(env), render,
+  drive = null, env = process.env, syncMs = 0, cache = cacheDir(env), render, fetchImpl = globalThis.fetch,
 } = {}) {
   const baseUrl = (env.BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
   const ahliUrl = (env.AHLI_URL || 'https://ahli.beliaselangor.com').replace(/\/$/, '');
   const adminEmails = new Set(String(env.ADMIN_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean));
   const syncOpts = { cache, ...(render ? { render } : {}) };
   ensurePats(db, env);
+
+  // Documents added by hand are rendered one at a time in the background.
+  let queue = Promise.resolve();
+  const enqueue = (doc, file, cleanup = true) => {
+    queue = queue.then(() => ingest(db, doc, file, { cache, ...(render ? { render } : {}), version: `manual:${Date.now()}` }))
+      .catch((e) => console.error('[upload]', e))
+      .finally(() => { if (cleanup) fs.rmSync(file, { force: true }); });
+    return queue;
+  };
+  const incoming = path.join(cache, 'masuk');
+  fs.mkdirSync(incoming, { recursive: true });
+  const upload = multer({
+    dest: incoming,
+    limits: { fileSize: 150 * 1024 * 1024, files: 20 },
+    fileFilter: (req, file, cb) => cb(null, /\.pdf$/i.test(file.originalname) || file.mimetype === 'application/pdf'),
+  });
+  // Public Drive file (shared "Anyone with the link") -> local file. Returns its name.
+  const fetchDriveLink = async (link, dest) => {
+    const m = String(link).match(/(?:\/d\/|[?&]id=)([\w-]{20,})/);
+    if (!m) throw new Error('badlink');
+    const r = await fetchImpl(`https://drive.usercontent.google.com/download?id=${m[1]}&export=download&confirm=t`, { redirect: 'follow' });
+    if (!r.ok) throw new Error(`Google Drive ${r.status}. Pastikan fail dikongsi "Sesiapa yang ada pautan".`);
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.subarray(0, 5).toString('latin1') !== '%PDF-') throw new Error('Pautan itu bukan fail PDF yang dikongsi secara pautan.');
+    fs.writeFileSync(dest, buf);
+    const cd = r.headers.get('content-disposition') || '';
+    const name = decodeURIComponent((cd.match(/filename\*=UTF-8''([^;]+)/i) || [])[1] || (cd.match(/filename="([^"]+)"/i) || [])[1] || `${m[1]}.pdf`);
+    return { id: m[1], name };
+  };
   dashboard.seed(db);
 
   if (syncMs > 0 && drive) {
@@ -284,7 +318,7 @@ ${d.downloadable ? `<a class="btn sm ghost" href="/d/${d.id}/pdf">Buka PDF (bole
     const vmap = Object.fromEntries(views.map((r) => [r.doc_id, r.v]));
     const delegates = db.prepare('SELECT COUNT(*) n FROM delegates').get().n;
     const driveInfo = drive ? `Disambung (${drive.mode === 'service-account' ? `service account ${esc(drive.account)}` : drive.mode === 'api-key' ? 'kunci API: folder mesti dikongsi "Sesiapa yang ada pautan"' : 'folder tempatan'})`
-      : '<b>Belum disambung.</b> Tetapkan GOOGLE_SERVICE_ACCOUNT atau GOOGLE_API_KEY di Hostinger.';
+      : 'Tidak disambung: dokumen ditambah dengan <b>Muat naik</b> atau <b>pautan Google Drive</b> di bawah setiap PAT.';
     const patBlocks = pats.map((p) => {
       const docs = docsOf(p.id);
       return `<section class="panel"><h2>${patLabel(p)}${p.is_current ? ' <span class="tag">Semasa</span>' : ''}</h2>
@@ -294,19 +328,28 @@ ${d.downloadable ? `<a class="btn sm ghost" href="/d/${d.id}/pdf">Buka PDF (bole
 <label>ID folder Google Drive<input name="folder_id" value="${esc(p.folder_id)}" placeholder="cth. 1PwD39kSowipllT_ek8HkMN1U_mD3XBLM"><span class="small muted">Bahagian selepas /folders/ dalam pautan folder.</span></label>
 <label class="check"><input type="checkbox" name="is_current" value="1"${p.is_current ? ' checked' : ''}> PAT semasa (dipaparkan di Laman Utama)</label>
 <div><button class="sm">Simpan</button></div></form>
+<h3 style="margin-top:18px">Tambah dokumen</h3>
+<form class="stack" method="post" action="/admin/pat/${p.id}/muat-naik" enctype="multipart/form-data">
+<label>Fail PDF (boleh pilih beberapa)<input type="file" name="fail" accept="application/pdf,.pdf" multiple required></label>
+<div><button class="sm">Muat naik</button></div></form>
+<form class="stack" method="post" action="/admin/pat/${p.id}/pautan" style="margin-top:12px">
+<label>Atau tampal pautan fail Google Drive<input name="pautan" placeholder="https://drive.google.com/file/d/.../view"><span class="small muted">Fail mesti dikongsi "Sesiapa yang ada pautan boleh lihat".</span></label>
+<div><button class="sm ghost">Tambah dari pautan</button></div></form>
 <p class="small muted" style="margin-top:12px">Segerak terakhir: ${p.synced_at ? esc(fmtTime(p.synced_at)) : 'belum'}${p.sync_error ? ` · <b>Ralat:</b> ${esc(p.sync_error)}` : ''}</p>
 ${docs.length ? `<div style="overflow-x:auto"><table><thead><tr><th>Fail</th><th>Seksyen</th><th>Status</th><th>Dibaca</th><th>Akses</th></tr></thead><tbody>
 ${docs.map((d) => `<tr><td>${esc(d.file_name)}${d.pages ? `<br><span class="small muted">${d.pages} m/s</span>` : ''}${d.error ? `<br><span class="small">${esc(d.error)}</span>` : ''}</td>
-<td>${String(d.section).padStart(2, '0')} ${esc(SECTIONS[d.section])}</td><td>${statusLabel[d.status]}</td><td>${vmap[d.id] || 0}</td>
+<td>${String(d.section).padStart(2, '0')} ${esc(SECTIONS[d.section])}<br><span class="small muted">${d.drive_id.startsWith('upload:') ? 'Muat naik' : d.drive_id.startsWith('link:') ? 'Pautan Drive' : 'Folder Drive'}</span></td><td>${statusLabel[d.status]}</td><td>${vmap[d.id] || 0}</td>
 <td><form method="post" action="/admin/dokumen/${d.id}" class="stack" style="gap:4px">
+<select name="section" aria-label="Seksyen">${Object.entries(SECTIONS).map(([k, v]) => `<option value="${k}"${Number(k) === d.section ? ' selected' : ''}>${String(k).padStart(2, '0')} ${esc(v)}</option>`).join('')}</select>
 <label class="check"><input type="checkbox" name="restricted" value="1"${d.restricted ? ' checked' : ''}> Perwakilan sahaja</label>
 <label class="check"><input type="checkbox" name="downloadable" value="1"${d.downloadable ? ' checked' : ''}> Boleh muat turun</label>
-<button class="sm ghost">Simpan</button></form></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Tiada fail lagi.</p>'}
+<button class="sm ghost">Simpan</button></form>
+<form method="post" action="/admin/dokumen/${d.id}/padam" style="margin-top:6px"><button class="sm ghost">Padam</button></form></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Tiada fail lagi.</p>'}
 </section>`;
     }).join('');
     page(req, res, { title: 'Admin', active: 'admin', body: `<p class="eyebrow">Urusetia</p><h1>Admin Portal Laporan</h1>
 <section class="panel"><h2>Google Drive</h2><p>${driveInfo}</p><p class="small">Nama fail menentukan seksyen: mulakan dengan nombor, cth. <b>06 Notis PAT.pdf</b>, <b>11 Laporan Kewangan.pdf</b>, <b>00 Penyata Tahunan Penuh.pdf</b>. Segerak automatik setiap 15 minit.</p>
-<form method="post" action="/admin/segerak"><button${drive ? '' : ' disabled'}>Segerak sekarang</button></form></section>
+${drive ? '<form method="post" action="/admin/segerak"><button>Segerak sekarang</button></form>' : ''}</section>
 <section class="panel"><h2>Para Perwakilan</h2><p>${delegates} perwakilan didaftarkan. Hanya mereka (dan Urusetia) boleh membuka Laporan Kewangan dan minit.</p><a class="btn sm" href="/admin/perwakilan">Urus senarai</a></section>
 <section class="panel"><h2>Data dashboard</h2><p>Tahun: ${dashboard.years(db).join(', ') || 'tiada'}.</p><a class="btn sm" href="/admin/program">Import data program</a></section>
 ${patBlocks}
@@ -344,9 +387,54 @@ ${patBlocks}
   });
 
   app.post('/admin/dokumen/:id', requireLogin, requireAdmin, (req, res) => {
-    db.prepare('UPDATE documents SET restricted = ?, downloadable = ?, overridden = 1 WHERE id = ?')
-      .run(req.body.restricted ? 1 : 0, req.body.downloadable ? 1 : 0, Number(req.params.id));
+    const d = db.prepare('SELECT * FROM documents WHERE id = ?').get(Number(req.params.id));
+    if (!d) return res.redirect('/admin');
+    const section = req.body.section in SECTIONS ? Number(req.body.section) : d.section;
+    db.prepare('UPDATE documents SET restricted = ?, downloadable = ?, section = ?, sort_key = ?, overridden = 1 WHERE id = ?')
+      .run(req.body.restricted ? 1 : 0, req.body.downloadable ? 1 : 0, section,
+        `${String(section).padStart(2, '0')} ${d.file_name.toLowerCase()}`, d.id);
     res.redirect('/admin?m=saved');
+  });
+
+  app.post('/admin/dokumen/:id/padam', requireLogin, requireAdmin, (req, res) => {
+    const d = db.prepare('SELECT * FROM documents WHERE id = ?').get(Number(req.params.id));
+    if (d) {
+      db.prepare('DELETE FROM documents WHERE id = ?').run(d.id);
+      fs.rmSync(docDir(cache, d), { recursive: true, force: true });
+    }
+    res.redirect('/admin?m=deleted');
+  });
+
+  const patById = (id) => db.prepare('SELECT * FROM pats WHERE id = ?').get(Number(id));
+
+  app.post('/admin/pat/:id/muat-naik', requireLogin, requireAdmin, upload.array('fail', 20), (req, res) => {
+    const pat = patById(req.params.id);
+    const files = req.files || [];
+    if (!pat || !files.length) { for (const f of files) fs.rmSync(f.path, { force: true }); return res.redirect('/admin?m=nofile'); }
+    for (const f of files) {
+      // Browsers send UTF-8 names that multer reads as latin1.
+      const name = Buffer.from(f.originalname, 'latin1').toString('utf8').replace(/[\\/]/g, '-').slice(0, 200);
+      enqueue(addManual(db, pat.id, { key: `upload:${crypto.randomBytes(8).toString('hex')}`, fileName: name }), f.path);
+    }
+    res.redirect('/admin?m=uploaded');
+  });
+
+  app.post('/admin/pat/:id/pautan', requireLogin, requireAdmin, async (req, res) => {
+    const pat = patById(req.params.id);
+    if (!pat) return res.redirect('/admin');
+    const tmp = path.join(incoming, `pautan-${crypto.randomBytes(6).toString('hex')}.pdf`);
+    try {
+      const { id, name } = await fetchDriveLink(req.body.pautan, tmp);
+      const old = db.prepare('SELECT * FROM documents WHERE pat_id = ? AND drive_id = ?').get(pat.id, `link:${id}`);
+      if (old) { db.prepare('DELETE FROM documents WHERE id = ?').run(old.id); fs.rmSync(docDir(cache, old), { recursive: true, force: true }); }
+      enqueue(addManual(db, pat.id, { key: `link:${id}`, fileName: name }), tmp);
+      res.redirect('/admin?m=uploaded');
+    } catch (e) {
+      fs.rmSync(tmp, { force: true });
+      if (e.message === 'badlink') return res.redirect('/admin?m=badlink');
+      page(req, res, { title: 'Admin', active: 'admin', status: 400, flash: { type: 'err', msg: e.message },
+        body: '<p><a class="btn" href="/admin">Kembali ke Admin</a></p>' });
+    }
   });
 
   app.post('/admin/segerak', requireLogin, requireAdmin, async (req, res) => {
@@ -413,6 +501,7 @@ ${patBlocks}
     console.error(e);
     if (!res.headersSent) res.status(500).type('text').send('Ralat pelayan.');
   });
+  app.whenIdle = () => queue;
   return app;
 }
 
