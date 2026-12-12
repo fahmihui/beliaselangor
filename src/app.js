@@ -141,8 +141,8 @@ document.querySelectorAll('[data-other]').forEach(function(sel){var t=document.g
       const stored = Array.isArray(v.positions) ? v.positions[n - 1] : null;
       if (stored) {
         return { pos: stored.position, other: stored.position_other,
-          org: stored.affiliate_code ? `a:${stored.affiliate_code}` : stored.district_code ? `d:${stored.district_code}` : stored.org_other ? 'lain' : '',
-          orgOther: stored.org_other };
+          org: stored.affiliate_code ? `a:${stored.affiliate_code}` : stored.district_code ? `d:${stored.district_code}` : stored.org_other === members.MBS_NAME ? 'mbs' : stored.org_other ? 'lain' : '',
+          orgOther: stored.org_other === members.MBS_NAME ? '' : stored.org_other };
       }
       return { pos: v[`pos_${n}`], other: v[`pos_other_${n}`], org: v[`pos_org_${n}`], orgOther: v[`pos_org_other_${n}`] };
     };
@@ -150,17 +150,18 @@ document.querySelectorAll('[data-other]').forEach(function(sel){var t=document.g
       const n = i + 1, r = rowVal(n);
       return `<div class="posrow"><div class="two">
 <label>Jawatan ${n}<select name="pos_${n}" data-other="pos-other-${n}">${opt('', 'Pilih jawatan', r.pos)}${ref.positions.map(([c, name]) => opt(c, name, r.pos)).join('')}</select></label>
-<label>Di badan<select name="pos_org_${n}" data-other="pos-org-other-${n}">${opt('', 'Pilih badan', r.org)}
+<label>Pertubuhan<select name="pos_org_${n}" data-other="pos-org-other-${n}">${opt('', 'Pilih pertubuhan', r.org)}
+${opt('mbs', members.MBS_NAME, r.org)}
 <optgroup label="Ahli Gabungan">${ref.affiliates.filter((a) => a.kind === 'gabungan').map((a) => opt(`a:${a.code}`, a.name, r.org)).join('')}</optgroup>
 <optgroup label="Badan Bersekutu">${ref.affiliates.filter((a) => a.kind === 'bersekutu').map((a) => opt(`a:${a.code}`, a.name, r.org)).join('')}</optgroup>
 <optgroup label="Majlis Belia Daerah">${ref.districts.map((d) => opt(`d:${d.code}`, `MBS Daerah ${d.name}`, r.org)).join('')}</optgroup>
 ${opt('lain', 'Lain-lain (nyatakan)', r.org)}</select></label></div>
 <div class="two"><label id="pos-other-${n}"${r.pos === 'lain' ? '' : ' hidden'}>Nama jawatan<input name="pos_other_${n}" maxlength="80" value="${esc(r.other)}"></label>
-<label id="pos-org-other-${n}"${r.org === 'lain' ? '' : ' hidden'}>Nama badan<input name="pos_org_other_${n}" maxlength="120" value="${esc(r.orgOther)}"></label></div></div>`;
+<label id="pos-org-other-${n}"${r.org === 'lain' ? '' : ' hidden'}>Nama pertubuhan<input name="pos_org_other_${n}" maxlength="120" value="${esc(r.orgOther)}"></label></div></div>`;
     }).join('');
     const yes = has === 'ya' || has === 1, no = has === 'tidak' || has === 0;
     return `<fieldset><legend>Jawatan</legend>
-<p class="hint" style="margin:0 0 8px">Adakah anda memegang jawatan dalam badan gabungan, badan bersekutu atau Majlis Belia Daerah? Isi sehingga 3 jawatan.</p>
+<p class="hint" style="margin:0 0 8px">Adakah anda memegang jawatan dalam Majlis Belia Negeri Selangor, badan gabungan, badan bersekutu atau Majlis Belia Daerah? Isi sehingga 3 jawatan.</p>
 <div class="chips"><label class="chip"><input type="radio" name="has_position" id="pos-ya" value="ya" required${yes ? ' checked' : ''}><span>Ya</span></label>
 <label class="chip"><input type="radio" name="has_position" value="tidak"${no ? ' checked' : ''}><span>Tidak</span></label></div>
 <div id="pos-rows"${yes ? '' : ' hidden'}>${rows}</div></fieldset>`;

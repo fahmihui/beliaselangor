@@ -83,7 +83,9 @@ function parseProfile(db, body, { memberId = null, hasIc = false, requireConsent
 // Jawatan: "Ada jawatan?" Ya/Tidak, then up to MAX_POSITIONS rows of
 // jawatan + where (badan gabungan, MBS Daerah or another body). Form fields
 // are has_position and pos_N / pos_other_N / pos_org_N / pos_org_other_N.
-// pos_org is 'a:<affiliate code>', 'd:<district code>' or 'lain'.
+// pos_org is 'mbs' (MBS itself, state level), 'a:<affiliate code>', 'd:<district code>' or 'lain'.
+// 'mbs' is stored as org_other = MBS_NAME, so no schema change is needed.
+const MBS_NAME = 'Majlis Belia Negeri Selangor';
 function parsePositions(db, body) {
   if (body.has_position !== 'ya' && body.has_position !== 'tidak') {
     // Older forms without the section leave what is stored alone.
@@ -106,9 +108,10 @@ function parsePositions(db, body) {
     row.affiliate_id = row.district_id = row.org_other = null;
     if (org.startsWith('a:')) row.affiliate_id = findA.get(org.slice(2))?.id ?? null;
     else if (org.startsWith('d:')) row.district_id = findD.get(org.slice(2))?.id ?? null;
+    else if (org === 'mbs') row.org_other = MBS_NAME;
     else if (org === 'lain') row.org_other = clip(body[`pos_org_other_${n}`]);
     if (!row.affiliate_id && !row.district_id && !row.org_other) {
-      throw new UserError(`Jawatan ${n}: sila pilih badan ${org === 'lain' ? 'dan nyatakan namanya' : 'tempat jawatan ini dipegang'}.`);
+      throw new UserError(`Jawatan ${n}: sila pilih pertubuhan ${org === 'lain' ? 'dan nyatakan namanya' : 'tempat jawatan ini dipegang'}.`);
     }
     positions.push(row);
   }
@@ -298,6 +301,6 @@ function recommendedPrograms(db, memberId, { limit = 6, nowIso = new Date().toIS
 }
 
 module.exports = {
-  CONSENT_VERSION, referenceData, parseProfile, parsePositions, parseUsername, memberPositions, positionsText, writeProfile, updateProfile, getProfile, isProfileComplete,
+  CONSENT_VERSION, MBS_NAME, referenceData, parseProfile, parsePositions, parseUsername, memberPositions, positionsText, writeProfile, updateProfile, getProfile, isProfileComplete,
   exportData, deleteAccount, listMembers, programInterests, setProgramInterests, matchingMemberCount, recommendedPrograms,
 };
