@@ -42,6 +42,16 @@ nav.main{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
 nav.main a{color:var(--white);text-decoration:none;font-weight:600;font-size:15px;padding:10px;border-radius:10px;min-height:44px;display:inline-flex;align-items:center}
 nav.main a:hover,nav.main a[aria-current]{background:var(--brick)}
 nav.main .ext{font-size:14px;color:var(--soft)}
+details.sub{position:relative}
+details.sub summary{list-style:none;cursor:pointer;color:var(--white);font-weight:600;font-size:15px;padding:10px;border-radius:10px;min-height:44px;display:inline-flex;align-items:center;gap:6px}
+details.sub summary::-webkit-details-marker{display:none}
+details.sub summary::after{content:"";width:8px;height:8px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(45deg) translateY(-3px)}
+details.sub summary:hover,details.sub[open] summary{background:var(--brick)}
+details.sub .drop{position:absolute;right:0;top:50px;z-index:20;background:var(--brick);border-radius:14px;padding:8px;display:grid;min-width:250px;box-shadow:0 12px 30px rgba(0,0,0,.4)}
+details.sub .drop a{display:block;font-size:15px}details.sub .drop a:hover{background:var(--maroon)}
+details.sub .drop small{display:block;font-size:14px;color:var(--soft);font-weight:400}
+.menu nav a small{display:block;font-size:14px;color:var(--soft);font-weight:400}
+.menu-label{font-size:14px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--soft);padding:12px 14px 4px}
 details.menu{display:none}
 @media(max-width:1120px){nav.main{display:none}details.menu{display:block;position:relative}
  details.menu summary{list-style:none;cursor:pointer;min-height:44px;min-width:44px;padding:10px 14px;border-radius:10px;background:var(--brick);font-weight:700}
@@ -121,7 +131,9 @@ function layout({ title, user, body, flash, active = '', isAdmin = false, extraH
   ];
   const navLinks = links.map(([href, label, key]) =>
     `<a href="${href}"${key === active ? ' aria-current="page"' : ''}>${label}</a>`).join('');
-  const ext = `<a class="ext" href="https://beliaselangor.com">beliaselangor.com</a><a class="ext" href="${esc(ahli)}">Portal Ahli</a>`;
+  const extItems = `<a href="${esc(ahli)}">Portal Ahli<small>ahli.beliaselangor.com</small></a><a href="https://beliaselangor.com">Laman utama MBS<small>beliaselangor.com</small></a>`;
+  const ext = `<details class="sub"><summary>Portal Ahli</summary><div class="drop">${extItems}</div></details>`;
+  const extMenu = `<div class="menu-label">Portal Ahli</div>${extItems}`;
   const acct = user
     ? `<form method="post" action="/log-keluar" style="display:contents"><button class="ghost sm" title="Log keluar ${esc(user.name)}">Log keluar</button></form>`
     : '<a class="btn sm" href="/log-masuk">Log masuk</a>';
@@ -134,11 +146,12 @@ function layout({ title, user, body, flash, active = '', isAdmin = false, extraH
 <header><div class="in">
 <a class="brand" href="/"><img src="/logo-mbs.png" alt=""><span><b>Portal Laporan PAT</b><small>Majlis Belia Negeri Selangor</small></span></a>
 <nav class="main" aria-label="Utama">${navLinks}${ext}</nav>${acct}
-<details class="menu"><summary aria-label="Menu">Menu</summary><nav aria-label="Menu">${navLinks}${ext}</nav></details>
+<details class="menu"><summary aria-label="Menu">Menu</summary><nav aria-label="Menu">${navLinks}${extMenu}</nav></details>
 </div></header>
 <main id="isi">${flash ? `<div class="flash ${flash.type === 'err' ? 'err' : ''}" role="status">${esc(flash.msg)}</div>` : ''}${body}</main>
 <footer><div class="in"><span class="tagline">Belia Selangor Teguh &amp; Mara Bersama</span>
 <a href="https://beliaselangor.com">Laman utama MBS</a><a href="${esc(ahli)}">Portal Ahli MBS</a>${user ? `<span class="muted">Log masuk sebagai ${esc(user.name)}</span>` : ''}</div></footer>
+<script>document.addEventListener('click',e=>{document.querySelectorAll('details.sub[open]').forEach(d=>{if(!d.contains(e.target))d.removeAttribute('open')})})</script>
 </body></html>`;
 }
 
