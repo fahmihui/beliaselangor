@@ -21,6 +21,7 @@ const FLASH = {
   cancelled: ['ok', 'Pendaftaran dibatalkan.'],
   welcome: ['ok', 'Akaun anda telah dicipta.'],
   created: ['ok', 'Program telah dicipta.'],
+  updated: ['ok', 'Program telah dikemas kini.'],
   marked: ['ok', 'Kehadiran direkodkan.'],
   profile: ['ok', 'Profil anda telah dikemas kini.'],
   deleted: ['ok', 'Akaun anda telah dipadam.'],
@@ -693,10 +694,11 @@ ${action}<p class="small muted">Ahli pasukan mendapat +${R.approvedTeam} mata bi
     render(req, res, 'Admin', `<p class="eyebrow">Papan pentadbir</p><h1>Urus program</h1><p class="row"><a class="btn" href="/admin/program/baru">+ Program baru</a><a class="btn secondary" href="/admin/ahli">Senarai ahli</a><a class="btn secondary" href="/admin/moderasi">Moderasi forum (${forum.pendingCount(db)})</a><a class="btn secondary" href="/admin/inisiatif">Inisiatif</a></p>
 <div class="card"><table><tr><th>Program</th><th>Tarikh</th><th>Status</th><th>Daftar</th><th></th></tr>
 ${list.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}</td><td>${esc(p.status)}</td>
-<td>${p.registered}${p.capacity != null ? `/${p.capacity}` : ''}</td><td><a href="/admin/program/${p.id}">Urus</a></td></tr>`).join('')}</table></div>`);
+<td>${p.registered}${p.capacity != null ? `/${p.capacity}` : ''}</td><td><a href="/admin/program/${p.id}">Urus</a> · <a href="/admin/program/${p.id}/sunting">Sunting</a></td></tr>`).join('')}</table></div>`);
   });
 
-  const programForm = (v = {}) => `<div class="card"><h2>Program baru</h2><form class="stack" method="post" action="/admin/program/baru">
+  // v.id set = editing an existing program.
+  const programForm = (v = {}) => `<div class="card"><h2>${v.id ? 'Sunting program' : 'Program baru'}</h2><form class="stack" method="post" action="${v.id ? `/admin/program/${v.id}/sunting` : '/admin/program/baru'}">
 <label>Tajuk<input name="title" required value="${esc(v.title)}"></label>
 <label>Penerangan<textarea name="description" rows="5">${esc(v.description)}</textarea></label>
 <label>Lokasi<input name="location" value="${esc(v.location)}"></label>
@@ -708,8 +710,18 @@ ${list.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}<
 <label>Kapasiti (kosongkan jika tiada had)<input type="number" min="1" name="capacity" value="${esc(v.capacity)}"></label>
 <label>Mata bila hadir<input type="number" min="0" name="points" value="${esc(v.points ?? 10)}"></label>
 <label style="display:flex;gap:8px;font-weight:400"><input type="checkbox" name="allow_walk_in" value="1" ${v.allow_walk_in ? 'checked' : ''}> Benarkan peserta walk-in daftar masuk tanpa pendaftaran awal</label>
-<label>Status<select name="status"><option value="published">Terbit</option><option value="draft">Draf</option></select></label>
-<button>Simpan</button></form></div>`;
+<label>Status<select name="status">${opt('published', 'Terbit', v.status)}${opt('draft', 'Draf', v.status)}${v.id ? opt('closed', 'Ditutup', v.status) + opt('cancelled', 'Dibatalkan', v.status) : ''}</select></label>
+${v.id ? '<p class="hint" style="margin:0">Pautan program dan kod QR kekal sama. Perubahan mata hanya untuk daftar masuk selepas ini.</p>' : ''}
+<button>Simpan</button></form>${v.id ? `<p><a href="/admin/program/${v.id}">Batal</a></p>` : ''}</div>`;
+
+  // Stored program -> form values (Malaysia time for the datetime-local inputs).
+  const toMyt = (iso) => new Date(new Date(iso).getTime() + 8 * 3600e3).toISOString().slice(0, 16);
+  const programValues = (p) => ({
+    id: p.id, title: p.title, description: p.description, location: p.location, status: p.status,
+    district: p.district_id ? db.prepare('SELECT code FROM districts WHERE id = ?').get(p.district_id)?.code : '',
+    interests: members.programInterests(db, p.id).map((i) => i.code),
+    starts_at: toMyt(p.starts_at), ends_at: toMyt(p.ends_at), capacity: p.capacity ?? '', points: p.points, allow_walk_in: p.allow_walk_in,
+  });
 
   app.get('/admin/program/baru', (req, res) => render(req, res, 'Program baru', programForm()));
   app.post('/admin/program/baru', (req, res) => {
@@ -722,6 +734,23 @@ ${list.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}<
     }
   });
 
+  app.get('/admin/program/:id/sunting', (req, res) => {
+    const p = svc.getProgram(db, req.params.id);
+    if (!p) return render(req, res, 'Tidak dijumpai', '<p>Program tidak dijumpai.</p>', null, 404);
+    render(req, res, 'Sunting program', programForm(programValues(p)));
+  });
+  app.post('/admin/program/:id/sunting', (req, res) => {
+    const p = svc.getProgram(db, req.params.id);
+    if (!p) return render(req, res, 'Tidak dijumpai', '<p>Program tidak dijumpai.</p>', null, 404);
+    try {
+      svc.updateProgram(db, p.id, { ...req.body, starts_at: myt(req.body.starts_at), ends_at: myt(req.body.ends_at) });
+      res.redirect(`/admin/program/${p.id}?m=updated`);
+    } catch (e) {
+      if (!(e instanceof auth.UserError)) throw e;
+      render(req, res, 'Sunting program', programForm({ ...req.body, id: p.id }), err(e.message), 400);
+    }
+  });
+
   app.get('/admin/program/:id', (req, res) => {
     const p = svc.getProgram(db, req.params.id);
     if (!p) return render(req, res, 'Tidak dijumpai', '<p>Program tidak dijumpai.</p>', null, 404);
@@ -729,6 +758,7 @@ ${list.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}<
     const attended = people.filter((a) => a.status === 'attended').length;
     render(req, res, p.title, `<h1>${esc(p.title)}</h1>
 <p><a class="btn" href="/admin/program/${p.id}/qr" target="_blank">Buka skrin QR daftar masuk</a>
+<a class="btn secondary" href="/admin/program/${p.id}/sunting">Sunting program</a>
 <a class="btn secondary" href="/admin/program/${p.id}/peserta.csv">Muat turun senarai (CSV)</a>
 <a class="btn secondary" href="/program/${esc(p.slug)}">Halaman awam</a></p>
 <div class="card"><strong>${people.length}</strong> berdaftar · <strong>${attended}</strong> hadir · ${p.points} mata setiap peserta

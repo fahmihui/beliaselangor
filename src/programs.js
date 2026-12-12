@@ -9,7 +9,8 @@ function slugify(s) {
     .trim().replace(/[\s_-]+/g, '-').slice(0, 60) || 'program';
 }
 
-function createProgram(db, p) {
+// Checks the organiser's form and returns the column values shared by create and update.
+function programFields(db, p) {
   const title = String(p.title || '').trim();
   if (!title) throw new UserError('Sila isi tajuk program.');
   const starts = new Date(p.starts_at), ends = new Date(p.ends_at);
@@ -19,23 +20,42 @@ function createProgram(db, p) {
   if (capacity !== null && !(capacity > 0)) throw new UserError('Kapasiti mesti nombor positif.');
   const points = parseInt(p.points ?? 0, 10);
   if (!(points >= 0)) throw new UserError('Mata mesti 0 atau lebih.');
-
-  let slug = slugify(title), n = 1;
-  while (db.prepare('SELECT 1 FROM programs WHERE slug = ?').get(slug)) slug = `${slugify(title)}-${++n}`;
-
+  const status = ['draft', 'published', 'closed', 'cancelled'].includes(p.status) ? p.status : 'published';
   // Optional: a district program (only that daerah's members see it recommended).
   const districtId = p.district ? db.prepare('SELECT id FROM districts WHERE code = ?').get(String(p.district))?.id ?? null : null;
+  return { title, description: String(p.description || ''), location: String(p.location || ''),
+    starts_at: starts.toISOString(), ends_at: ends.toISOString(), capacity, points,
+    allow_walk_in: p.allow_walk_in ? 1 : 0, status, district_id: districtId };
+}
+
+function createProgram(db, p) {
+  const f = programFields(db, p);
+  const title = f.title;
+  let slug = slugify(title), n = 1;
+  while (db.prepare('SELECT 1 FROM programs WHERE slug = ?').get(slug)) slug = `${slugify(title)}-${++n}`;
 
   return tx(db, () => {
     const r = db.prepare(`INSERT INTO programs
       (slug, title, description, location, starts_at, ends_at, capacity, points, allow_walk_in, status, checkin_secret, district_id)
       VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(
-      slug, title, String(p.description || ''), String(p.location || ''),
-      starts.toISOString(), ends.toISOString(), capacity, points,
-      p.allow_walk_in ? 1 : 0, p.status || 'published', crypto.randomBytes(32).toString('hex'), districtId);
+      slug, f.title, f.description, f.location, f.starts_at, f.ends_at, f.capacity, f.points,
+      f.allow_walk_in, f.status, crypto.randomBytes(32).toString('hex'), f.district_id);
     const id = Number(r.lastInsertRowid);
     setProgramInterests(db, id, p.interests);
     return id;
+  });
+}
+
+// Edit a program. The slug stays the same so shared links and printed QR posters
+// keep working. A new points value counts only for check-ins from now on.
+function updateProgram(db, id, p) {
+  const f = programFields(db, p);
+  if (!db.prepare('SELECT 1 FROM programs WHERE id = ?').get(id)) throw new UserError('Program tidak dijumpai.');
+  tx(db, () => {
+    db.prepare(`UPDATE programs SET title = ?, description = ?, location = ?, starts_at = ?, ends_at = ?, capacity = ?,
+      points = ?, allow_walk_in = ?, status = ?, district_id = ? WHERE id = ?`).run(
+      f.title, f.description, f.location, f.starts_at, f.ends_at, f.capacity, f.points, f.allow_walk_in, f.status, f.district_id, id);
+    setProgramInterests(db, id, p.interests);
   });
 }
 
@@ -154,6 +174,6 @@ function attendees(db, programId) {
 }
 
 module.exports = {
-  createProgram, listPrograms, getProgram, getRegistration, isFull, register, cancelRegistration,
+  createProgram, updateProgram, listPrograms, getProgram, getRegistration, isFull, register, cancelRegistration,
   checkIn, manualCheckIn, awardPoints, pointsBalance, pointsHistory, myRegistrations, attendees,
 };
