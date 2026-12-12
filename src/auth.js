@@ -41,11 +41,33 @@ function createMember(db, { name, email, phone, password, role = 'member' }, pro
 // First admin for a fresh install, from ADMIN_EMAIL + ADMIN_PASSWORD, so the
 // account exists before anyone can sign up with that e-mail. A staff account
 // has no member profile. Does nothing once the e-mail is registered.
-function ensureAdmin(db, { email, password, name = 'Urus Setia MBS' } = {}) {
+function ensureAdmin(db, { email, password, name = 'Urus Setia MBS', reset = false } = {}) {
   if (!email || !password) return null;
   const found = db.prepare('SELECT id FROM members WHERE email = ?').get(String(email).trim().toLowerCase());
-  if (found) return null;
+  if (found) {
+    // ADMIN_PASSWORD_RESET=1 (set by hand in hPanel, then removed) puts the
+    // admin password back to ADMIN_PASSWORD when it has been forgotten.
+    if (reset) { setPassword(db, found.id, password); return 'reset'; }
+    return null;
+  }
   return createMember(db, { name, email, password, role: 'admin' });
+}
+
+// New password for a member. Signs out every other session (keepSession stays).
+function setPassword(db, memberId, password, { keepSession = null } = {}) {
+  if (!password || password.length < 8) throw new UserError('Kata laluan mesti sekurang-kurangnya 8 aksara.');
+  if (password.length > 200) throw new UserError('Kata laluan terlalu panjang.');
+  tx(db, () => {
+    db.prepare('UPDATE members SET password_hash = ? WHERE id = ?').run(hashPassword(password), memberId);
+    db.prepare('DELETE FROM sessions WHERE member_id = ? AND id IS NOT ?').run(memberId, keepSession);
+  });
+}
+
+// Temporary password an admin reads out to a member who forgot theirs:
+// 10 characters without look-alikes (0/O, 1/l/I).
+function tempPassword() {
+  const abc = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  return Array.from(crypto.randomBytes(10), (b) => abc[b % abc.length]).join('');
 }
 
 // login accepts the e-mail or the username (anything without an @).
@@ -96,6 +118,6 @@ function clearSessionCookie(res) {
 }
 
 module.exports = {
-  hashPassword, verifyPassword, createMember, ensureAdmin, login, createSession,
+  hashPassword, verifyPassword, createMember, ensureAdmin, setPassword, tempPassword, login, createSession,
   sessionMiddleware, setSessionCookie, clearSessionCookie, UserError,
 };

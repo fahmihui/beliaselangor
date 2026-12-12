@@ -18,7 +18,7 @@ test('jawatan: Ya needs at least one complete row; Tidak clears rows', () => {
   const id = newMember(db);
   const base = { name: 'Siti', gender: 'P', district: 'gombak' };
   assert.throws(() => members.updateProfile(db, id, { ...base, has_position: 'ya' }), /sekurang-kurangnya satu jawatan/);
-  assert.throws(() => members.updateProfile(db, id, { ...base, has_position: 'ya', pos_1: 'setiausaha' }), /pilih badan/);
+  assert.throws(() => members.updateProfile(db, id, { ...base, has_position: 'ya', pos_1: 'setiausaha' }), /pilih pertubuhan/);
   assert.throws(() => members.updateProfile(db, id, { ...base, has_position: 'ya', pos_1: 'lain', pos_org_1: 'a:gpms' }), /nama jawatan/);
   members.updateProfile(db, id, { ...base, has_position: 'ya',
     pos_1: 'setiausaha', pos_org_1: 'a:gpms',
@@ -32,6 +32,10 @@ test('jawatan: Ya needs at least one complete row; Tidak clears rows', () => {
   assert.match(members.listMembers(db).find((m) => m.id === id).positions, /Setiausaha, .*; Ketua Unit Media, MBS Daerah Klang/);
   assert.equal(members.listMembers(db, { position: 'ya' }).length, 1);
   assert.equal(members.exportData(db, id).akaun.jawatan.length, 3);
+
+  members.updateProfile(db, id, { ...base, has_position: 'ya', pos_1: 'ajk', pos_org_1: 'mbs' });
+  p = members.getProfile(db, id);
+  assert.equal(p.positions[0].org, 'Majlis Belia Negeri Selangor');
 
   members.updateProfile(db, id, { ...base, has_position: 'tidak', pos_1: 'setiausaha', pos_org_1: 'a:gpms' });
   p = members.getProfile(db, id);
