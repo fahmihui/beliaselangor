@@ -47,6 +47,8 @@
     else if (e.key === 'ArrowLeft') show(i - 1);
     else if (e.key === 'ArrowRight') show(i + 1);
   });
+  const m = location.hash.match(/^#foto-(\d+)$/);
+  if (m && items[Number(m[1]) - 1]) open(Number(m[1]) - 1);
   let x0 = null;
   img.addEventListener('touchstart', (e) => { if (e.touches.length === 1) x0 = e.touches[0].clientX; }, { passive: true });
   img.addEventListener('touchend', (e) => {
