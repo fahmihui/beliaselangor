@@ -33,6 +33,7 @@ const FLASH = {
   moderated: ['ok', 'Keputusan disimpan.'],
   proposed: ['ok', 'Cadangan inisiatif dihantar. Urus setia MBS akan menilainya.'],
   joined: ['ok', 'Anda kini ahli pasukan inisiatif ini.'],
+  password: ['ok', 'Kata laluan anda telah ditukar. Peranti lain telah dilog keluar.'],
 };
 
 function safeNext(n) {
@@ -187,6 +188,7 @@ ${avatars.AVATARS.map((a) => `<label class="avopt" title="${esc(a.label)}"><inpu
 <input name="email" required placeholder="E-mel atau nama pengguna" aria-label="E-mel atau nama pengguna" value="${esc(values.email)}" autocomplete="username" autocapitalize="none" spellcheck="false">
 <input type="password" name="password" required placeholder="Kata laluan" aria-label="Kata laluan" autocomplete="current-password">
 <button class="block">Log Masuk</button></form>
+<p class="small" style="text-align:center;margin:12px 0 0"><a href="/lupa-kata-laluan">Lupa kata laluan?</a></p>
 <div class="card soft" style="margin:16px 0 0;text-align:center"><p style="margin:0 0 10px;font-weight:600">Belum ada akaun?</p>
 <a class="btn dark" href="/daftar-akaun?next=${encodeURIComponent(next)}">Daftar Ahli Baru</a></div></div></div>`;
 
@@ -224,6 +226,32 @@ ${profileFields(values, { signup: true })}
     if (!m) return render(req, res, 'Log masuk', loginForm(next, req.body), err('E-mel / nama pengguna atau kata laluan salah.'), 401);
     auth.setSessionCookie(res, auth.createSession(db, m.id), req.secure);
     res.redirect(next);
+  });
+
+  // No e-mail is sent from this app yet, so a forgotten password is reset by
+  // the Urus Setia (Admin > Senarai ahli), who gives the member a temporary one.
+  app.get('/lupa-kata-laluan', (req, res) => render(req, res, 'Lupa kata laluan', `<div class="card" style="max-width:560px">
+<h1 style="text-transform:none;font-size:28px">Lupa kata laluan?</h1>
+<p>Hubungi Urus Setia MBS dan berikan nama serta e-mel akaun anda. Urus Setia akan memberi anda kata laluan sementara.</p>
+<ol><li>Log masuk dengan kata laluan sementara itu.</li><li>Pergi ke <b>Akaun saya</b> &rarr; <b>Tukar kata laluan</b> dan pilih kata laluan baru.</li></ol>
+<p><a class="btn secondary" href="/log-masuk">Kembali ke Log Masuk</a></p></div>`));
+
+  const passwordPage = `<div class="card" style="max-width:560px"><h1 style="text-transform:none;font-size:28px">Tukar kata laluan</h1>
+<form class="stack" method="post" action="/akaun/kata-laluan">
+<label>Kata laluan semasa<input type="password" name="current" required autocomplete="current-password"></label>
+<label>Kata laluan baru (min. 8 aksara)<input type="password" name="password" required minlength="8" autocomplete="new-password"></label>
+<label>Ulang kata laluan baru<input type="password" name="confirm" required minlength="8" autocomplete="new-password"></label>
+<button class="block">Simpan kata laluan baru</button></form><p><a href="/akaun">Batal</a></p></div>`;
+  app.get('/akaun/kata-laluan', requireMember, (req, res) => render(req, res, 'Tukar kata laluan', passwordPage));
+  app.post('/akaun/kata-laluan', requireMember, (req, res) => {
+    const fail = (msg, code = 400) => render(req, res, 'Tukar kata laluan', passwordPage, err(msg), code);
+    if (!auth.login(db, req.member.email, req.body.current)) return fail('Kata laluan semasa salah.', 401);
+    if (req.body.password !== req.body.confirm) return fail('Kata laluan baru tidak sepadan.');
+    try { auth.setPassword(db, req.member.id, req.body.password, { keepSession: req.sessionId }); } catch (e) {
+      if (!(e instanceof auth.UserError)) throw e;
+      return fail(e.message);
+    }
+    res.redirect('/akaun?m=password');
   });
 
   // Sign-in for laporan.beliaselangor.com with the ahli account (src/sso.js).
@@ -307,7 +335,7 @@ ${regs.map((r) => `<tr><td><a href="/program/${esc(r.slug)}">${esc(r.title)}</a>
 ${ledger.map((l) => `<tr><td>${esc(fmtDate(l.created_at.replace(' ', 'T') + (l.created_at.includes('Z') ? '' : 'Z')))}</td><td>${esc(l.reason)}</td>
 <td>${l.delta > 0 ? '+' : ''}${l.delta}</td></tr>`).join('')}</table>` : '<p class="muted">Hadir program untuk kumpul mata.</p>'}</div>
 <div class="card soft"><h2>Data peribadi anda</h2><p class="muted small" style="margin-top:0">Di bawah Akta Perlindungan Data Peribadi 2010, anda boleh melihat, membetulkan dan memadam data anda. <a href="/privasi">Notis Privasi</a></p>
-<div class="row"><a class="btn secondary" href="/akaun/data.json">Muat turun data saya</a><a class="btn secondary" href="/akaun/padam">Padam akaun</a></div></div>`);
+<div class="row"><a class="btn secondary" href="/akaun/kata-laluan">Tukar kata laluan</a><a class="btn secondary" href="/akaun/data.json">Muat turun data saya</a><a class="btn secondary" href="/akaun/padam">Padam akaun</a></div></div>`);
   });
 
   // ---------- Papan pendahulu (src/leaderboard.js) ----------
@@ -744,10 +772,28 @@ ${people.map((a) => `<tr><td>${esc(a.name)}${a.walk_in ? ' <span class="pill">wa
 <select name="position">${opt('', 'Semua ahli', f.position)}${opt('ya', 'Ada jawatan', f.position)}</select>
 <button>Tapis</button></form>
 <p class="row"><strong>${list.length}</strong> ahli <a class="btn secondary" style="padding:6px 14px" href="/admin/ahli.csv${qs ? `?${qs}` : ''}">Muat turun CSV</a></p>
-<div class="card" style="overflow-x:auto"><table><tr><th>Nama</th><th>MyKad</th><th>Umur</th><th>Jantina</th><th>Daerah</th><th>Badan</th><th>Jawatan</th><th>Minat</th></tr>
+<div class="card" style="overflow-x:auto"><table><tr><th>Nama</th><th>MyKad</th><th>Umur</th><th>Jantina</th><th>Daerah</th><th>Badan</th><th>Jawatan</th><th>Minat</th><th></th></tr>
 ${list.map((m) => `<tr><td>${esc(m.name)}<div class="muted small">${esc(m.email)}</div></td><td class="small" style="white-space:nowrap">${esc(pii.maskIc(m.ic_last4))}</td>
 <td>${m.birth_date ? pii.ageOn(m.birth_date) : ''}</td><td>${esc(m.gender || '')}</td><td>${esc(m.district_name)}</td>
-<td class="small">${esc(m.affiliate_name || m.affiliate_other || (m.district_name ? 'Individu' : ''))}</td><td class="small">${esc(m.positions)}</td><td class="small">${esc(m.interests)}</td></tr>`).join('')}</table></div>`);
+<td class="small">${esc(m.affiliate_name || m.affiliate_other || (m.district_name ? 'Individu' : ''))}</td><td class="small">${esc(m.positions)}</td><td class="small">${esc(m.interests)}</td>
+<td><form method="post" action="/admin/ahli/${m.id}/kata-laluan" onsubmit="return confirm('Set semula kata laluan ahli ini? Kata laluan lama tidak akan berfungsi lagi.')"><button class="secondary" style="padding:4px 10px;white-space:nowrap">Set semula kata laluan</button></form></td></tr>`).join('')}</table></div>`);
+  });
+
+  // Forgotten password: a temporary one, shown once to the admin only.
+  app.post('/admin/ahli/:id/kata-laluan', (req, res) => {
+    const m = db.prepare('SELECT id, name, email FROM members WHERE id = ? AND deleted_at IS NULL').get(Number(req.params.id));
+    if (!m) return render(req, res, 'Tidak dijumpai', '<p>Ahli tidak dijumpai.</p>', null, 404);
+    const temp = auth.tempPassword();
+    auth.setPassword(db, m.id, temp, { keepSession: m.id === req.member.id ? req.sessionId : null });
+    console.log(`[admin] ${req.member.email} reset the password of member ${m.id}`);
+    res.set('Cache-Control', 'no-store');
+    render(req, res, 'Kata laluan sementara', `<div class="card" style="max-width:560px"><p class="eyebrow">Senarai ahli</p>
+<h1 style="text-transform:none;font-size:26px">Kata laluan sementara</h1>
+<p>${esc(m.name)}<br><span class="muted">${esc(m.email)}</span></p>
+<p class="big" style="font-family:ui-monospace,monospace;letter-spacing:1px;user-select:all">${esc(temp)}</p>
+<p>Berikan kata laluan ini kepada ahli secara peribadi (contohnya WhatsApp terus kepada ahli). Ia hanya dipaparkan sekali. Minta ahli log masuk dan tukar kata laluan di <b>Akaun saya</b> &rarr; <b>Tukar kata laluan</b>.</p>
+<p class="small muted">Semua peranti ahli ini telah dilog keluar.</p>
+<p><a class="btn secondary" href="/admin/ahli">Kembali ke senarai ahli</a></p></div>`);
   });
 
   app.get('/admin/ahli.csv', (req, res) => {
