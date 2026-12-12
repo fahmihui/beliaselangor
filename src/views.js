@@ -51,6 +51,7 @@ textarea{border-radius:16px}input:focus,textarea:focus,select:focus{outline:2px 
 table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:10px 8px;border-bottom:1px solid #f3e6df;text-align:left}th{font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--muted)}
 .big{font-size:44px;font-weight:900;letter-spacing:-1px;color:var(--deep)}
 .pcard h3{margin:4px 0 6px;font-size:18px}.pcard h3 a{color:var(--ink);text-decoration:none}
+.pcard .poster{display:block;width:calc(100% + 0px);aspect-ratio:4/5;object-fit:cover;border-radius:12px;margin:0 0 10px;background:var(--soft)}
 .pcard .date{color:var(--redorange);font-weight:700;font-size:13px}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 fieldset{border:1px solid var(--line);border-radius:16px;padding:14px 16px 16px;margin:0;display:grid;gap:12px;min-width:0}
@@ -128,7 +129,7 @@ function layout({ title, member, flash, body }) {
 
 function programCard(p) {
   const full = p.capacity != null && p.registered >= p.capacity;
-  return `<div class="card pcard"><div class="date">${esc(fmtDate(p.starts_at))}</div>
+  return `<div class="card pcard">${p.poster_at ? `<a href="/program/${esc(p.slug)}" tabindex="-1" aria-hidden="true"><img class="poster" src="/program/${p.id}/poster?v=${encodeURIComponent(p.poster_at)}" alt="" loading="lazy"></a>` : ''}<div class="date">${esc(fmtDate(p.starts_at))}</div>
 <h3><a href="/program/${esc(p.slug)}">${esc(p.title)}</a></h3><div class="muted small">${esc(p.location)}</div>
 <p>${p.points ? `<span class="pill pts">+${p.points} mata</span> ` : ''}
 ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat</span>` : ''}

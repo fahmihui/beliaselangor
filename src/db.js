@@ -76,6 +76,14 @@ CREATE TABLE IF NOT EXISTS programs (
 );
 
 -- Interests a program serves; used to recommend programs to members.
+-- Program poster image, kept in the database so it survives redeploys.
+CREATE TABLE IF NOT EXISTS program_posters (
+  program_id  INTEGER PRIMARY KEY REFERENCES programs(id) ON DELETE CASCADE,
+  mime        TEXT NOT NULL,
+  data        BLOB NOT NULL,
+  updated_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+
 CREATE TABLE IF NOT EXISTS program_interests (
   program_id  INTEGER NOT NULL REFERENCES programs(id) ON DELETE CASCADE,
   interest_id INTEGER NOT NULL REFERENCES interests(id) ON DELETE CASCADE,

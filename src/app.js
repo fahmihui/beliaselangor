@@ -1,4 +1,5 @@
 const express = require('express');
+const multer = require('multer');
 const QRCode = require('qrcode');
 const auth = require('./auth');
 const svc = require('./programs');
@@ -21,6 +22,7 @@ const FLASH = {
   cancelled: ['ok', 'Pendaftaran dibatalkan.'],
   welcome: ['ok', 'Akaun anda telah dicipta.'],
   created: ['ok', 'Program telah dicipta.'],
+  updated: ['ok', 'Program telah dikemas kini.'],
   marked: ['ok', 'Kehadiran direkodkan.'],
   profile: ['ok', 'Profil anda telah dikemas kini.'],
   deleted: ['ok', 'Akaun anda telah dipadam.'],
@@ -33,6 +35,7 @@ const FLASH = {
   moderated: ['ok', 'Keputusan disimpan.'],
   proposed: ['ok', 'Cadangan inisiatif dihantar. Urus setia MBS akan menilainya.'],
   joined: ['ok', 'Anda kini ahli pasukan inisiatif ini.'],
+  password: ['ok', 'Kata laluan anda telah ditukar. Peranti lain telah dilog keluar.'],
 };
 
 function safeNext(n) {
@@ -140,8 +143,8 @@ document.querySelectorAll('[data-other]').forEach(function(sel){var t=document.g
       const stored = Array.isArray(v.positions) ? v.positions[n - 1] : null;
       if (stored) {
         return { pos: stored.position, other: stored.position_other,
-          org: stored.affiliate_code ? `a:${stored.affiliate_code}` : stored.district_code ? `d:${stored.district_code}` : stored.org_other ? 'lain' : '',
-          orgOther: stored.org_other };
+          org: stored.affiliate_code ? `a:${stored.affiliate_code}` : stored.district_code ? `d:${stored.district_code}` : stored.org_other === members.MBS_NAME ? 'mbs' : stored.org_other ? 'lain' : '',
+          orgOther: stored.org_other === members.MBS_NAME ? '' : stored.org_other };
       }
       return { pos: v[`pos_${n}`], other: v[`pos_other_${n}`], org: v[`pos_org_${n}`], orgOther: v[`pos_org_other_${n}`] };
     };
@@ -149,17 +152,18 @@ document.querySelectorAll('[data-other]').forEach(function(sel){var t=document.g
       const n = i + 1, r = rowVal(n);
       return `<div class="posrow"><div class="two">
 <label>Jawatan ${n}<select name="pos_${n}" data-other="pos-other-${n}">${opt('', 'Pilih jawatan', r.pos)}${ref.positions.map(([c, name]) => opt(c, name, r.pos)).join('')}</select></label>
-<label>Di badan<select name="pos_org_${n}" data-other="pos-org-other-${n}">${opt('', 'Pilih badan', r.org)}
+<label>Pertubuhan<select name="pos_org_${n}" data-other="pos-org-other-${n}">${opt('', 'Pilih pertubuhan', r.org)}
+${opt('mbs', members.MBS_NAME, r.org)}
 <optgroup label="Ahli Gabungan">${ref.affiliates.filter((a) => a.kind === 'gabungan').map((a) => opt(`a:${a.code}`, a.name, r.org)).join('')}</optgroup>
 <optgroup label="Badan Bersekutu">${ref.affiliates.filter((a) => a.kind === 'bersekutu').map((a) => opt(`a:${a.code}`, a.name, r.org)).join('')}</optgroup>
 <optgroup label="Majlis Belia Daerah">${ref.districts.map((d) => opt(`d:${d.code}`, `MBS Daerah ${d.name}`, r.org)).join('')}</optgroup>
 ${opt('lain', 'Lain-lain (nyatakan)', r.org)}</select></label></div>
 <div class="two"><label id="pos-other-${n}"${r.pos === 'lain' ? '' : ' hidden'}>Nama jawatan<input name="pos_other_${n}" maxlength="80" value="${esc(r.other)}"></label>
-<label id="pos-org-other-${n}"${r.org === 'lain' ? '' : ' hidden'}>Nama badan<input name="pos_org_other_${n}" maxlength="120" value="${esc(r.orgOther)}"></label></div></div>`;
+<label id="pos-org-other-${n}"${r.org === 'lain' ? '' : ' hidden'}>Nama pertubuhan<input name="pos_org_other_${n}" maxlength="120" value="${esc(r.orgOther)}"></label></div></div>`;
     }).join('');
     const yes = has === 'ya' || has === 1, no = has === 'tidak' || has === 0;
     return `<fieldset><legend>Jawatan</legend>
-<p class="hint" style="margin:0 0 8px">Adakah anda memegang jawatan dalam badan gabungan, badan bersekutu atau Majlis Belia Daerah? Isi sehingga 3 jawatan.</p>
+<p class="hint" style="margin:0 0 8px">Adakah anda memegang jawatan dalam Majlis Belia Negeri Selangor, badan gabungan, badan bersekutu atau Majlis Belia Daerah? Isi sehingga 3 jawatan.</p>
 <div class="chips"><label class="chip"><input type="radio" name="has_position" id="pos-ya" value="ya" required${yes ? ' checked' : ''}><span>Ya</span></label>
 <label class="chip"><input type="radio" name="has_position" value="tidak"${no ? ' checked' : ''}><span>Tidak</span></label></div>
 <div id="pos-rows"${yes ? '' : ' hidden'}>${rows}</div></fieldset>`;
@@ -187,6 +191,7 @@ ${avatars.AVATARS.map((a) => `<label class="avopt" title="${esc(a.label)}"><inpu
 <input name="email" required placeholder="E-mel atau nama pengguna" aria-label="E-mel atau nama pengguna" value="${esc(values.email)}" autocomplete="username" autocapitalize="none" spellcheck="false">
 <input type="password" name="password" required placeholder="Kata laluan" aria-label="Kata laluan" autocomplete="current-password">
 <button class="block">Log Masuk</button></form>
+<p class="small" style="text-align:center;margin:12px 0 0"><a href="/lupa-kata-laluan">Lupa kata laluan?</a></p>
 <div class="card soft" style="margin:16px 0 0;text-align:center"><p style="margin:0 0 10px;font-weight:600">Belum ada akaun?</p>
 <a class="btn dark" href="/daftar-akaun?next=${encodeURIComponent(next)}">Daftar Ahli Baru</a></div></div></div>`;
 
@@ -224,6 +229,32 @@ ${profileFields(values, { signup: true })}
     if (!m) return render(req, res, 'Log masuk', loginForm(next, req.body), err('E-mel / nama pengguna atau kata laluan salah.'), 401);
     auth.setSessionCookie(res, auth.createSession(db, m.id), req.secure);
     res.redirect(next);
+  });
+
+  // No e-mail is sent from this app yet, so a forgotten password is reset by
+  // the Urus Setia (Admin > Senarai ahli), who gives the member a temporary one.
+  app.get('/lupa-kata-laluan', (req, res) => render(req, res, 'Lupa kata laluan', `<div class="card" style="max-width:560px">
+<h1 style="text-transform:none;font-size:28px">Lupa kata laluan?</h1>
+<p>Hubungi Urus Setia MBS dan berikan nama serta e-mel akaun anda. Urus Setia akan memberi anda kata laluan sementara.</p>
+<ol><li>Log masuk dengan kata laluan sementara itu.</li><li>Pergi ke <b>Akaun saya</b> &rarr; <b>Tukar kata laluan</b> dan pilih kata laluan baru.</li></ol>
+<p><a class="btn secondary" href="/log-masuk">Kembali ke Log Masuk</a></p></div>`));
+
+  const passwordPage = `<div class="card" style="max-width:560px"><h1 style="text-transform:none;font-size:28px">Tukar kata laluan</h1>
+<form class="stack" method="post" action="/akaun/kata-laluan">
+<label>Kata laluan semasa<input type="password" name="current" required autocomplete="current-password"></label>
+<label>Kata laluan baru (min. 8 aksara)<input type="password" name="password" required minlength="8" autocomplete="new-password"></label>
+<label>Ulang kata laluan baru<input type="password" name="confirm" required minlength="8" autocomplete="new-password"></label>
+<button class="block">Simpan kata laluan baru</button></form><p><a href="/akaun">Batal</a></p></div>`;
+  app.get('/akaun/kata-laluan', requireMember, (req, res) => render(req, res, 'Tukar kata laluan', passwordPage));
+  app.post('/akaun/kata-laluan', requireMember, (req, res) => {
+    const fail = (msg, code = 400) => render(req, res, 'Tukar kata laluan', passwordPage, err(msg), code);
+    if (!auth.login(db, req.member.email, req.body.current)) return fail('Kata laluan semasa salah.', 401);
+    if (req.body.password !== req.body.confirm) return fail('Kata laluan baru tidak sepadan.');
+    try { auth.setPassword(db, req.member.id, req.body.password, { keepSession: req.sessionId }); } catch (e) {
+      if (!(e instanceof auth.UserError)) throw e;
+      return fail(e.message);
+    }
+    res.redirect('/akaun?m=password');
   });
 
   // Sign-in for laporan.beliaselangor.com with the ahli account (src/sso.js).
@@ -307,7 +338,7 @@ ${regs.map((r) => `<tr><td><a href="/program/${esc(r.slug)}">${esc(r.title)}</a>
 ${ledger.map((l) => `<tr><td>${esc(fmtDate(l.created_at.replace(' ', 'T') + (l.created_at.includes('Z') ? '' : 'Z')))}</td><td>${esc(l.reason)}</td>
 <td>${l.delta > 0 ? '+' : ''}${l.delta}</td></tr>`).join('')}</table>` : '<p class="muted">Hadir program untuk kumpul mata.</p>'}</div>
 <div class="card soft"><h2>Data peribadi anda</h2><p class="muted small" style="margin-top:0">Di bawah Akta Perlindungan Data Peribadi 2010, anda boleh melihat, membetulkan dan memadam data anda. <a href="/privasi">Notis Privasi</a></p>
-<div class="row"><a class="btn secondary" href="/akaun/data.json">Muat turun data saya</a><a class="btn secondary" href="/akaun/padam">Padam akaun</a></div></div>`);
+<div class="row"><a class="btn secondary" href="/akaun/kata-laluan">Tukar kata laluan</a><a class="btn secondary" href="/akaun/data.json">Muat turun data saya</a><a class="btn secondary" href="/akaun/padam">Padam akaun</a></div></div>`);
   });
 
   // ---------- Papan pendahulu (src/leaderboard.js) ----------
@@ -380,6 +411,14 @@ ${recs.length ? `<h2>Disyorkan untuk anda</h2><p class="muted small" style="marg
 ${list.length ? `<div class="grid">${list.map(programCard).join('')}</div>` : '<p class="muted">Tiada program dibuka buat masa ini.</p>'}`);
   });
 
+  // Poster image by program id. Drafts only for admins.
+  app.get('/program/:id/poster', (req, res) => {
+    const p = /^\d+$/.test(req.params.id) ? svc.getProgram(db, req.params.id) : null;
+    const img = p && (p.status !== 'draft' || req.member?.role === 'admin') ? svc.getPoster(db, p.id) : null;
+    if (!img) return res.sendStatus(404);
+    res.set({ 'Content-Type': img.mime, 'Cache-Control': req.query.v ? 'public, max-age=31536000, immutable' : 'no-cache', 'X-Content-Type-Options': 'nosniff' }).send(Buffer.from(img.data));
+  });
+
   app.get('/program/:slug', (req, res) => {
     const p = svc.getProgram(db, req.params.slug);
     if (!p || p.status === 'draft') return render(req, res, 'Tidak dijumpai', '<p>Program tidak dijumpai.</p>', null, 404);
@@ -394,7 +433,7 @@ ${list.length ? `<div class="grid">${list.map(programCard).join('')}</div>` : '<
     else if (svc.isFull(p)) action = '<p class="muted">Maaf, program ini sudah penuh.</p>';
     else if (!req.member) action = `<a class="btn" href="/log-masuk?next=${encodeURIComponent(`/program/${p.slug}`)}">Log masuk untuk daftar</a>`;
     else action = `<form method="post" action="/program/${esc(p.slug)}/daftar"><button>Daftar program ini</button></form>`;
-    render(req, res, p.title, `<div class="card"><p class="eyebrow">Program MBS</p><h1 style="text-transform:none">${esc(p.title)}</h1>
+    render(req, res, p.title, `<div class="card">${p.poster_at ? `<img src="/program/${p.id}/poster?v=${encodeURIComponent(p.poster_at)}" alt="Poster ${esc(p.title)}" style="display:block;width:100%;max-width:560px;margin:0 auto 16px;border-radius:12px">` : ''}<p class="eyebrow">Program MBS</p><h1 style="text-transform:none">${esc(p.title)}</h1>
 <p><strong>Bila:</strong> ${esc(fmtDate(p.starts_at))} hingga ${esc(fmtDate(p.ends_at))}<br>
 <strong>Di mana:</strong> ${esc(p.location)}${p.district_name ? ` · Daerah ${esc(p.district_name)}` : ''}</p>
 ${members.programInterests(db, p.id).map((i) => `<span class="pill">${esc(i.name)}</span>`).join(' ')}
@@ -664,13 +703,19 @@ ${action}<p class="small muted">Ahli pasukan mendapat +${R.approvedTeam} mata bi
     render(req, res, 'Admin', `<p class="eyebrow">Papan pentadbir</p><h1>Urus program</h1><p class="row"><a class="btn" href="/admin/program/baru">+ Program baru</a><a class="btn secondary" href="/admin/ahli">Senarai ahli</a><a class="btn secondary" href="/admin/moderasi">Moderasi forum (${forum.pendingCount(db)})</a><a class="btn secondary" href="/admin/inisiatif">Inisiatif</a></p>
 <div class="card"><table><tr><th>Program</th><th>Tarikh</th><th>Status</th><th>Daftar</th><th></th></tr>
 ${list.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}</td><td>${esc(p.status)}</td>
-<td>${p.registered}${p.capacity != null ? `/${p.capacity}` : ''}</td><td><a href="/admin/program/${p.id}">Urus</a></td></tr>`).join('')}</table></div>`);
+<td>${p.registered}${p.capacity != null ? `/${p.capacity}` : ''}</td><td><a href="/admin/program/${p.id}">Urus</a> · <a href="/admin/program/${p.id}/kemaskini">Kemaskini</a></td></tr>`).join('')}</table></div>`);
   });
 
-  const programForm = (v = {}) => `<div class="card"><h2>Program baru</h2><form class="stack" method="post" action="/admin/program/baru">
+  // v.id set = editing an existing program.
+  const programForm = (v = {}) => `<div class="card"><h2>${v.id ? 'Kemaskini program' : 'Program baru'}</h2><form class="stack" method="post" enctype="multipart/form-data" action="${v.id ? `/admin/program/${v.id}/kemaskini` : '/admin/program/baru'}">
 <label>Tajuk<input name="title" required value="${esc(v.title)}"></label>
 <label>Penerangan<textarea name="description" rows="5">${esc(v.description)}</textarea></label>
 <label>Lokasi<input name="location" value="${esc(v.location)}"></label>
+<fieldset><legend>Poster</legend>
+${v.poster_at ? `<p style="margin:0 0 8px"><img src="/program/${v.id}/poster?v=${encodeURIComponent(v.poster_at)}" alt="Poster semasa" style="max-width:220px;border-radius:12px;display:block"></p>
+<label style="display:flex;gap:8px;font-weight:400"><input type="checkbox" name="remove_poster" value="1"> Buang poster ini</label>` : ''}
+<label>${v.poster_at ? 'Tukar poster' : 'Muat naik poster'}<input type="file" name="poster" accept="image/jpeg,image/png,image/webp"></label>
+<span class="hint">JPG, PNG atau WebP, maksimum 5 MB. Dipaparkan di halaman program dan senarai program.${v.id ? '' : ' Jika ada ralat pada borang, sila pilih fail semula.'}</span></fieldset>
 <label>Peringkat<select name="district">${opt('', 'Negeri (semua daerah)', v.district)}${ref.districts.map((d) => opt(d.code, `Daerah ${d.name}`, v.district)).join('')}</select></label>
 <fieldset><legend>Minat berkaitan</legend><p class="hint" style="margin:0 0 8px">Program ini akan dicadangkan kepada ahli yang memilih minat ini.</p>
 <div class="chips">${ref.interests.map((i) => `<label class="chip"><input type="checkbox" name="interests" value="${esc(i.code)}"${[].concat(v.interests ?? []).includes(i.code) ? ' checked' : ''}><span>${esc(i.name)}</span></label>`).join('')}</div></fieldset>
@@ -679,19 +724,67 @@ ${list.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}<
 <label>Kapasiti (kosongkan jika tiada had)<input type="number" min="1" name="capacity" value="${esc(v.capacity)}"></label>
 <label>Mata bila hadir<input type="number" min="0" name="points" value="${esc(v.points ?? 10)}"></label>
 <label style="display:flex;gap:8px;font-weight:400"><input type="checkbox" name="allow_walk_in" value="1" ${v.allow_walk_in ? 'checked' : ''}> Benarkan peserta walk-in daftar masuk tanpa pendaftaran awal</label>
-<label>Status<select name="status"><option value="published">Terbit</option><option value="draft">Draf</option></select></label>
-<button>Simpan</button></form></div>`;
+<label>Status<select name="status">${opt('published', 'Terbit', v.status)}${opt('draft', 'Draf', v.status)}${v.id ? opt('closed', 'Ditutup', v.status) + opt('cancelled', 'Dibatalkan', v.status) : ''}</select></label>
+${v.id ? '<p class="hint" style="margin:0">Pautan program dan kod QR kekal sama. Perubahan mata hanya untuk daftar masuk selepas ini.</p>' : ''}
+<button>Simpan</button></form>${v.id ? `<p><a href="/admin/program/${v.id}">Batal</a></p>` : ''}</div>`;
+
+  // Stored program -> form values (Malaysia time for the datetime-local inputs).
+  const toMyt = (iso) => new Date(new Date(iso).getTime() + 8 * 3600e3).toISOString().slice(0, 16);
+  const programValues = (p) => ({
+    id: p.id, title: p.title, description: p.description, location: p.location, status: p.status,
+    district: p.district_id ? db.prepare('SELECT code FROM districts WHERE id = ?').get(p.district_id)?.code : '',
+    interests: members.programInterests(db, p.id).map((i) => i.code),
+    starts_at: toMyt(p.starts_at), ends_at: toMyt(p.ends_at), capacity: p.capacity ?? '', points: p.points, allow_walk_in: p.allow_walk_in,
+    poster_at: p.poster_at,
+  });
+
+  // Poster upload: kept in memory, then checked and stored by svc.setPoster.
+  const posterUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: svc.POSTER_MAX, files: 1, fields: 40 } }).single('poster');
+  const withPoster = (handler) => (req, res, next) => posterUpload(req, res, (e) => {
+    if (e) {
+      req.posterError = e.code === 'LIMIT_FILE_SIZE' ? 'Poster terlalu besar (had 5 MB).' : 'Muat naik poster gagal.';
+      req.body = req.body || {};
+    }
+    handler(req, res, next);
+  });
+  const savePoster = (req, id) => {
+    if (req.file?.size) svc.setPoster(db, id, req.file.buffer);
+    else if (req.body.remove_poster) svc.removePoster(db, id);
+  };
 
   app.get('/admin/program/baru', (req, res) => render(req, res, 'Program baru', programForm()));
-  app.post('/admin/program/baru', (req, res) => {
+  app.post('/admin/program/baru', withPoster((req, res) => {
     try {
+      if (req.posterError) throw new auth.UserError(req.posterError);
+      if (req.file?.size && !svc.posterOk(req.file.buffer)) throw new auth.UserError('Poster mesti gambar JPG, PNG atau WebP.');
       const id = svc.createProgram(db, { ...req.body, starts_at: myt(req.body.starts_at), ends_at: myt(req.body.ends_at) });
+      savePoster(req, id);
       res.redirect(`/admin/program/${id}?m=created`);
     } catch (e) {
       if (!(e instanceof auth.UserError)) throw e;
       render(req, res, 'Program baru', programForm(req.body), err(e.message), 400);
     }
+  }));
+
+  app.get('/admin/program/:id/kemaskini', (req, res) => {
+    const p = svc.getProgram(db, req.params.id);
+    if (!p) return render(req, res, 'Tidak dijumpai', '<p>Program tidak dijumpai.</p>', null, 404);
+    render(req, res, 'Kemaskini program', programForm(programValues(p)));
   });
+  app.post('/admin/program/:id/kemaskini', withPoster((req, res) => {
+    const p = svc.getProgram(db, req.params.id);
+    if (!p) return render(req, res, 'Tidak dijumpai', '<p>Program tidak dijumpai.</p>', null, 404);
+    try {
+      if (req.posterError) throw new auth.UserError(req.posterError);
+      if (req.file?.size && !svc.posterOk(req.file.buffer)) throw new auth.UserError('Poster mesti gambar JPG, PNG atau WebP.');
+      svc.updateProgram(db, p.id, { ...req.body, starts_at: myt(req.body.starts_at), ends_at: myt(req.body.ends_at) });
+      savePoster(req, p.id);
+      res.redirect(`/admin/program/${p.id}?m=updated`);
+    } catch (e) {
+      if (!(e instanceof auth.UserError)) throw e;
+      render(req, res, 'Kemaskini program', programForm({ ...req.body, id: p.id, poster_at: p.poster_at }), err(e.message), 400);
+    }
+  }));
 
   app.get('/admin/program/:id', (req, res) => {
     const p = svc.getProgram(db, req.params.id);
@@ -700,6 +793,7 @@ ${list.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}<
     const attended = people.filter((a) => a.status === 'attended').length;
     render(req, res, p.title, `<h1>${esc(p.title)}</h1>
 <p><a class="btn" href="/admin/program/${p.id}/qr" target="_blank">Buka skrin QR daftar masuk</a>
+<a class="btn secondary" href="/admin/program/${p.id}/kemaskini">Kemaskini program</a>
 <a class="btn secondary" href="/admin/program/${p.id}/peserta.csv">Muat turun senarai (CSV)</a>
 <a class="btn secondary" href="/program/${esc(p.slug)}">Halaman awam</a></p>
 <div class="card"><strong>${people.length}</strong> berdaftar · <strong>${attended}</strong> hadir · ${p.points} mata setiap peserta
@@ -744,10 +838,28 @@ ${people.map((a) => `<tr><td>${esc(a.name)}${a.walk_in ? ' <span class="pill">wa
 <select name="position">${opt('', 'Semua ahli', f.position)}${opt('ya', 'Ada jawatan', f.position)}</select>
 <button>Tapis</button></form>
 <p class="row"><strong>${list.length}</strong> ahli <a class="btn secondary" style="padding:6px 14px" href="/admin/ahli.csv${qs ? `?${qs}` : ''}">Muat turun CSV</a></p>
-<div class="card" style="overflow-x:auto"><table><tr><th>Nama</th><th>MyKad</th><th>Umur</th><th>Jantina</th><th>Daerah</th><th>Badan</th><th>Jawatan</th><th>Minat</th></tr>
+<div class="card" style="overflow-x:auto"><table><tr><th>Nama</th><th>MyKad</th><th>Umur</th><th>Jantina</th><th>Daerah</th><th>Badan</th><th>Jawatan</th><th>Minat</th><th></th></tr>
 ${list.map((m) => `<tr><td>${esc(m.name)}<div class="muted small">${esc(m.email)}</div></td><td class="small" style="white-space:nowrap">${esc(pii.maskIc(m.ic_last4))}</td>
 <td>${m.birth_date ? pii.ageOn(m.birth_date) : ''}</td><td>${esc(m.gender || '')}</td><td>${esc(m.district_name)}</td>
-<td class="small">${esc(m.affiliate_name || m.affiliate_other || (m.district_name ? 'Individu' : ''))}</td><td class="small">${esc(m.positions)}</td><td class="small">${esc(m.interests)}</td></tr>`).join('')}</table></div>`);
+<td class="small">${esc(m.affiliate_name || m.affiliate_other || (m.district_name ? 'Individu' : ''))}</td><td class="small">${esc(m.positions)}</td><td class="small">${esc(m.interests)}</td>
+<td><form method="post" action="/admin/ahli/${m.id}/kata-laluan" onsubmit="return confirm('Set semula kata laluan ahli ini? Kata laluan lama tidak akan berfungsi lagi.')"><button class="secondary" style="padding:4px 10px;white-space:nowrap">Set semula kata laluan</button></form></td></tr>`).join('')}</table></div>`);
+  });
+
+  // Forgotten password: a temporary one, shown once to the admin only.
+  app.post('/admin/ahli/:id/kata-laluan', (req, res) => {
+    const m = db.prepare('SELECT id, name, email FROM members WHERE id = ? AND deleted_at IS NULL').get(Number(req.params.id));
+    if (!m) return render(req, res, 'Tidak dijumpai', '<p>Ahli tidak dijumpai.</p>', null, 404);
+    const temp = auth.tempPassword();
+    auth.setPassword(db, m.id, temp, { keepSession: m.id === req.member.id ? req.sessionId : null });
+    console.log(`[admin] ${req.member.email} reset the password of member ${m.id}`);
+    res.set('Cache-Control', 'no-store');
+    render(req, res, 'Kata laluan sementara', `<div class="card" style="max-width:560px"><p class="eyebrow">Senarai ahli</p>
+<h1 style="text-transform:none;font-size:26px">Kata laluan sementara</h1>
+<p>${esc(m.name)}<br><span class="muted">${esc(m.email)}</span></p>
+<p class="big" style="font-family:ui-monospace,monospace;letter-spacing:1px;user-select:all">${esc(temp)}</p>
+<p>Berikan kata laluan ini kepada ahli secara peribadi (contohnya WhatsApp terus kepada ahli). Ia hanya dipaparkan sekali. Minta ahli log masuk dan tukar kata laluan di <b>Akaun saya</b> &rarr; <b>Tukar kata laluan</b>.</p>
+<p class="small muted">Semua peranti ahli ini telah dilog keluar.</p>
+<p><a class="btn secondary" href="/admin/ahli">Kembali ke senarai ahli</a></p></div>`);
   });
 
   app.get('/admin/ahli.csv', (req, res) => {
