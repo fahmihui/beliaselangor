@@ -117,6 +117,20 @@ function createApp(db, {
   dashboard.seed(db);
   const gallery = createGallery(db, { cache, fetchImpl, ...(gallerySettings || {}) });
   gallery.resume();
+  // One-time gallery seeds: seed/galeri-pat<N>.txt holds photo links (here: the public
+  // PAT ke-41 highlights on MBS's Facebook page). Added once, on the live site only.
+  if (env.NODE_ENV === 'production') {
+    const seedDir = path.join(__dirname, '..', 'seed');
+    for (const f of fs.readdirSync(seedDir).filter((n) => /^galeri-pat\d+\.txt$/.test(n))) {
+      const num = Number(f.match(/\d+/)[0]);
+      const key = `galeri-seed:${f}`;
+      const pat = db.prepare('SELECT id FROM pats WHERE number = ?').get(num);
+      if (!pat || db.prepare('SELECT 1 FROM settings WHERE key = ?').get(key)) continue;
+      const r = gallery.addLinks(pat.id, fs.readFileSync(path.join(seedDir, f), 'utf8'));
+      db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(key, JSON.stringify(r));
+      console.log(`[galeri] ${f}: ${r.added} foto ditambah`);
+    }
+  }
   const photoUpload = multer({
     dest: incoming,
     limits: { fileSize: 30 * 1024 * 1024, files: 100 },
