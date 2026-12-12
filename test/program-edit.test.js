@@ -38,3 +38,45 @@ test('admin edits a program; slug and QR secret stay', async () => {
     assert.equal(after.checkin_secret, before.checkin_secret);
   } finally { server.close(); }
 });
+
+test('admin uploads, replaces and removes a program poster', async () => {
+  const db = openDb(':memory:');
+  const admin = auth.createMember(db, { name: 'Urus Setia', email: 'u@contoh.com', password: 'admin1234', role: 'admin' });
+  const server = createApp(db).listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const cookie = `mbs_sid=${auth.createSession(db, admin)}`;
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 1)]);
+  const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(40, 2)]);
+  const fields = { title: 'Karnival Belia', description: 'Jom!', location: 'Klang', starts_at: '2026-12-27T09:00', ends_at: '2026-12-27T17:00', points: '10', status: 'published' };
+  const post = (url, extra = {}, file) => {
+    const fd = new FormData();
+    for (const [k, v] of Object.entries({ ...fields, ...extra })) fd.append(k, v);
+    if (file) fd.append('poster', new Blob([file.buf], { type: file.type }), file.name);
+    return fetch(base + url, { method: 'POST', body: fd, redirect: 'manual', headers: { cookie } });
+  };
+  try {
+    let r = await post('/admin/program/baru', {}, { buf: Buffer.from('bukan gambar'), type: 'image/png', name: 'x.png' });
+    assert.equal(r.status, 400);
+    assert.match(await r.text(), /JPG, PNG atau WebP/);
+    assert.equal(svc.listPrograms(db, { includeAll: true }).length, 0);
+
+    r = await post('/admin/program/baru', {}, { buf: png, type: 'image/png', name: 'poster.png' });
+    assert.equal(r.status, 302);
+    const id = Number(r.headers.get('location').match(/program\/(\d+)/)[1]);
+    r = await fetch(`${base}/program/${id}/poster`);
+    assert.equal(r.headers.get('content-type'), 'image/png');
+    assert.deepEqual(Buffer.from(await r.arrayBuffer()), png);
+    const p = svc.getProgram(db, id);
+    assert.match(await (await fetch(`${base}/program/${p.slug}`)).text(), /\/poster\?v=/);
+    assert.match(await (await fetch(`${base}/program`)).text(), /class="poster"/);
+
+    r = await post(`/admin/program/${id}/sunting`, {}, { buf: jpg, type: 'image/jpeg', name: 'baru.jpg' });
+    assert.equal(r.status, 302);
+    assert.equal((await fetch(`${base}/program/${id}/poster`)).headers.get('content-type'), 'image/jpeg');
+    r = await post(`/admin/program/${id}/sunting`, { description: 'Tanpa poster baru' });
+    assert.equal(r.status, 302);
+    assert.equal((await fetch(`${base}/program/${id}/poster`)).status, 200); // no file = keep poster
+    r = await post(`/admin/program/${id}/sunting`, { remove_poster: '1' });
+    assert.equal((await fetch(`${base}/program/${id}/poster`)).status, 404);
+  } finally { server.close(); }
+});

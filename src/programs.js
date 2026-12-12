@@ -59,17 +59,39 @@ function updateProgram(db, id, p) {
   });
 }
 
+// ---------- Poster ----------
+const POSTER_MAX = 5 * 1024 * 1024;
+// Trust the file's first bytes, not its name or the browser's type.
+function imageType(buf) {
+  if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  if (buf.length > 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (buf.length > 12 && buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+function setPoster(db, programId, buf) {
+  const mime = imageType(buf);
+  if (!mime) throw new UserError('Poster mesti gambar JPG, PNG atau WebP.');
+  if (buf.length > POSTER_MAX) throw new UserError('Poster terlalu besar (had 5 MB).');
+  db.prepare(`INSERT INTO program_posters (program_id, mime, data) VALUES (?,?,?)
+    ON CONFLICT(program_id) DO UPDATE SET mime = excluded.mime, data = excluded.data,
+    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')`).run(programId, mime, buf);
+}
+const posterOk = (buf) => !!imageType(buf);
+const removePoster = (db, programId) => db.prepare('DELETE FROM program_posters WHERE program_id = ?').run(programId);
+const getPoster = (db, programId) => db.prepare('SELECT mime, data, updated_at FROM program_posters WHERE program_id = ?').get(programId) || null;
+
+const POSTER_SQL = `(SELECT updated_at FROM program_posters pp WHERE pp.program_id = p.id) AS poster_at`;
 const COUNT_SQL = `(SELECT COUNT(*) FROM registrations r WHERE r.program_id = p.id AND r.status != 'cancelled')`;
 
 function listPrograms(db, { includeAll = false, nowIso = new Date().toISOString() } = {}) {
   const where = includeAll ? '1=1' : `p.status = 'published' AND p.ends_at >= ?`;
-  const stmt = db.prepare(`SELECT p.*, ${COUNT_SQL} AS registered FROM programs p WHERE ${where} ORDER BY p.starts_at`);
+  const stmt = db.prepare(`SELECT p.*, ${COUNT_SQL} AS registered, ${POSTER_SQL} FROM programs p WHERE ${where} ORDER BY p.starts_at`);
   return includeAll ? stmt.all() : stmt.all(nowIso);
 }
 
 function getProgram(db, idOrSlug) {
   const col = /^\d+$/.test(String(idOrSlug)) ? 'id' : 'slug';
-  return db.prepare(`SELECT p.*, ${COUNT_SQL} AS registered, d.name AS district_name
+  return db.prepare(`SELECT p.*, ${COUNT_SQL} AS registered, ${POSTER_SQL}, d.name AS district_name
     FROM programs p LEFT JOIN districts d ON d.id = p.district_id WHERE p.${col} = ?`).get(idOrSlug) || null;
 }
 
@@ -174,6 +196,6 @@ function attendees(db, programId) {
 }
 
 module.exports = {
-  createProgram, updateProgram, listPrograms, getProgram, getRegistration, isFull, register, cancelRegistration,
+  createProgram, updateProgram, setPoster, removePoster, posterOk, getPoster, POSTER_MAX, listPrograms, getProgram, getRegistration, isFull, register, cancelRegistration,
   checkIn, manualCheckIn, awardPoints, pointsBalance, pointsHistory, myRegistrations, attendees,
 };
