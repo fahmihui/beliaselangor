@@ -63,13 +63,13 @@ const safeNext = (n) => (typeof n === 'string' && n.startsWith('/') && !n.starts
 
 // Seeds PAT ke-42 (current) and ke-41 on a fresh install.
 function ensurePats(db, env = process.env) {
-  // PAT ke-41 was held on 19 Dec 2025 (date of its photos, confirmed by MBS).
-  db.prepare("UPDATE pats SET date = '2025-12-19' WHERE number = 41 AND date = ''").run();
+  // PAT ke-41 was held on 21 Dec 2025 (MBS, 2026-12-12).
+  db.prepare("UPDATE pats SET date = '2025-12-21' WHERE number = 41 AND date IN ('', '2025-12-19')").run();
   if (db.prepare('SELECT 1 FROM pats LIMIT 1').get()) return;
   const ins = db.prepare('INSERT INTO pats (number, year, report_year, date, venue, folder_id, is_current) VALUES (?,?,?,?,?,?,?)');
   ins.run(42, 2026, 2025, '2026-12-19', 'Dewan Bunga Lili, Alam Budiman, Seksyen U10, Shah Alam',
     env.PAT42_FOLDER_ID ?? '1PwD39kSowipllT_ek8HkMN1U_mD3XBLM', 1);
-  ins.run(41, 2025, 2024, '2025-12-19', '', env.PAT41_FOLDER_ID ?? '1m268wgzO7gPS-AWsMYRpShnI6AIFlAVo', 0);
+  ins.run(41, 2025, 2024, '2025-12-21', '', env.PAT41_FOLDER_ID ?? '1m268wgzO7gPS-AWsMYRpShnI6AIFlAVo', 0);
 }
 
 // drive: from drive.js (null = not configured). syncMs: automatic sync interval (0 = off).
@@ -351,7 +351,7 @@ ${d.downloadable ? `<a class="btn sm ghost" href="/d/${d.id}/pdf">Buka PDF (bole
 <div style="max-width:900px;margin:auto">${imgs}</div>` });
   });
 
-  // ---------- photo gallery (signed in) ----------
+  // ---------- photo gallery (public) ----------
   const fmtTaken = (iso) => {
     if (!iso) return '';
     const d = new Date(Date.parse(iso) + 8 * 3600e3);
@@ -359,7 +359,7 @@ ${d.downloadable ? `<a class="btn sm ghost" href="/d/${d.id}/pdf">Buka PDF (bole
     return `${fmtDay(d.toISOString().slice(0, 10))}, ${h % 12 || 12}:${m} ${h < 12 ? 'PG' : 'PTG'}`;
   };
 
-  app.get('/galeri', requireLogin, (req, res) => {
+  app.get('/galeri', (req, res) => {
     const counts = gallery.counts();
     const pats = db.prepare('SELECT * FROM pats ORDER BY number DESC').all().filter((p) => counts[p.id]);
     const cards = pats.map((p) => {
@@ -371,7 +371,7 @@ ${d.downloadable ? `<a class="btn sm ghost" href="/d/${d.id}/pdf">Buka PDF (bole
 ${cards ? `<div class="grid">${cards}</div>` : '<div class="panel"><p>Belum ada foto.</p></div>'}` });
   });
 
-  app.get('/pat/:number/galeri', requireLogin, (req, res) => {
+  app.get('/pat/:number/galeri', (req, res) => {
     const pat = db.prepare('SELECT * FROM pats WHERE number = ?').get(Number(req.params.number));
     if (!pat) return page(req, res, { title: 'Tiada', body: '<h1>PAT tidak dijumpai</h1>', status: 404 });
     const photos = gallery.list(pat.id);
@@ -380,7 +380,7 @@ data-cap="${esc(fmtTaken(ph.taken))}"${ph.source.startsWith('drive:') ? ` data-a
 aria-label="Buka foto ${i + 1}"><img loading="lazy" src="/g/${ph.id}/t.webp" alt="Foto ${i + 1}, ${esc(patLabel(pat))}" width="${Math.round((ph.w * 480) / Math.max(ph.w, ph.h, 1))}" height="${Math.round((ph.h * 480) / Math.max(ph.w, ph.h, 1))}"></button>`).join('');
     page(req, res, { title: `Galeri ${patLabel(pat)}`, active: 'galeri', extraHead: GALLERY_CSS, body: `<p class="eyebrow">Galeri · ${patLabel(pat)}${pat.date ? ` · ${esc(fmtDay(pat.date))}` : ''}</p>
 <h1>Foto ${patLabel(pat)}</h1><p class="muted">${photos.length} foto. Ketik foto untuk paparan besar.</p>
-<p><a class="btn sm ghost" href="/pat/${pat.number}">Dokumen ${patLabel(pat)}</a></p>
+<p><a class="btn sm ghost" href="/pat/${pat.number}">Dokumen ${patLabel(pat)}${req.user ? '' : ' (log masuk)'}</a></p>
 ${photos.length ? `<div class="gal">${items}</div>` : '<div class="panel"><p>Belum ada foto.</p></div>'}
 <div id="lb" hidden role="dialog" aria-modal="true" aria-label="Paparan foto"><div class="lb-bar"><span id="lb-n"></span><span id="lb-cap" class="muted"></span>
 <a id="lb-asal" class="btn sm ghost" target="_blank" rel="noopener">Muat turun asal</a><button class="sm ghost" id="lb-close">Tutup</button></div>
@@ -388,12 +388,12 @@ ${photos.length ? `<div class="gal">${items}</div>` : '<div class="panel"><p>Bel
 <script src="/galeri.js"></script>` });
   });
 
-  app.get('/g/:id/:kind', requireLogin, (req, res) => {
+  app.get('/g/:id/:kind', (req, res) => {
     const kind = String(req.params.kind).replace(/\.webp$/, '');
     if (!['b', 't'].includes(kind)) return res.status(404).end();
     const ph = db.prepare("SELECT id FROM photos WHERE id = ? AND status = 'sedia'").get(Number(req.params.id));
     if (!ph) return res.status(404).end();
-    res.set('Cache-Control', 'private, max-age=604800').type('image/webp')
+    res.set('Cache-Control', 'public, max-age=604800').type('image/webp')
       .sendFile(gallery.file(ph.id, kind), (e) => e && !res.headersSent && res.status(404).end());
   });
 
