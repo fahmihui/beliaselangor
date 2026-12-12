@@ -169,3 +169,44 @@ test('admin: upload a PDF and add one from a Drive link (no Google key)', async 
     assert.match(html, /Notis PAT Kali ke-42/, 'Notis shows under Dokumen utama');
   } finally { server.close(); }
 });
+
+test('gallery: Drive photo links and uploads become a members-only gallery', async () => {
+  const { createCanvas } = require('@napi-rs/canvas');
+  const { takenFromName } = require('../src/gallery');
+  assert.equal(takenFromName('20251219_020947230_iOS.jpg'), '2025-12-19T02:09:47.000Z');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'laporan-gal-'));
+  const db = openDb(':memory:');
+  const c = createCanvas(900, 600); c.getContext('2d').fillRect(0, 0, 900, 600);
+  const jpg = await c.encode('jpeg', 80);
+  const fetchImpl = async (url) => {
+    if (/id=1BadBadBadBadBadBadBadBadBad/.test(url)) return new Response('<html>login</html>');
+    return new Response(jpg, { headers: { 'content-disposition': 'attachment; filename="20251219_020947230_iOS.jpg"' } });
+  };
+  const app = createApp(db, { env: { BASE_URL: BASE, SSO_SECRET: SECRET, PAT42_FOLDER_ID: '', PAT41_FOLDER_ID: '' }, cache: path.join(dir, 'cache'), render: fakeRender, fetchImpl });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const t = sso.sign({ sub: 1, email: 'urusetia@beliaselangor.com', name: 'U', role: 'admin', aud: BASE, exp: Math.floor(Date.now() / 1000) + 60, jti: 'g1' }, SECRET);
+    const cookie = (await fetch(`${base}/sso/kembali?ticket=${encodeURIComponent(t)}`, { redirect: 'manual' })).headers.get('set-cookie').split(';')[0];
+    const pat = db.prepare('SELECT id FROM pats WHERE number = 41').get();
+    const links = ['https://drive.google.com/file/d/1GoodGoodGoodGoodGoodGoodGo/view?usp=drivesdk', 'https://drive.google.com/file/d/1BadBadBadBadBadBadBadBadBad/view', 'bukan-pautan'].join('\n');
+    let r = await fetch(`${base}/admin/galeri/${pat.id}/pautan`, { method: 'POST', headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' }, body: 'pautan=' + encodeURIComponent(links), redirect: 'manual' });
+    assert.equal(r.headers.get('location'), `/admin/galeri/${pat.id}?m=photos`);
+    const fd = new FormData();
+    fd.append('foto', new Blob([await c.encode('png')], { type: 'image/png' }), 'pentas.png');
+    r = await fetch(`${base}/admin/galeri/${pat.id}/muat-naik`, { method: 'POST', body: fd, headers: { cookie }, redirect: 'manual' });
+    assert.equal(r.headers.get('location'), `/admin/galeri/${pat.id}?m=photos`);
+    await app.galleryIdle();
+    const rows = db.prepare('SELECT status, w, h, taken FROM photos ORDER BY id').all().map((x) => ({ ...x }));
+    assert.equal(rows.length, 3);
+    assert.deepEqual(rows[0], { status: 'sedia', w: 900, h: 600, taken: '2025-12-19T02:09:47.000Z' });
+    assert.equal(rows[1].status, 'ralat');
+    assert.equal(rows[2].status, 'sedia');
+    const html = await (await fetch(`${base}/pat/41/galeri`, { headers: { cookie } })).text();
+    assert.match(html, /2 foto/);
+    assert.match(html, /19 Disember 2025, 10:09 PG/, 'time shown in Malaysia time');
+    const ok = await fetch(`${base}/g/1/t.webp`, { headers: { cookie } });
+    assert.equal(ok.headers.get('content-type'), 'image/webp');
+    assert.equal((await fetch(`${base}/g/1/t.webp`, { redirect: 'manual' })).status, 302, 'signed-out visitors are sent to sign in');
+  } finally { server.close(); }
+});
