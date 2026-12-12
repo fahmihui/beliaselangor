@@ -16,16 +16,16 @@ test('admin edits a program; slug and QR secret stay', async () => {
   const base = `http://127.0.0.1:${server.address().port}`;
   const cookie = `mbs_sid=${auth.createSession(db, admin)}`;
   try {
-    let r = await fetch(`${base}/admin/program/${id}/sunting`, { headers: { cookie } });
+    let r = await fetch(`${base}/admin/program/${id}/kemaskini`, { headers: { cookie } });
     const html = await r.text();
-    assert.match(html, /Sunting program/);
+    assert.match(html, /Kemaskini program/);
     assert.match(html, /value="2026-12-20T09:00"/); // 01:00 UTC shown as 9:00 Malaysia time
     assert.match(html, />Lama</);
-    r = await fetch(`${base}/admin/program/${id}/sunting`, form(cookie, { title: 'Bengkel Media Sosial', description: 'Penerangan baru', location: 'Shah Alam',
+    r = await fetch(`${base}/admin/program/${id}/kemaskini`, form(cookie, { title: 'Bengkel Media Sosial', description: 'Penerangan baru', location: 'Shah Alam',
       starts_at: '2026-12-20T10:00', ends_at: '2026-12-20T09:00', points: '15', status: 'published' }));
     assert.equal(r.status, 400);
     assert.match(await r.text(), /Penerangan baru/); // form keeps what was typed
-    r = await fetch(`${base}/admin/program/${id}/sunting`, form(cookie, { title: 'Bengkel Media Sosial', description: 'Penerangan baru', location: 'Shah Alam',
+    r = await fetch(`${base}/admin/program/${id}/kemaskini`, form(cookie, { title: 'Bengkel Media Sosial', description: 'Penerangan baru', location: 'Shah Alam',
       starts_at: '2026-12-20T10:00', ends_at: '2026-12-20T13:00', points: '15', status: 'published', interests: 'sukan' }));
     assert.equal(r.status, 302);
     assert.equal(r.headers.get('location'), `/admin/program/${id}?m=updated`);
@@ -70,13 +70,13 @@ test('admin uploads, replaces and removes a program poster', async () => {
     assert.match(await (await fetch(`${base}/program/${p.slug}`)).text(), /\/poster\?v=/);
     assert.match(await (await fetch(`${base}/program`)).text(), /class="poster"/);
 
-    r = await post(`/admin/program/${id}/sunting`, {}, { buf: jpg, type: 'image/jpeg', name: 'baru.jpg' });
+    r = await post(`/admin/program/${id}/kemaskini`, {}, { buf: jpg, type: 'image/jpeg', name: 'baru.jpg' });
     assert.equal(r.status, 302);
     assert.equal((await fetch(`${base}/program/${id}/poster`)).headers.get('content-type'), 'image/jpeg');
-    r = await post(`/admin/program/${id}/sunting`, { description: 'Tanpa poster baru' });
+    r = await post(`/admin/program/${id}/kemaskini`, { description: 'Tanpa poster baru' });
     assert.equal(r.status, 302);
     assert.equal((await fetch(`${base}/program/${id}/poster`)).status, 200); // no file = keep poster
-    r = await post(`/admin/program/${id}/sunting`, { remove_poster: '1' });
+    r = await post(`/admin/program/${id}/kemaskini`, { remove_poster: '1' });
     assert.equal((await fetch(`${base}/program/${id}/poster`)).status, 404);
   } finally { server.close(); }
 });

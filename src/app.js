@@ -703,11 +703,11 @@ ${action}<p class="small muted">Ahli pasukan mendapat +${R.approvedTeam} mata bi
     render(req, res, 'Admin', `<p class="eyebrow">Papan pentadbir</p><h1>Urus program</h1><p class="row"><a class="btn" href="/admin/program/baru">+ Program baru</a><a class="btn secondary" href="/admin/ahli">Senarai ahli</a><a class="btn secondary" href="/admin/moderasi">Moderasi forum (${forum.pendingCount(db)})</a><a class="btn secondary" href="/admin/inisiatif">Inisiatif</a></p>
 <div class="card"><table><tr><th>Program</th><th>Tarikh</th><th>Status</th><th>Daftar</th><th></th></tr>
 ${list.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}</td><td>${esc(p.status)}</td>
-<td>${p.registered}${p.capacity != null ? `/${p.capacity}` : ''}</td><td><a href="/admin/program/${p.id}">Urus</a> · <a href="/admin/program/${p.id}/sunting">Sunting</a></td></tr>`).join('')}</table></div>`);
+<td>${p.registered}${p.capacity != null ? `/${p.capacity}` : ''}</td><td><a href="/admin/program/${p.id}">Urus</a> · <a href="/admin/program/${p.id}/kemaskini">Kemaskini</a></td></tr>`).join('')}</table></div>`);
   });
 
   // v.id set = editing an existing program.
-  const programForm = (v = {}) => `<div class="card"><h2>${v.id ? 'Sunting program' : 'Program baru'}</h2><form class="stack" method="post" enctype="multipart/form-data" action="${v.id ? `/admin/program/${v.id}/sunting` : '/admin/program/baru'}">
+  const programForm = (v = {}) => `<div class="card"><h2>${v.id ? 'Kemaskini program' : 'Program baru'}</h2><form class="stack" method="post" enctype="multipart/form-data" action="${v.id ? `/admin/program/${v.id}/kemaskini` : '/admin/program/baru'}">
 <label>Tajuk<input name="title" required value="${esc(v.title)}"></label>
 <label>Penerangan<textarea name="description" rows="5">${esc(v.description)}</textarea></label>
 <label>Lokasi<input name="location" value="${esc(v.location)}"></label>
@@ -766,12 +766,12 @@ ${v.id ? '<p class="hint" style="margin:0">Pautan program dan kod QR kekal sama.
     }
   }));
 
-  app.get('/admin/program/:id/sunting', (req, res) => {
+  app.get('/admin/program/:id/kemaskini', (req, res) => {
     const p = svc.getProgram(db, req.params.id);
     if (!p) return render(req, res, 'Tidak dijumpai', '<p>Program tidak dijumpai.</p>', null, 404);
-    render(req, res, 'Sunting program', programForm(programValues(p)));
+    render(req, res, 'Kemaskini program', programForm(programValues(p)));
   });
-  app.post('/admin/program/:id/sunting', withPoster((req, res) => {
+  app.post('/admin/program/:id/kemaskini', withPoster((req, res) => {
     const p = svc.getProgram(db, req.params.id);
     if (!p) return render(req, res, 'Tidak dijumpai', '<p>Program tidak dijumpai.</p>', null, 404);
     try {
@@ -782,7 +782,7 @@ ${v.id ? '<p class="hint" style="margin:0">Pautan program dan kod QR kekal sama.
       res.redirect(`/admin/program/${p.id}?m=updated`);
     } catch (e) {
       if (!(e instanceof auth.UserError)) throw e;
-      render(req, res, 'Sunting program', programForm({ ...req.body, id: p.id, poster_at: p.poster_at }), err(e.message), 400);
+      render(req, res, 'Kemaskini program', programForm({ ...req.body, id: p.id, poster_at: p.poster_at }), err(e.message), 400);
     }
   }));
 
@@ -793,7 +793,7 @@ ${v.id ? '<p class="hint" style="margin:0">Pautan program dan kod QR kekal sama.
     const attended = people.filter((a) => a.status === 'attended').length;
     render(req, res, p.title, `<h1>${esc(p.title)}</h1>
 <p><a class="btn" href="/admin/program/${p.id}/qr" target="_blank">Buka skrin QR daftar masuk</a>
-<a class="btn secondary" href="/admin/program/${p.id}/sunting">Sunting program</a>
+<a class="btn secondary" href="/admin/program/${p.id}/kemaskini">Kemaskini program</a>
 <a class="btn secondary" href="/admin/program/${p.id}/peserta.csv">Muat turun senarai (CSV)</a>
 <a class="btn secondary" href="/program/${esc(p.slug)}">Halaman awam</a></p>
 <div class="card"><strong>${people.length}</strong> berdaftar · <strong>${attended}</strong> hadir · ${p.points} mata setiap peserta
