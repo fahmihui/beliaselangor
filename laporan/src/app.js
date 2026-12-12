@@ -43,11 +43,15 @@ const GALLERY_CSS = `<style>
 #lb-n{font-weight:800;color:var(--amber)}#lb-cap{margin-right:auto;font-size:14px}
 .lb-nav{position:absolute;top:50%;transform:translateY(-50%);width:56px;height:72px;font-size:40px;line-height:1;border-radius:12px;background:rgba(88,21,20,.85);color:var(--white);border:2px solid var(--brick)}
 #lb-prev{left:8px}#lb-next{right:8px}
+.gprev{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.gprev a{display:block;border-radius:12px;overflow:hidden;background:var(--brick);min-height:44px}
+.gprev img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}
+.gprev a:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
 .gadm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
 .gadm{background:var(--brick);border-radius:12px;padding:8px;display:grid;gap:6px;min-width:0;overflow-wrap:anywhere}
 .gadm img,.gph-wait{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px}
 .gph-wait{display:flex;align-items:center;justify-content:center;background:var(--maroon);font-size:14px;text-align:center;padding:6px}
-@media(max-width:560px){.gal{columns:2 140px;column-gap:8px}.gph{margin-bottom:8px}.lb-nav{width:44px;height:60px;font-size:32px}}
+@media(max-width:560px){.gprev{grid-template-columns:repeat(2,1fr);gap:8px}.gal{columns:2 140px;column-gap:8px}.gph{margin-bottom:8px}.lb-nav{width:44px;height:60px;font-size:32px}}
 </style>`;
 
 function parseCookies(header = '') {
@@ -211,6 +215,19 @@ function createApp(db, {
 <span class="num">${patLabel(p)}</span><b>Penyata Tahunan ${p.report_year}</b><br><span class="muted">${p.date ? esc(fmtDay(p.date)) : `Tahun ${p.year}`}${gallery.counts()[p.id] ? ` · ${gallery.counts()[p.id]} foto` : ''}</span></a>`).join('')}</div>`
     : '<p class="muted">Belum ada laporan terdahulu.</p>');
 
+  // Ten photos spread across the newest PAT gallery, for the bottom of Laman Utama.
+  const galleryPreview = () => {
+    const counts = gallery.counts();
+    const pat = db.prepare('SELECT * FROM pats ORDER BY number DESC').all().find((p) => counts[p.id]);
+    if (!pat) return '';
+    const all = gallery.list(pat.id);
+    const step = all.length / Math.min(10, all.length);
+    const pick = Array.from({ length: Math.min(10, all.length) }, (_, i) => all[Math.floor(i * step)]);
+    return `<section style="margin-top:22px"><h2>Galeri ${patLabel(pat)}</h2>
+<div class="gprev">${pick.map((ph, i) => `<a href="/pat/${pat.number}/galeri#foto-${all.indexOf(ph) + 1}"><img loading="lazy" src="/g/${ph.id}/t.webp" alt="Foto ${i + 1}, ${esc(patLabel(pat))}"></a>`).join('')}</div>
+<p style="margin-top:14px"><a class="btn ghost" href="/pat/${pat.number}/galeri">Lihat semua ${all.length} foto</a></p></section>`;
+  };
+
   app.get('/', (req, res) => {
     const pat = currentPat();
     const docs = pat ? docsOf(pat.id).filter((d) => d.status === 'sedia') : [];
@@ -231,8 +248,9 @@ ${quick.length ? `<section style="margin-bottom:22px"><h2>Dokumen utama</h2><div
 <section style="margin-bottom:22px"><h2>Laporan PAT Terdahulu</h2>${pastCards(pastPats())}
 <p style="margin-top:12px"><a href="/arkib">Lihat semua dalam Arkib</a></p></section>
 <section class="panel"><h2 class="amber">Dashboard Program Tahunan</h2><p>Ringkasan program dan aktiviti MBS sepanjang tahun, mengikut bulan, kategori dan daerah.</p>
-<a class="btn" href="/dashboard">Buka Dashboard</a></section>`;
-    page(req, res, { title: 'Laman Utama', body, active: 'utama' });
+<a class="btn" href="/dashboard">Buka Dashboard</a></section>
+${galleryPreview()}`;
+    page(req, res, { title: 'Laman Utama', body, active: 'utama', extraHead: GALLERY_CSS });
   });
 
   app.get('/dashboard', (req, res) => {

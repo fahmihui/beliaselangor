@@ -212,5 +212,9 @@ test('gallery: Drive photo links and uploads become a public gallery', async () 
     assert.equal((await fetch(`${base}/g/1/t.webp`)).status, 200, 'gallery photos are public');
     assert.match(await (await fetch(`${base}/pat/41/galeri`)).text(), /3 foto/, 'gallery page is public');
     assert.equal(db.prepare('SELECT date FROM pats WHERE number = 41').get().date, '2025-12-21');
+    const home = await (await fetch(`${base}/`)).text();
+    assert.match(home, /Galeri PAT Kali ke-41/, 'Laman Utama shows the gallery preview');
+    assert.equal((home.match(/class="gprev"/g) || []).length, 1);
+    assert.match(home, /Lihat semua 3 foto/);
   } finally { server.close(); }
 });
