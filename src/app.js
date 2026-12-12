@@ -12,6 +12,7 @@ const board = require('./leaderboard');
 const { currentToken, issueTicket, verifyToken, WINDOW_SECONDS } = require('./checkin');
 const { esc, fmtDate, layout, programCard, initials } = require('./views');
 const avatars = require('./avatars');
+const sso = require('./sso');
 
 // Fixed flash messages, picked by code in the query string, so the URL can't
 // be used to put arbitrary text on our page.
@@ -223,6 +224,16 @@ ${profileFields(values, { signup: true })}
     if (!m) return render(req, res, 'Log masuk', loginForm(next, req.body), err('E-mel / nama pengguna atau kata laluan salah.'), 401);
     auth.setSessionCookie(res, auth.createSession(db, m.id), req.secure);
     res.redirect(next);
+  });
+
+  // Sign-in for laporan.beliaselangor.com with the ahli account (src/sso.js).
+  app.get('/sso', (req, res) => {
+    const secret = process.env.SSO_SECRET;
+    const back = sso.checkReturn(req.query.return);
+    if (!secret || !back) return render(req, res, 'Log masuk', '<p>Pautan log masuk tidak sah.</p>', null, 400);
+    if (!req.member) return res.redirect(`/log-masuk?next=${encodeURIComponent(req.originalUrl)}`);
+    back.searchParams.set('ticket', sso.issueTicket(req.member, secret, back.origin));
+    res.set('Cache-Control', 'no-store').redirect(back.toString());
   });
 
   app.post('/log-keluar', (req, res) => {

@@ -1,0 +1,419 @@
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const express = require('express');
+const sso = require('./sso');
+const { SECTIONS } = require('./sections');
+const { syncAll, pdfPath, pagesDir, cacheDir } = require('./sync');
+const dashboard = require('./dashboard');
+const { esc, fmtDay, fmtTime, todayMyt, layout } = require('./views');
+
+const SESSION_DAYS = 14;
+const COOKIE = 'lp_sid';
+
+const FLASH = {
+  out: ['ok', 'Anda telah log keluar.'],
+  synced: ['ok', 'Segerak dengan Google Drive selesai.'],
+  syncing: ['ok', 'Segerak sedang berjalan. Muat semula halaman ini sebentar lagi.'],
+  saved: ['ok', 'Disimpan.'],
+  imported: ['ok', 'Data program diimport.'],
+  badlogin: ['err', 'Log masuk tidak berjaya. Sila cuba lagi.'],
+};
+
+function parseCookies(header = '') {
+  const out = {};
+  for (const part of header.split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+}
+
+const safeNext = (n) => (typeof n === 'string' && n.startsWith('/') && !n.startsWith('//') && !n.startsWith('/\\') ? n : '/dokumen');
+
+// Seeds PAT ke-42 (current) and ke-41 on a fresh install.
+function ensurePats(db, env = process.env) {
+  if (db.prepare('SELECT 1 FROM pats LIMIT 1').get()) return;
+  const ins = db.prepare('INSERT INTO pats (number, year, report_year, date, venue, folder_id, is_current) VALUES (?,?,?,?,?,?,?)');
+  ins.run(42, 2026, 2025, '2026-12-19', 'Dewan Bunga Lili, Alam Budiman, Seksyen U10, Shah Alam',
+    env.PAT42_FOLDER_ID ?? '1PwD39kSowipllT_ek8HkMN1U_mD3XBLM', 1);
+  ins.run(41, 2025, 2024, '', '', env.PAT41_FOLDER_ID ?? '1m268wgzO7gPS-AWsMYRpShnI6AIFlAVo', 0);
+}
+
+// drive: from drive.js (null = not configured). syncMs: automatic sync interval (0 = off).
+function createApp(db, {
+  drive = null, env = process.env, syncMs = 0, cache = cacheDir(env), render,
+} = {}) {
+  const baseUrl = (env.BASE_URL || 'http://localhost:3000').replace(/\/$/, '');
+  const ahliUrl = (env.AHLI_URL || 'https://ahli.beliaselangor.com').replace(/\/$/, '');
+  const adminEmails = new Set(String(env.ADMIN_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean));
+  const syncOpts = { cache, ...(render ? { render } : {}) };
+  ensurePats(db, env);
+  dashboard.seed(db);
+
+  if (syncMs > 0 && drive) {
+    const run = () => syncAll(db, drive, syncOpts).catch((e) => console.error('[sync]', e));
+    setTimeout(run, 5e3).unref();
+    setInterval(run, syncMs).unref();
+  }
+
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+  app.use((req, res, next) => { res.set('X-Robots-Tag', 'noindex, nofollow'); next(); });
+  app.use(express.static(path.join(__dirname, '..', 'public'), { maxAge: '7d' }));
+  app.get('/vendor/page-flip.js', (req, res) => res.set('Cache-Control', 'public, max-age=604800')
+    .sendFile(require.resolve('page-flip/dist/js/page-flip.browser.js')));
+  app.use(express.urlencoded({ extended: false, limit: '2mb' }));
+
+  // Forms post only from this site.
+  app.use((req, res, next) => {
+    if (req.method === 'POST' && req.headers.origin && req.headers.origin !== new URL(baseUrl).origin) return res.status(403).send('Forbidden');
+    next();
+  });
+
+  const findSession = db.prepare('SELECT * FROM sessions WHERE id = ? AND expires_at > ?');
+  const isDelegate = db.prepare('SELECT 1 FROM delegates WHERE email = ?');
+  app.use((req, res, next) => {
+    const sid = parseCookies(req.headers.cookie)[COOKIE];
+    const s = sid ? findSession.get(sid, new Date().toISOString()) : null;
+    req.user = s ? { id: s.member_id, name: s.name, email: s.email, role: s.role, sid } : null;
+    if (req.user) {
+      req.user.isAdmin = s.role === 'admin' || adminEmails.has(s.email.toLowerCase());
+      req.user.isDelegate = !!isDelegate.get(s.email);
+    }
+    next();
+  });
+
+  const page = (req, res, { title, body, active, status = 200, flash, extraHead, bodyClass }) => {
+    const f = flash || (FLASH[req.query.m] && { type: FLASH[req.query.m][0], msg: FLASH[req.query.m][1] });
+    res.status(status).type('html').send(layout({ title, user: req.user, body, flash: f, active, isAdmin: req.user?.isAdmin, extraHead, bodyClass }));
+  };
+  const requireLogin = (req, res, next) => (req.user ? next() : res.redirect(`/log-masuk?next=${encodeURIComponent(req.originalUrl)}`));
+  const requireAdmin = (req, res, next) => (req.user?.isAdmin ? next()
+    : page(req, res, { title: 'Tiada akses', body: '<h1>Tiada akses</h1><p>Halaman ini untuk Urusetia sahaja.</p>', status: 403 }));
+  const canRead = (user, doc) => !!user && (!doc.restricted || user.isAdmin || user.isDelegate);
+
+  const currentPat = () => db.prepare('SELECT * FROM pats WHERE is_current = 1 ORDER BY number DESC').get()
+    || db.prepare('SELECT * FROM pats ORDER BY number DESC').get();
+  const pastPats = () => db.prepare('SELECT * FROM pats WHERE is_current = 0 ORDER BY number DESC').all();
+  const docsOf = (patId) => db.prepare('SELECT * FROM documents WHERE pat_id = ? ORDER BY sort_key').all(patId);
+  const firstPage = (docId) => `/d/${docId}/t/1.webp`;
+
+  // ---------- sign-in with the ahli. account ----------
+  app.get('/log-masuk', (req, res) => {
+    const next = safeNext(req.query.next);
+    if (req.user) return res.redirect(next);
+    const back = `${baseUrl}/sso/kembali?next=${encodeURIComponent(next)}`;
+    res.redirect(`${ahliUrl}/sso?return=${encodeURIComponent(back)}`);
+  });
+
+  const markUsed = (jti, exp) => {
+    db.prepare('DELETE FROM used_tickets WHERE expires_at < ?').run(Math.floor(Date.now() / 1000) - 60);
+    try { db.prepare('INSERT INTO used_tickets (jti, expires_at) VALUES (?, ?)').run(jti, exp); return true; } catch { return false; }
+  };
+
+  app.get('/sso/kembali', (req, res) => {
+    const p = sso.verify(req.query.ticket, env.SSO_SECRET, { audience: new URL(baseUrl).origin, markUsed });
+    if (!p) return res.redirect('/?m=badlogin');
+    const sid = crypto.randomBytes(32).toString('base64url');
+    db.prepare('INSERT INTO sessions (id, member_id, name, email, role, expires_at) VALUES (?,?,?,?,?,?)')
+      .run(sid, p.sub, String(p.name || '').slice(0, 120), String(p.email).toLowerCase(), p.role === 'admin' ? 'admin' : 'member',
+        new Date(Date.now() + SESSION_DAYS * 864e5).toISOString());
+    res.setHeader('Set-Cookie', `${COOKIE}=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${req.secure ? '; Secure' : ''}`);
+    res.redirect(safeNext(req.query.next));
+  });
+
+  app.post('/log-keluar', (req, res) => {
+    if (req.user) db.prepare('DELETE FROM sessions WHERE id = ?').run(req.user.sid);
+    res.setHeader('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+    res.redirect('/?m=out');
+  });
+
+  // ---------- public pages ----------
+  const patLabel = (p) => `PAT Kali ke-${p.number}`;
+  const pastCards = (pats) => (pats.length ? `<div class="grid">${pats.map((p) => `<a class="patcard" href="/pat/${p.number}">
+<span class="num">${patLabel(p)}</span><b>Penyata Tahunan ${p.report_year}</b><br><span class="muted">${p.date ? esc(fmtDay(p.date)) : `Tahun ${p.year}`}</span></a>`).join('')}</div>`
+    : '<p class="muted">Belum ada laporan terdahulu.</p>');
+
+  app.get('/', (req, res) => {
+    const pat = currentPat();
+    const docs = pat ? docsOf(pat.id).filter((d) => d.status === 'sedia') : [];
+    const days = pat?.date ? Math.round((Date.parse(pat.date) - Date.parse(todayMyt())) / 864e5) : null;
+    const quick = [6, 7, 8].map((s) => docs.find((d) => d.section === s)).filter(Boolean);
+    const penyata = docs.find((d) => d.section === 0);
+    const login = req.user ? '' : `<a class="btn" href="/log-masuk?next=/dokumen">Log masuk dengan Akaun Ahli MBS</a>
+<a class="btn ghost" href="${esc(ahliUrl)}/daftar-akaun">Belum ada akaun? Daftar</a>`;
+    const body = `<section class="hero">
+<p class="eyebrow">Portal rasmi dokumen PAT</p>
+<h1>Perhimpunan Agung Tahunan ${pat ? `Kali ke-${pat.number}` : ''}</h1>
+<p class="lead">Majlis Belia Negeri Selangor</p>
+${pat ? `<div class="facts">${pat.date ? `<span>📅 ${esc(fmtDay(pat.date))}</span>` : ''}${pat.venue ? `<span>📍 ${esc(pat.venue)}</span>` : ''}</div>` : ''}
+${days != null && days > 0 ? `<div class="count"><b>${days}</b><span>hari lagi</span></div>` : days === 0 ? '<div class="count"><b>Hari ini</b></div>' : ''}
+<div class="row">${req.user ? `<a class="btn" href="${penyata ? `/d/${penyata.id}` : '/dokumen'}">Baca Penyata Tahunan</a><a class="btn ghost" href="/dokumen">Semua dokumen</a>` : login}</div>
+</section>
+${quick.length ? `<section style="margin-bottom:22px"><h2>Dokumen utama</h2><div class="grid">${quick.map((d) => docCard(d, req.user)).join('')}</div></section>` : ''}
+<section style="margin-bottom:22px"><h2>Laporan PAT Terdahulu</h2>${pastCards(pastPats())}
+<p style="margin-top:12px"><a href="/arkib">Lihat semua dalam Arkib</a></p></section>
+<section class="panel"><h2 class="amber">Dashboard Program Tahunan</h2><p>Ringkasan program dan aktiviti MBS sepanjang tahun, mengikut bulan, kategori dan daerah.</p>
+<a class="btn" href="/dashboard">Buka Dashboard</a></section>`;
+    page(req, res, { title: 'Laman Utama', body, active: 'utama' });
+  });
+
+  app.get('/dashboard', (req, res) => {
+    page(req, res, { title: 'Dashboard', body: dashboard.render(db, Number(req.query.tahun) || 0), active: 'dashboard' });
+  });
+
+  app.get('/arkib', (req, res) => {
+    const pats = db.prepare('SELECT * FROM pats ORDER BY number DESC').all();
+    page(req, res, { title: 'Arkib', active: 'arkib', body: `<p class="eyebrow">Arkib</p><h1>Laporan PAT</h1>
+<p class="muted">Dokumen setiap Perhimpunan Agung Tahunan. Log masuk dengan akaun ahli untuk membaca.</p>${pastCards(pats)}` });
+  });
+
+  // ---------- documents (signed in) ----------
+  function docCard(d, user) {
+    const locked = !canRead(user, d);
+    const tags = [
+      d.pages ? `${d.pages} m/s` : '',
+      d.restricted ? 'Perwakilan sahaja' : '',
+      d.status === 'sedia' && !d.downloadable ? 'Baca sahaja' : '',
+    ].filter(Boolean).map((t) => `<span class="tag">${t}</span>`).join(' ');
+    const inner = `<span class="no">${d.section === 0 ? '★' : String(d.section).padStart(2, '0')}</span>
+<span><h3>${esc(d.title)}</h3><span class="meta">${esc(SECTIONS[d.section])}${d.updated_at ? ` · dikemas kini ${esc(fmtTime(d.updated_at))}` : ''}</span><br>${tags}
+${locked && user ? '<br><span class="meta">🔒 Untuk Para Perwakilan sahaja</span>' : ''}</span>`;
+    return locked && user ? `<div class="doc locked">${inner}</div>` : `<a class="doc" href="/d/${d.id}">${inner}</a>`;
+  }
+
+  function patPage(req, res, pat) {
+    const docs = docsOf(pat.id);
+    const ready = docs.filter((d) => d.status === 'sedia');
+    const body = `<p class="eyebrow">${patLabel(pat)}${pat.date ? ` · ${esc(fmtDay(pat.date))}` : ''}</p>
+<h1>Dokumen PAT ${pat.year}</h1><p class="muted">Penyata Tahunan ${pat.report_year}${pat.venue ? ` · ${esc(pat.venue)}` : ''}</p>
+${ready.length ? `<div class="grid">${ready.map((d) => docCard(d, req.user)).join('')}</div>`
+    : '<div class="panel"><p>Dokumen belum dimuat naik. Sila semak semula nanti.</p></div>'}
+${!req.user.isDelegate && !req.user.isAdmin && ready.some((d) => d.restricted)
+    ? '<p class="muted small" style="margin-top:16px">Dokumen berkunci untuk Para Perwakilan yang didaftarkan oleh Urusetia. Jika anda perwakilan, pastikan Urusetia mempunyai e-mel akaun ahli anda.</p>' : ''}`;
+    page(req, res, { title: `Dokumen ${patLabel(pat)}`, body, active: pat.is_current ? 'dokumen' : 'arkib' });
+  }
+
+  app.get('/dokumen', requireLogin, (req, res) => {
+    const pat = currentPat();
+    if (!pat) return page(req, res, { title: 'Dokumen', body: '<h1>Dokumen</h1><p>Tiada PAT.</p>' });
+    patPage(req, res, pat);
+  });
+
+  app.get('/pat/:number', requireLogin, (req, res) => {
+    const pat = db.prepare('SELECT * FROM pats WHERE number = ?').get(Number(req.params.number));
+    if (!pat) return page(req, res, { title: 'Tiada', body: '<h1>PAT tidak dijumpai</h1>', status: 404 });
+    patPage(req, res, pat);
+  });
+
+  // Loads the document and checks the reader may open it.
+  const loadDoc = (req, res, next) => {
+    const d = db.prepare('SELECT d.*, p.number pat_number FROM documents d JOIN pats p ON p.id = d.pat_id WHERE d.id = ?').get(Number(req.params.id));
+    if (!d || d.status !== 'sedia') return res.status(404).type('text').send('Dokumen tiada.');
+    if (!canRead(req.user, d)) {
+      return page(req, res, { title: 'Perwakilan sahaja', status: 403,
+        body: '<h1>Untuk Para Perwakilan sahaja</h1><p>Dokumen ini hanya untuk Para Perwakilan PAT. Jika anda perwakilan, minta Urusetia mendaftarkan e-mel akaun ahli anda.</p>' });
+    }
+    req.doc = d;
+    next();
+  };
+
+  app.get('/d/:id/:kind/:file', requireLogin, loadDoc, (req, res) => {
+    const m = String(req.params.file).match(/^(\d{1,4})\.webp$/);
+    const n = m ? Number(m[1]) : 0;
+    if (!['p', 't'].includes(req.params.kind) || n < 1 || n > req.doc.pages) return res.status(404).end();
+    const f = path.join(pagesDir(cache, req.doc), `${req.params.kind}-${String(n).padStart(4, '0')}.webp`);
+    res.set('Cache-Control', 'private, max-age=86400').sendFile(f, (e) => e && !res.headersSent && res.status(404).end());
+  });
+
+  app.get('/d/:id/pdf', requireLogin, loadDoc, (req, res) => {
+    if (!req.doc.downloadable) return res.status(403).type('text').send('Dokumen ini tidak boleh dimuat turun.');
+    const name = `${req.doc.title.replace(/[^\w\s.-]+/g, '').trim() || 'dokumen'}.pdf`;
+    res.set('Cache-Control', 'private, max-age=3600');
+    res.set('Content-Disposition', `${req.query.muat ? 'attachment' : 'inline'}; filename="${name}"`);
+    res.type('application/pdf').sendFile(pdfPath(cache, req.doc));
+  });
+
+  const countView = db.prepare(`INSERT INTO doc_views (doc_id, day, views) VALUES (?, ?, 1)
+    ON CONFLICT(doc_id, day) DO UPDATE SET views = views + 1`);
+
+  app.get('/d/:id', requireLogin, loadDoc, (req, res) => {
+    const d = req.doc;
+    countView.run(d.id, todayMyt());
+    let meta = { w: 1400, h: 1980 };
+    try { meta = JSON.parse(fs.readFileSync(path.join(pagesDir(cache, d), 'meta.json'), 'utf8')); } catch { /* default A4 */ }
+    const pagesHtml = Array.from({ length: d.pages }, (_, i) =>
+      `<div class="page" data-n="${i + 1}"><img alt="Muka surat ${i + 1}" data-src="/d/${d.id}/p/${i + 1}.webp" draggable="false"></div>`).join('');
+    const body = `<div class="fb-top"><div><p class="eyebrow">PAT Kali ke-${d.pat_number} · ${esc(SECTIONS[d.section])}</p><h1 class="fb-title">${esc(d.title)}</h1></div>
+<div class="row"><a class="btn sm ghost" href="/d/${d.id}/biasa">Paparan biasa</a>${d.downloadable ? `<a class="btn sm ghost" href="/d/${d.id}/pdf?muat=1">Muat turun PDF</a>` : '<span class="tag">Baca sahaja</span>'}</div></div>
+<div id="fb-wrap"><div id="flipbook" data-pages="${d.pages}" data-w="${meta.w}" data-h="${meta.h}" data-restricted="${d.downloadable ? 0 : 1}">${pagesHtml}</div></div>
+<div class="fb-bar" role="toolbar" aria-label="Kawalan flipbook">
+<button class="sm" id="fb-prev" aria-label="Muka surat sebelum">‹ Sebelum</button>
+<label class="fb-jump">m/s <input id="fb-page" type="number" min="1" max="${d.pages}" value="1" inputmode="numeric"> / ${d.pages}</label>
+<button class="sm" id="fb-next" aria-label="Muka surat seterusnya">Seterusnya ›</button>
+<button class="sm ghost" id="fb-zoom">Zum</button>
+<button class="sm ghost" id="fb-thumbs-btn" aria-expanded="false">Gambar kecil</button>
+</div>
+<div id="fb-thumbs" hidden>${Array.from({ length: d.pages }, (_, i) => `<button class="thumb" data-n="${i + 1}" aria-label="Pergi ke muka surat ${i + 1}"><img loading="lazy" alt="" data-src="/d/${d.id}/t/${i + 1}.webp"><span>${i + 1}</span></button>`).join('')}</div>
+<div id="fb-zoombox" hidden role="dialog" aria-label="Zum muka surat"><div class="zb-bar"><span id="zb-label"></span>
+<button class="sm" data-z="1">100%</button><button class="sm" data-z="2">200%</button><button class="sm" data-z="3">300%</button><button class="sm ghost" id="zb-close">Tutup</button></div>
+<div class="zb-scroll"><img id="zb-img" alt=""></div></div>
+<p class="muted small" style="margin-top:14px">Leret atau tekan butang untuk selak muka surat. Ketik dua kali pada muka surat untuk zum.</p>
+<script src="/vendor/page-flip.js"></script><script src="/flipbook.js"></script>`;
+    page(req, res, { title: d.title, body, active: 'dokumen', extraHead: '<link rel="stylesheet" href="/flipbook.css">', bodyClass: 'reader' });
+  });
+
+  app.get('/d/:id/biasa', requireLogin, loadDoc, (req, res) => {
+    const d = req.doc;
+    const imgs = Array.from({ length: d.pages }, (_, i) =>
+      `<figure style="margin:0 0 16px"><img loading="lazy" src="/d/${d.id}/p/${i + 1}.webp" alt="Muka surat ${i + 1}" style="width:100%;height:auto;background:#fff;border-radius:6px"><figcaption class="muted small">Muka surat ${i + 1}</figcaption></figure>`).join('');
+    page(req, res, { title: d.title, active: 'dokumen', body: `<p class="eyebrow">Paparan biasa</p><h1>${esc(d.title)}</h1>
+<div class="row" style="margin-bottom:16px"><a class="btn sm" href="/d/${d.id}">Kembali ke flipbook</a>
+${d.downloadable ? `<a class="btn sm ghost" href="/d/${d.id}/pdf">Buka PDF (boleh cari teks)</a>` : ''}</div>
+<div style="max-width:900px;margin:auto">${imgs}</div>` });
+  });
+
+  // ---------- admin (Urusetia) ----------
+  const statusLabel = { sedia: 'Sedia', baru: 'Sedang diproses', ralat: 'Ralat', tidak_disokong: 'Bukan PDF' };
+
+  app.get('/admin', requireLogin, requireAdmin, (req, res) => {
+    const pats = db.prepare('SELECT * FROM pats ORDER BY number DESC').all();
+    const views = db.prepare('SELECT doc_id, SUM(views) v FROM doc_views GROUP BY doc_id').all();
+    const vmap = Object.fromEntries(views.map((r) => [r.doc_id, r.v]));
+    const delegates = db.prepare('SELECT COUNT(*) n FROM delegates').get().n;
+    const driveInfo = drive ? `Disambung (${drive.mode === 'service-account' ? `service account ${esc(drive.account)}` : drive.mode === 'api-key' ? 'kunci API: folder mesti dikongsi "Sesiapa yang ada pautan"' : 'folder tempatan'})`
+      : '<b>Belum disambung.</b> Tetapkan GOOGLE_SERVICE_ACCOUNT atau GOOGLE_API_KEY di Hostinger.';
+    const patBlocks = pats.map((p) => {
+      const docs = docsOf(p.id);
+      return `<section class="panel"><h2>${patLabel(p)}${p.is_current ? ' <span class="tag">Semasa</span>' : ''}</h2>
+<form class="stack" method="post" action="/admin/pat/${p.id}">
+<div class="two"><label>Tahun PAT<input name="year" type="number" value="${p.year}" required></label><label>Tahun laporan (Penyata)<input name="report_year" type="number" value="${p.report_year}" required></label></div>
+<div class="two"><label>Tarikh<input name="date" type="date" value="${esc(p.date)}"></label><label>Tempat<input name="venue" value="${esc(p.venue)}"></label></div>
+<label>ID folder Google Drive<input name="folder_id" value="${esc(p.folder_id)}" placeholder="cth. 1PwD39kSowipllT_ek8HkMN1U_mD3XBLM"><span class="small muted">Bahagian selepas /folders/ dalam pautan folder.</span></label>
+<label class="check"><input type="checkbox" name="is_current" value="1"${p.is_current ? ' checked' : ''}> PAT semasa (dipaparkan di Laman Utama)</label>
+<div><button class="sm">Simpan</button></div></form>
+<p class="small muted" style="margin-top:12px">Segerak terakhir: ${p.synced_at ? esc(fmtTime(p.synced_at)) : 'belum'}${p.sync_error ? ` · <b>Ralat:</b> ${esc(p.sync_error)}` : ''}</p>
+${docs.length ? `<div style="overflow-x:auto"><table><thead><tr><th>Fail</th><th>Seksyen</th><th>Status</th><th>Dibaca</th><th>Akses</th></tr></thead><tbody>
+${docs.map((d) => `<tr><td>${esc(d.file_name)}${d.pages ? `<br><span class="small muted">${d.pages} m/s</span>` : ''}${d.error ? `<br><span class="small">${esc(d.error)}</span>` : ''}</td>
+<td>${String(d.section).padStart(2, '0')} ${esc(SECTIONS[d.section])}</td><td>${statusLabel[d.status]}</td><td>${vmap[d.id] || 0}</td>
+<td><form method="post" action="/admin/dokumen/${d.id}" class="stack" style="gap:4px">
+<label class="check"><input type="checkbox" name="restricted" value="1"${d.restricted ? ' checked' : ''}> Perwakilan sahaja</label>
+<label class="check"><input type="checkbox" name="downloadable" value="1"${d.downloadable ? ' checked' : ''}> Boleh muat turun</label>
+<button class="sm ghost">Simpan</button></form></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Tiada fail lagi.</p>'}
+</section>`;
+    }).join('');
+    page(req, res, { title: 'Admin', active: 'admin', body: `<p class="eyebrow">Urusetia</p><h1>Admin Portal Laporan</h1>
+<section class="panel"><h2>Google Drive</h2><p>${driveInfo}</p><p class="small">Nama fail menentukan seksyen: mulakan dengan nombor, cth. <b>06 Notis PAT.pdf</b>, <b>11 Laporan Kewangan.pdf</b>, <b>00 Penyata Tahunan Penuh.pdf</b>. Segerak automatik setiap 15 minit.</p>
+<form method="post" action="/admin/segerak"><button${drive ? '' : ' disabled'}>Segerak sekarang</button></form></section>
+<section class="panel"><h2>Para Perwakilan</h2><p>${delegates} perwakilan didaftarkan. Hanya mereka (dan Urusetia) boleh membuka Laporan Kewangan dan minit.</p><a class="btn sm" href="/admin/perwakilan">Urus senarai</a></section>
+<section class="panel"><h2>Data dashboard</h2><p>Tahun: ${dashboard.years(db).join(', ') || 'tiada'}.</p><a class="btn sm" href="/admin/program">Import data program</a></section>
+${patBlocks}
+<section class="panel"><h2>Tambah PAT</h2><form class="stack" method="post" action="/admin/pat">
+<div class="two"><label>Kali ke-<input name="number" type="number" required></label><label>Tahun PAT<input name="year" type="number" required></label></div>
+<div class="two"><label>Tahun laporan<input name="report_year" type="number" required></label><label>ID folder Google Drive<input name="folder_id"></label></div>
+<div><button class="sm">Tambah</button></div></form></section>` });
+  });
+
+  const intIn = (v, min, max) => { const n = Number(v); return Number.isInteger(n) && n >= min && n <= max ? n : null; };
+  const folderIn = (v) => String(v || '').trim().replace(/^.*\/folders\//, '').replace(/[?#].*$/, '').replace(/[^\w-]/g, '').slice(0, 100);
+
+  app.post('/admin/pat/:id', requireLogin, requireAdmin, (req, res) => {
+    const id = Number(req.params.id);
+    const year = intIn(req.body.year, 2000, 2100);
+    const ry = intIn(req.body.report_year, 2000, 2100);
+    if (!year || !ry) return res.redirect('/admin');
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(req.body.date || '') ? req.body.date : '';
+    db.prepare('UPDATE pats SET year = ?, report_year = ?, date = ?, venue = ?, folder_id = ? WHERE id = ?')
+      .run(year, ry, date, String(req.body.venue || '').slice(0, 200), folderIn(req.body.folder_id), id);
+    if (req.body.is_current) {
+      db.prepare('UPDATE pats SET is_current = (id = ?)').run(id);
+    } else db.prepare('UPDATE pats SET is_current = 0 WHERE id = ?').run(id);
+    res.redirect('/admin?m=saved');
+  });
+
+  app.post('/admin/pat', requireLogin, requireAdmin, (req, res) => {
+    const number = intIn(req.body.number, 1, 999);
+    const year = intIn(req.body.year, 2000, 2100);
+    const ry = intIn(req.body.report_year, 2000, 2100);
+    if (number && year && ry && !db.prepare('SELECT 1 FROM pats WHERE number = ?').get(number)) {
+      db.prepare('INSERT INTO pats (number, year, report_year, folder_id) VALUES (?,?,?,?)').run(number, year, ry, folderIn(req.body.folder_id));
+    }
+    res.redirect('/admin?m=saved');
+  });
+
+  app.post('/admin/dokumen/:id', requireLogin, requireAdmin, (req, res) => {
+    db.prepare('UPDATE documents SET restricted = ?, downloadable = ?, overridden = 1 WHERE id = ?')
+      .run(req.body.restricted ? 1 : 0, req.body.downloadable ? 1 : 0, Number(req.params.id));
+    res.redirect('/admin?m=saved');
+  });
+
+  app.post('/admin/segerak', requireLogin, requireAdmin, async (req, res) => {
+    const job = syncAll(db, drive, syncOpts);
+    const done = await Promise.race([job.then(() => true, () => true), new Promise((r) => setTimeout(() => r(false), 20e3))]);
+    res.redirect(`/admin?m=${done ? 'synced' : 'syncing'}`);
+  });
+
+  app.get('/admin/perwakilan', requireLogin, requireAdmin, (req, res) => {
+    const rows = db.prepare('SELECT * FROM delegates ORDER BY wakil, name').all();
+    const text = rows.map((r) => [r.email, r.name, r.wakil].join(', ')).join('\n');
+    page(req, res, { title: 'Para Perwakilan', active: 'admin', body: `<p class="eyebrow"><a href="/admin">Admin</a></p><h1>Senarai Para Perwakilan</h1>
+<div class="panel"><p>Satu perwakilan setiap baris: <b>e-mel akaun ahli, nama, wakil (daerah/badan)</b>. E-mel mesti sama dengan e-mel akaun di ahli.beliaselangor.com. Menyimpan senarai ini menggantikan senarai lama.</p>
+<form class="stack" method="post" action="/admin/perwakilan"><textarea name="list" rows="16" placeholder="ali@contoh.com, Ali bin Abu, MBS Daerah Petaling">${esc(text)}</textarea>
+<div><button>Simpan senarai (${rows.length})</button></div></form></div>` });
+  });
+
+  app.post('/admin/perwakilan', requireLogin, requireAdmin, (req, res) => {
+    const lines = String(req.body.list || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    db.exec('BEGIN');
+    try {
+      db.prepare('DELETE FROM delegates').run();
+      const ins = db.prepare('INSERT OR REPLACE INTO delegates (email, name, wakil) VALUES (?,?,?)');
+      for (const l of lines) {
+        const [email, name = '', ...rest] = l.split(/[,;\t]/).map((s) => s.trim());
+        if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) ins.run(email.toLowerCase(), name.slice(0, 120), rest.join(', ').slice(0, 120));
+      }
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+    res.redirect('/admin/perwakilan?m=saved');
+  });
+
+  const importPage = (req, res, flash, status = 200) => page(req, res, { title: 'Import data program', active: 'admin', flash, status, body: `<p class="eyebrow"><a href="/admin">Admin</a></p><h1>Import data program</h1>
+<div class="panel"><p>Lajur: <b>Tarikh, Nama Program, Penganjur, Jenis Penganjur, Daerah, Biro, Kategori, Bilangan Peserta</b>. Tarikh dalam bentuk 18/05/2025. Import menggantikan semua program bagi tahun itu.</p>
+<form class="stack" method="post" action="/admin/program">
+<div class="two"><label>Tahun<input name="year" type="number" required value="${new Date().getFullYear() - 1}"></label>
+<label>ID Google Sheet (pilihan)<input name="sheet_id" placeholder="dari pautan docs.google.com/spreadsheets/d/..."></label></div>
+<label>Atau tampal CSV<textarea name="csv" rows="10"></textarea></label>
+<div><button>Import</button></div></form></div>` });
+
+  app.get('/admin/program', requireLogin, requireAdmin, (req, res) => importPage(req, res));
+  app.post('/admin/program', requireLogin, requireAdmin, async (req, res) => {
+    const year = intIn(req.body.year, 2000, 2100);
+    try {
+      if (!year) throw new Error('Tahun tidak sah.');
+      let csv = String(req.body.csv || '');
+      const sheet = String(req.body.sheet_id || '').trim().replace(/^.*\/d\//, '').replace(/\/.*$/, '').replace(/[^\w-]/g, '');
+      if (sheet) {
+        if (!drive?.sheetCsv) throw new Error('Google Drive belum disambung.');
+        csv = await drive.sheetCsv(sheet);
+      }
+      const { programs, badRows } = dashboard.programsFromCsv(csv);
+      if (!programs.length) throw new Error('Tiada baris program yang sah.');
+      dashboard.importYear(db, { year, programs: programs.filter((p) => p.date.startsWith(String(year))) });
+      if (badRows.length) return importPage(req, res, { type: 'err', msg: `Diimport, tetapi baris ${badRows.slice(0, 10).join(', ')} dilangkau (tarikh tidak sah).` });
+      res.redirect('/admin?m=imported');
+    } catch (e) {
+      importPage(req, res, { type: 'err', msg: e.message }, 400);
+    }
+  });
+
+  app.use((req, res) => page(req, res, { title: 'Tiada', body: '<h1>Halaman tidak dijumpai</h1><p><a href="/">Kembali ke Laman Utama</a></p>', status: 404 }));
+  app.use((e, req, res, _next) => {
+    console.error(e);
+    if (!res.headersSent) res.status(500).type('text').send('Ralat pelayan.');
+  });
+  return app;
+}
+
+module.exports = { createApp, ensurePats };
