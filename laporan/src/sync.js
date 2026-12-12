@@ -23,6 +23,42 @@ function renderPdf(file, outDir, timeoutMs = 30 * 60e3) {
   });
 }
 
+// Copies a PDF into the cache for doc and renders its flipbook pages.
+async function ingest(db, doc, srcPath, { cache = cacheDir(), render = renderPdf, version = '', mime = 'application/pdf' } = {}) {
+  try {
+    const head = Buffer.alloc(5);
+    const fd = fs.openSync(srcPath, 'r'); fs.readSync(fd, head, 0, 5, 0); fs.closeSync(fd);
+    if (head.toString('latin1') !== '%PDF-') throw new Error('Fail ini bukan PDF.');
+    fs.rmSync(docDir(cache, doc), { recursive: true, force: true });
+    fs.mkdirSync(docDir(cache, doc), { recursive: true });
+    fs.copyFileSync(srcPath, pdfPath(cache, doc));
+    const tmp = `${pagesDir(cache, doc)}.tmp`;
+    fs.rmSync(tmp, { recursive: true, force: true });
+    await render(pdfPath(cache, doc), tmp);
+    fs.renameSync(tmp, pagesDir(cache, doc));
+    const { pages } = JSON.parse(fs.readFileSync(path.join(pagesDir(cache, doc), 'meta.json'), 'utf8'));
+    db.prepare("UPDATE documents SET status = 'sedia', error = NULL, version = ?, mime = ?, size = ?, pages = ?, updated_at = ? WHERE id = ?")
+      .run(version, mime, fs.statSync(pdfPath(cache, doc)).size, pages, new Date().toISOString(), doc.id);
+    return true;
+  } catch (e) {
+    db.prepare("UPDATE documents SET status = 'ralat', error = ?, version = ? WHERE id = ?").run(String(e.message).slice(0, 500), version, doc.id);
+    return false;
+  }
+}
+
+// Documents added by hand (upload or Drive link) are kept by folder syncs.
+const isManual = (driveId) => /^(upload|link):/.test(driveId);
+
+// Adds a document to a PAT from a local file (admin upload or Drive link).
+function addManual(db, patId, { key, fileName }) {
+  const { parseFileName } = require('./sections');
+  const meta = parseFileName(fileName);
+  const r = db.prepare(`INSERT INTO documents (pat_id, drive_id, file_name, section, title, sort_key, mime, version, restricted, downloadable)
+    VALUES (?,?,?,?,?,?,?,?,?,?)`).run(patId, key, fileName, meta.section, meta.title, meta.sortKey, 'application/pdf', '',
+    meta.restricted ? 1 : 0, meta.downloadable ? 1 : 0);
+  return db.prepare('SELECT * FROM documents WHERE id = ?').get(Number(r.lastInsertRowid));
+}
+
 let running = null;
 
 // Syncs every PAT that has a folder. Only one sync runs at a time.
@@ -71,25 +107,20 @@ async function syncPat(db, drive, pat, { cache = cacheDir(), render = renderPdf,
         .run(f.version, f.mimeType, 'Sila muat naik sebagai PDF.', doc.id);
       continue;
     }
+    const tmpFile = path.join(cache, `dl-${doc.id}.pdf`);
     try {
-      fs.rmSync(docDir(cache, doc), { recursive: true, force: true });
-      fs.mkdirSync(docDir(cache, doc), { recursive: true });
-      await drive.download(f, pdfPath(cache, doc));
-      const tmp = `${pagesDir(cache, doc)}.tmp`;
-      fs.rmSync(tmp, { recursive: true, force: true });
-      await render(pdfPath(cache, doc), tmp);
-      fs.renameSync(tmp, pagesDir(cache, doc));
-      const { pages } = JSON.parse(fs.readFileSync(path.join(pagesDir(cache, doc), 'meta.json'), 'utf8'));
-      db.prepare("UPDATE documents SET status = 'sedia', error = NULL, version = ?, mime = ?, size = ?, pages = ?, updated_at = ? WHERE id = ?")
-        .run(f.version, f.mimeType, fs.statSync(pdfPath(cache, doc)).size, pages, new Date().toISOString(), doc.id);
-      changed++;
+      fs.mkdirSync(cache, { recursive: true });
+      await drive.download(f, tmpFile);
+      if (await ingest(db, doc, tmpFile, { cache, render, version: f.version, mime: f.mimeType })) changed++;
     } catch (e) {
       log.error?.(`[sync] ${f.name}: ${e.message}`);
       db.prepare("UPDATE documents SET status = 'ralat', error = ?, version = ? WHERE id = ?").run(String(e.message).slice(0, 500), f.version, doc.id);
+    } finally {
+      fs.rmSync(tmpFile, { force: true });
     }
   }
   for (const d of db.prepare('SELECT id, drive_id FROM documents WHERE pat_id = ?').all(pat.id)) {
-    if (!seen.has(d.drive_id)) {
+    if (!seen.has(d.drive_id) && !isManual(d.drive_id)) {
       db.prepare('DELETE FROM documents WHERE id = ?').run(d.id);
       fs.rmSync(docDir(cache, d), { recursive: true, force: true });
     }
@@ -98,4 +129,4 @@ async function syncPat(db, drive, pat, { cache = cacheDir(), render = renderPdf,
   return { pat: pat.number, files: files.length, changed };
 }
 
-module.exports = { syncAll, syncPat, renderPdf, cacheDir, pdfPath, pagesDir };
+module.exports = { syncAll, syncPat, renderPdf, cacheDir, pdfPath, pagesDir, ingest, addManual, docDir };

@@ -2,7 +2,9 @@
 
 Portal rasmi dokumen Perhimpunan Agung Tahunan (PAT) Majlis Belia Negeri Selangor.
 
-- Urusetia muat naik PDF ke folder Google Drive bagi setiap PAT. Nombor di depan nama fail menentukan seksyen
+- Cara utama (tanpa kunci Google, pilihan tuan 2026-12-12): Urusetia **muat naik PDF** atau **tampal pautan fail Google Drive**
+  (dikongsi "Sesiapa yang ada pautan") di /admin, di bawah PAT berkenaan. Flipbook disediakan dalam seminit.
+- Pilihan: jika kunci Google ditetapkan, portal juga boleh membaca folder Google Drive bagi setiap PAT. Nombor di depan nama fail menentukan seksyen
   (`06 Notis PAT.pdf`, `11 Laporan Kewangan.pdf`, `00 Penyata Tahunan Penuh.pdf`); lihat `src/sections.js`.
 - Portal menyegerak setiap 15 minit (atau butang di /admin), memaparkan setiap PDF sebagai flipbook
   (imej muka surat dijana di pelayan, `src/render-worker.mjs`).
@@ -25,8 +27,8 @@ root_directory `laporan`, entry `src/server.js`, Node 22.
 | `ADMIN_EMAILS` | e-mel Urusetia (pilihan; admin ahli. sudah menjadi admin) |
 | `DB_FILE` | di luar folder deploy, cth. /home/<user>/laporan-data/laporan.db |
 | `CACHE_DIR` | di luar folder deploy, cth. /home/<user>/laporan-data/cache |
-| `GOOGLE_SERVICE_ACCOUNT` | JSON kunci service account (atau base64), folder dikongsi kepadanya sebagai Viewer |
-| `GOOGLE_API_KEY` | alternatif: kunci API, folder mesti "Sesiapa yang ada pautan boleh lihat" |
+| `GOOGLE_SERVICE_ACCOUNT` | (pilihan) JSON kunci service account (atau base64), folder dikongsi kepadanya sebagai Viewer |
+| `GOOGLE_API_KEY` | (pilihan) alternatif: kunci API, folder mesti "Sesiapa yang ada pautan boleh lihat" |
 
 Laman ahli memerlukan `SSO_SECRET` yang sama (dan `SSO_RETURN_ORIGINS` jika bukan https://laporan.beliaselangor.com).
 
