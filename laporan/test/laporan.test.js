@@ -218,3 +218,53 @@ test('gallery: Drive photo links and uploads become a public gallery', async () 
     assert.match(home, /Lihat semua 3 foto/);
   } finally { server.close(); }
 });
+
+test('admin: Tambah dokumen rows carry a section and label for each file or link', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'laporan-label-'));
+  const db = openDb(':memory:');
+  const fetchImpl = async () => new Response(Buffer.from('%PDF-1.4 minit'), { headers: { 'content-disposition': 'attachment; filename="scan0042.pdf"' } });
+  const app = createApp(db, { env: { BASE_URL: BASE, SSO_SECRET: SECRET, PAT42_FOLDER_ID: '', PAT41_FOLDER_ID: '' }, cache: path.join(dir, 'cache'), render: fakeRender, fetchImpl });
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const t = sso.sign({ sub: 1, email: 'urusetia@beliaselangor.com', name: 'U', role: 'admin', aud: BASE, exp: Math.floor(Date.now() / 1000) + 60, jti: 'lb1' }, SECRET);
+    const cookie = (await fetch(`${base}/sso/kembali?ticket=${encodeURIComponent(t)}`, { redirect: 'manual' })).headers.get('set-cookie').split(';')[0];
+    const pat = db.prepare('SELECT id FROM pats WHERE number = 42').get();
+    const send = (fd) => fetch(`${base}/admin/pat/${pat.id}/tambah`, { method: 'POST', body: fd, headers: { cookie }, redirect: 'manual' });
+
+    let html = await (await fetch(`${base}/admin`, { headers: { cookie } })).text();
+    assert.match(html, /name="label_1"/);
+    assert.match(html, /docrow-tpl/);
+
+    // a row with a file but no section: nothing is saved
+    let fd = new FormData();
+    fd.append('label_1', 'Notis');
+    fd.append('fail_1', new Blob(['%PDF-1.4 a'], { type: 'application/pdf' }), 'a.pdf');
+    let r = await send(fd);
+    assert.equal(r.status, 400);
+    assert.match(await r.text(), /Dokumen 1: sila pilih seksyen/);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM documents').get().n, 0);
+
+    fd = new FormData();
+    fd.append('section_1', '6'); fd.append('label_1', 'Notis PAT Kali ke-42');
+    fd.append('fail_1', new Blob(['%PDF-1.4 notis'], { type: 'application/pdf' }), 'IMG_2231 final v3.pdf');
+    fd.append('section_2', '9'); fd.append('label_2', 'Minit PAT Kali ke-41');
+    fd.append('pautan_2', 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view');
+    fd.append('section_3', ''); fd.append('label_3', ''); // empty row is skipped
+    r = await send(fd);
+    assert.equal(r.headers.get('location'), '/admin?m=uploaded');
+    await app.whenIdle();
+    const docs = db.prepare('SELECT title, file_name, section, restricted, downloadable, overridden FROM documents ORDER BY section').all().map((d) => ({ ...d }));
+    assert.deepEqual(docs, [
+      { title: 'Notis PAT Kali ke-42', file_name: 'IMG_2231 final v3.pdf', section: 6, restricted: 0, downloadable: 1, overridden: 1 },
+      { title: 'Minit PAT Kali ke-41', file_name: 'scan0042.pdf', section: 9, restricted: 1, downloadable: 1, overridden: 1 },
+    ]);
+    // the label can be changed later
+    const notis = db.prepare('SELECT id FROM documents WHERE section = 6').get();
+    await fetch(`${base}/admin/dokumen/${notis.id}`, { method: 'POST', headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
+      body: 'section=6&downloadable=1&title=' + encodeURIComponent('Notis Perhimpunan Agung Tahunan ke-42'), redirect: 'manual' });
+    assert.equal(db.prepare('SELECT title FROM documents WHERE id = ?').get(notis.id).title, 'Notis Perhimpunan Agung Tahunan ke-42');
+    html = await (await fetch(`${base}/`, { headers: { cookie } })).text();
+    assert.match(html, /Notis Perhimpunan Agung Tahunan ke-42/);
+  } finally { server.close(); }
+});
