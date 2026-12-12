@@ -233,8 +233,12 @@ test('admin: Tambah dokumen rows carry a section and label for each file or link
     const send = (fd) => fetch(`${base}/admin/pat/${pat.id}/tambah`, { method: 'POST', body: fd, headers: { cookie }, redirect: 'manual' });
 
     let html = await (await fetch(`${base}/admin`, { headers: { cookie } })).text();
-    assert.match(html, /name="label_1"/);
-    assert.match(html, /docrow-tpl/);
+    assert.match(html, new RegExp(`/admin/pat/${pat.id}/dokumen`));
+    html = await (await fetch(`${base}/admin/pat/${pat.id}/dokumen`, { headers: { cookie } })).text();
+    assert.match(html, /Kandungan/);
+    assert.match(html, /value="Notis Perhimpunan Agung Tahunan Kali ke-42"/); // label ready for 06
+    assert.match(html, /value="Laporan Kewangan bagi Tahun Berakhir \d{4}"/);
+    assert.match(html, /0 daripada 13 bahagian/);
 
     // a row with a file but no section: nothing is saved
     let fd = new FormData();
@@ -242,7 +246,7 @@ test('admin: Tambah dokumen rows carry a section and label for each file or link
     fd.append('fail_1', new Blob(['%PDF-1.4 a'], { type: 'application/pdf' }), 'a.pdf');
     let r = await send(fd);
     assert.equal(r.status, 400);
-    assert.match(await r.text(), /Dokumen 1: sila pilih seksyen/);
+    assert.match(await r.text(), /Baris 1: sila pilih seksyen/);
     assert.equal(db.prepare('SELECT COUNT(*) n FROM documents').get().n, 0);
 
     fd = new FormData();
@@ -250,15 +254,20 @@ test('admin: Tambah dokumen rows carry a section and label for each file or link
     fd.append('fail_1', new Blob(['%PDF-1.4 notis'], { type: 'application/pdf' }), 'IMG_2231 final v3.pdf');
     fd.append('section_2', '9'); fd.append('label_2', 'Minit PAT Kali ke-41');
     fd.append('pautan_2', 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view');
-    fd.append('section_3', ''); fd.append('label_3', ''); // empty row is skipped
+    fd.append('section_3', '7'); fd.append('label_3', 'Aturcara'); // no file: skipped
+    fd.append('section_13', '12'); fd.append('label_13', '');
+    fd.append('pautan_13', 'https://drive.google.com/file/d/1ZzZzZzZzZzZzZzZzZzZzZzZz/view'); // empty label -> Kandungan wording
     r = await send(fd);
-    assert.equal(r.headers.get('location'), '/admin?m=uploaded');
+    assert.equal(r.headers.get('location'), `/admin/pat/${pat.id}/dokumen?m=uploaded`);
     await app.whenIdle();
     const docs = db.prepare('SELECT title, file_name, section, restricted, downloadable, overridden FROM documents ORDER BY section').all().map((d) => ({ ...d }));
     assert.deepEqual(docs, [
       { title: 'Notis PAT Kali ke-42', file_name: 'IMG_2231 final v3.pdf', section: 6, restricted: 0, downloadable: 1, overridden: 1 },
       { title: 'Minit PAT Kali ke-41', file_name: 'scan0042.pdf', section: 9, restricted: 1, downloadable: 1, overridden: 1 },
+      { title: `Laporan Program & Aktiviti Badan Gabungan ${db.prepare('SELECT report_year FROM pats WHERE number = 42').get().report_year}`, file_name: 'scan0042.pdf', section: 12, restricted: 0, downloadable: 1, overridden: 1 },
     ]);
+    html = await (await fetch(`${base}/admin/pat/${pat.id}/dokumen`, { headers: { cookie } })).text();
+    assert.match(html, /3 daripada 13 bahagian/);
     // the label can be changed later
     const notis = db.prepare('SELECT id FROM documents WHERE section = 6').get();
     await fetch(`${base}/admin/dokumen/${notis.id}`, { method: 'POST', headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
