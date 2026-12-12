@@ -170,7 +170,7 @@ test('admin: upload a PDF and add one from a Drive link (no Google key)', async 
   } finally { server.close(); }
 });
 
-test('gallery: Drive photo links and uploads become a members-only gallery', async () => {
+test('gallery: Drive photo links and uploads become a public gallery', async () => {
   const { createCanvas } = require('@napi-rs/canvas');
   const { takenFromName } = require('../src/gallery');
   assert.equal(takenFromName('20251219_020947230_iOS.jpg'), '2025-12-19T02:09:47.000Z');
@@ -207,6 +207,8 @@ test('gallery: Drive photo links and uploads become a members-only gallery', asy
     assert.match(html, /19 Disember 2025, 10:09 PG/, 'time shown in Malaysia time');
     const ok = await fetch(`${base}/g/1/t.webp`, { headers: { cookie } });
     assert.equal(ok.headers.get('content-type'), 'image/webp');
-    assert.equal((await fetch(`${base}/g/1/t.webp`, { redirect: 'manual' })).status, 302, 'signed-out visitors are sent to sign in');
+    assert.equal((await fetch(`${base}/g/1/t.webp`)).status, 200, 'gallery photos are public');
+    assert.match(await (await fetch(`${base}/pat/41/galeri`)).text(), /2 foto/, 'gallery page is public');
+    assert.equal(db.prepare('SELECT date FROM pats WHERE number = 41').get().date, '2025-12-21');
   } finally { server.close(); }
 });
