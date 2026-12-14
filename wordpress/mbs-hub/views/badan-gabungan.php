@@ -22,6 +22,7 @@ $labels = array('daerah' => 'MBS Daerah', 'gabungan' => 'Ahli Gabungan', 'bersek
   <?php endforeach; ?>
 </section>
 
+<style>.org .badge-logo{background:#fff!important;border:1px solid var(--line);padding:3px;overflow:hidden}.badge-logo img{width:100%;height:100%;object-fit:contain;border-radius:12px;display:block}</style>
 <section class="band dir">
   <div class="wrap">
     <div class="tools">
@@ -38,7 +39,12 @@ $labels = array('daerah' => 'MBS Daerah', 'gabungan' => 'Ahli Gabungan', 'bersek
       <?php foreach ($orgs as $o) :
           $name = strtolower($o[0] . ' ' . $o[1]); ?>
         <article class="org org-<?php echo esc_attr($o[2]); ?>" data-cat="<?php echo esc_attr($o[2]); ?>" data-name="<?php echo esc_attr($name); ?>">
-          <span class="badge"><?php echo esc_html($o[1]); ?></span>
+          <?php $logo = mbs_hub_org_logo($o); ?>
+          <?php if ($logo) : ?>
+            <span class="badge badge-logo"><img src="<?php echo esc_url($logo); ?>" alt="Logo <?php echo esc_attr($o[1]); ?>" width="64" height="64" loading="lazy" decoding="async"></span>
+          <?php else : ?>
+            <span class="badge"><?php echo esc_html($o[1]); ?></span>
+          <?php endif; ?>
           <div class="org-body">
             <span class="cat"><?php echo esc_html($labels[$o[2]]); ?></span>
             <h3><?php echo esc_html($o[0]); ?></h3>
