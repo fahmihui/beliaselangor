@@ -4,6 +4,30 @@ const TZ = 'Asia/Kuala_Lumpur';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// Plain text -> safe HTML with http(s):// and www. addresses as clickable links.
+// Each piece is escaped on its own, so typed HTML is shown as text, never run.
+const URL_RE = /\b(?:https?:\/\/|www\.)[^\s<>"']+/gi;
+const linkify = (s) => {
+  const text = String(s ?? '');
+  let out = '', last = 0;
+  for (const m of text.matchAll(URL_RE)) {
+    let url = m[0];
+    // Leave sentence punctuation and an unmatched closing bracket outside the link.
+    while (/[.,;:!?)\]]$/.test(url)) {
+      const ch = url.slice(-1);
+      if (ch === ')' && (url.match(/\(/g) || []).length >= (url.match(/\)/g) || []).length) break;
+      if (ch === ']' && (url.match(/\[/g) || []).length >= (url.match(/\]/g) || []).length) break;
+      url = url.slice(0, -1);
+    }
+    if (!url.includes('.')) continue;
+    const href = /^www\./i.test(url) ? `https://${url}` : url;
+    out += esc(text.slice(last, m.index))
+      + `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a>`;
+    last = m.index + url.length;
+  }
+  return out + esc(text.slice(last));
+};
+
 const fmtDate = (iso) => new Date(iso).toLocaleString('ms-MY', {
   timeZone: TZ, weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit',
 });
@@ -136,4 +160,4 @@ ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat<
 ${full ? ' <span class="pill">Penuh</span>' : ''}</p></div>`;
 }
 
-module.exports = { esc, fmtDate, layout, programCard, initials, TZ };
+module.exports = { esc, linkify, fmtDate, layout, programCard, initials, TZ };
