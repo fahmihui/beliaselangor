@@ -43,7 +43,12 @@ const GALLERY_CSS = `<style>
 #lb-n{font-weight:800;color:var(--amber)}#lb-cap{margin-right:auto;font-size:14px}
 .lb-nav{position:absolute;top:50%;transform:translateY(-50%);width:56px;height:72px;font-size:40px;line-height:1;border-radius:12px;background:rgba(88,21,20,.85);color:var(--white);border:2px solid var(--brick)}
 #lb-prev{left:8px}#lb-next{right:8px}
-.gprev{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.gprev{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.hero.withphoto{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:24px;align-items:center}
+.herophoto{position:relative;z-index:1;margin:0}.herophoto img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:16px;border:1px solid var(--line)}
+.herophoto figcaption{font-size:14px;margin-top:6px;opacity:.85}
+@media(max-width:820px){.hero.withphoto{grid-template-columns:1fr}.herophoto{order:-1}}
+.gadm .picks{display:flex;gap:6px;flex-wrap:wrap}.gadm .on{background:var(--amber);color:var(--maroon)}
 .gprev a{display:block;border-radius:12px;overflow:hidden;background:var(--brick);min-height:44px}
 .gprev img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}
 .gprev a:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
@@ -251,17 +256,36 @@ function createApp(db, {
 <span class="num">${patLabel(p)}</span><b>Penyata Tahunan ${p.report_year}</b><br><span class="muted">${p.date ? esc(fmtDay(p.date)) : `Tahun ${p.year}`}${gallery.counts()[p.id] ? ` · ${gallery.counts()[p.id]} foto` : ''}</span></a>`).join('')}</div>`
     : '<p class="muted">Belum ada laporan terdahulu.</p>');
 
-  // Ten photos spread across the newest PAT gallery, for the bottom of Laman Utama.
+  // Laman Utama photos: one headline photo and a few in the gallery preview.
+  // Chosen by the Urusetia in Urus galeri (settings home:hero, home:preview).
+  // Until then: PAT ke-41 photo 9 as headline and photos 4, 5, 7, 8 (person's choice 2026-12-14).
+  const readyPhoto = db.prepare("SELECT ph.*, p.number pat_number FROM photos ph JOIN pats p ON p.id = ph.pat_id WHERE ph.id = ? AND ph.status = 'sedia'");
+  const setting = (key) => db.prepare('SELECT value FROM settings WHERE key = ?').get(key)?.value;
+  const saveSetting = (key, value) => db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
+  const byPosition = (number, positions) => {
+    const pat = db.prepare('SELECT id FROM pats WHERE number = ?').get(number);
+    const all = pat ? gallery.list(pat.id) : [];
+    return positions.map((n) => all[n - 1]?.id).filter(Boolean);
+  };
+  const heroId = () => { const v = setting('home:hero'); return v != null ? Number(v) || null : byPosition(41, [9])[0] || null; };
+  const previewIds = () => { const v = setting('home:preview'); try { return v != null ? JSON.parse(v) : byPosition(41, [4, 5, 7, 8]); } catch { return []; } };
+  // Where a photo sits in its PAT gallery (for the #foto-N link).
+  const positionOf = (ph) => gallery.list(ph.pat_id).findIndex((x) => x.id === ph.id) + 1;
+
+  const heroPhoto = () => {
+    const ph = heroId() && readyPhoto.get(heroId());
+    return ph ? `<figure class="herophoto"><a href="/pat/${ph.pat_number}/galeri#foto-${positionOf(ph)}"><img src="/g/${ph.id}/b.webp" alt="Foto Perhimpunan Agung Tahunan Kali ke-${ph.pat_number}" fetchpriority="high"></a>
+<figcaption>PAT Kali ke-${ph.pat_number}</figcaption></figure>` : '';
+  };
+
   const galleryPreview = () => {
-    const counts = gallery.counts();
-    const pat = db.prepare('SELECT * FROM pats ORDER BY number DESC').all().find((p) => counts[p.id]);
-    if (!pat) return '';
-    const all = gallery.list(pat.id);
-    const step = all.length / Math.min(10, all.length);
-    const pick = Array.from({ length: Math.min(10, all.length) }, (_, i) => all[Math.floor(i * step)]);
-    return `<section style="margin-top:22px"><h2>Galeri ${patLabel(pat)}</h2>
-<div class="gprev">${pick.map((ph, i) => `<a href="/pat/${pat.number}/galeri#foto-${all.indexOf(ph) + 1}"><img loading="lazy" src="/g/${ph.id}/t.webp" alt="Foto ${i + 1}, ${esc(patLabel(pat))}"></a>`).join('')}</div>
-<p style="margin-top:14px"><a class="btn ghost" href="/pat/${pat.number}/galeri">Lihat semua ${all.length} foto</a></p></section>`;
+    const pick = previewIds().map((id) => readyPhoto.get(id)).filter(Boolean);
+    if (!pick.length) return '';
+    const n = pick[0].pat_number;
+    const total = gallery.list(pick[0].pat_id).length;
+    return `<section style="margin-top:22px"><h2>Galeri PAT Kali ke-${n}</h2>
+<div class="gprev">${pick.map((ph, i) => `<a href="/pat/${ph.pat_number}/galeri#foto-${positionOf(ph)}"><img loading="lazy" src="/g/${ph.id}/t.webp" alt="Foto ${i + 1}, PAT Kali ke-${ph.pat_number}"></a>`).join('')}</div>
+<p style="margin-top:14px"><a class="btn ghost" href="/pat/${n}/galeri">Lihat semua ${total} foto</a></p></section>`;
   };
 
   app.get('/', (req, res) => {
@@ -272,14 +296,15 @@ function createApp(db, {
     const penyata = docs.find((d) => d.section === 0);
     const login = req.user ? '' : `<a class="btn" href="/log-masuk?next=/dokumen">Log masuk dengan Akaun Ahli MBS</a>
 <a class="btn ghost" href="${esc(ahliUrl)}/daftar-akaun">Belum ada akaun? Daftar</a>`;
-    const body = `<section class="hero">
+    const photo = heroPhoto();
+    const body = `<section class="hero${photo ? ' withphoto' : ''}"><div>
 <p class="eyebrow">Portal rasmi dokumen PAT</p>
 <h1>Perhimpunan Agung Tahunan ${pat ? `Kali ke-${pat.number}` : ''}</h1>
 <p class="lead">Majlis Belia Negeri Selangor</p>
 ${pat ? `<div class="facts">${pat.date ? `<span>📅 ${esc(fmtDay(pat.date))}</span>` : ''}${pat.venue ? `<span>📍 ${esc(pat.venue)}</span>` : ''}</div>` : ''}
 ${days != null && days > 0 ? `<div class="count"><b>${days}</b><span>hari lagi</span></div>` : days === 0 ? '<div class="count"><b>Hari ini</b></div>' : ''}
 <div class="row">${req.user ? `<a class="btn" href="${penyata ? `/d/${penyata.id}` : '/dokumen'}">Baca Penyata Tahunan</a><a class="btn ghost" href="/dokumen">Semua dokumen</a>` : login}</div>
-</section>
+</div>${photo}</section>
 ${quick.length ? `<section style="margin-bottom:22px"><h2>Dokumen utama</h2><div class="grid">${quick.map((d) => docCard(d, req.user)).join('')}</div></section>` : ''}
 <section style="margin-bottom:22px"><h2>Laporan PAT Terdahulu</h2>${pastCards(pastPats())}
 <p style="margin-top:12px"><a href="/arkib">Lihat semua dalam Arkib</a></p></section>
@@ -750,15 +775,34 @@ for (const form of document.querySelectorAll('form.docadd')) {
     if (!pat) return res.redirect('/admin');
     const all = gallery.list(pat.id, true);
     const st = gallery.stats(pat.id);
+    const hero = heroId(), prev = previewIds();
     const cell = (ph) => `<div class="gadm">${ph.status === 'sedia' ? `<img loading="lazy" src="/g/${ph.id}/t.webp" alt="">`
       : `<div class="gph-wait">${ph.status === 'baru' ? 'Sedang diproses' : `Ralat: ${esc(ph.error)}`}</div>`}
 <span class="small muted">${esc(ph.file_name || ph.source.replace(/^drive:/, 'Drive '))}</span>
+${ph.status === 'sedia' ? `<div class="picks"><form method="post" action="/admin/foto/${ph.id}/hero"><button class="sm ghost${hero === ph.id ? ' on' : ''}" title="Foto utama di Laman Utama">${hero === ph.id ? '★ Foto utama' : 'Foto utama'}</button></form>
+<form method="post" action="/admin/foto/${ph.id}/pratonton"><button class="sm ghost${prev.includes(ph.id) ? ' on' : ''}" title="Pratonton galeri di Laman Utama">${prev.includes(ph.id) ? `✓ Pratonton ${prev.indexOf(ph.id) + 1}` : 'Pratonton'}</button></form></div>` : ''}
 <form method="post" action="/admin/foto/${ph.id}/padam"><button class="sm ghost">Padam</button></form></div>`;
     page(req, res, { title: 'Galeri', active: 'admin', extraHead: GALLERY_CSS, body: `<p class="eyebrow">Urusetia · ${patLabel(pat)}</p><h1>Urus galeri</h1>
 <p>${st.sedia || 0} sedia · ${st.baru || 0} sedang diproses · ${st.ralat || 0} ralat. <a href="/pat/${pat.number}/galeri">Lihat galeri</a></p>
 ${st.ralat ? `<form method="post" action="/admin/galeri/${pat.id}/cuba-semula"><button class="sm">Cuba semula foto yang ralat</button></form>` : ''}
 ${galleryForms(pat)}
-<div class="gadm-grid" style="margin-top:18px">${all.map(cell).join('')}</div>` });
+<p class="small muted" style="margin-top:18px"><b>Foto utama</b> dipaparkan besar di Laman Utama. <b>Pratonton</b> dipaparkan di bahagian bawah Laman Utama (disyorkan 4 foto, ikut susunan dipilih). Klik sekali lagi untuk buang.</p>
+<div class="gadm-grid" style="margin-top:10px">${all.map(cell).join('')}</div>` });
+  });
+
+  app.post('/admin/foto/:id/hero', requireLogin, requireAdmin, (req, res) => {
+    const ph = readyPhoto.get(Number(req.params.id));
+    if (!ph) return res.redirect('/admin');
+    saveSetting('home:hero', heroId() === ph.id ? '0' : String(ph.id));
+    res.redirect(`/admin/galeri/${ph.pat_id}?m=saved`);
+  });
+  app.post('/admin/foto/:id/pratonton', requireLogin, requireAdmin, (req, res) => {
+    const ph = readyPhoto.get(Number(req.params.id));
+    if (!ph) return res.redirect('/admin');
+    const ids = previewIds().filter((id) => readyPhoto.get(id));
+    const next = ids.includes(ph.id) ? ids.filter((id) => id !== ph.id) : [...ids, ph.id].slice(-8);
+    saveSetting('home:preview', JSON.stringify(next));
+    res.redirect(`/admin/galeri/${ph.pat_id}?m=saved`);
   });
 
   app.post('/admin/galeri/:id/pautan', requireLogin, requireAdmin, (req, res) => {
