@@ -2,7 +2,9 @@
 // A signed-in member visiting /sso?return=<url> is sent back to <url> with a
 // ticket signed with SSO_SECRET (the same secret is set on the other site).
 // The ticket is valid for 2 minutes, can be used once, and carries only the
-// member id, name, e-mail and role: no password, IC or other profile data.
+// member id, name, e-mail, role and the slugs of programs the member is
+// registered for (laporan opens a PAT's documents to its registrants):
+// no password, IC or other profile data.
 const crypto = require('node:crypto');
 
 const TICKET_SECONDS = 120;
@@ -19,9 +21,9 @@ function checkReturn(url, origins = allowedOrigins()) {
   return origins.includes(u.origin) ? u : null;
 }
 
-function issueTicket(member, secret, audience, now = Date.now()) {
+function issueTicket(member, secret, audience, now = Date.now(), progs = []) {
   const payload = {
-    sub: member.id, name: member.name, email: member.email, role: member.role,
+    sub: member.id, name: member.name, email: member.email, role: member.role, progs: progs.slice(0, 50),
     aud: audience, iat: Math.floor(now / 1000), exp: Math.floor(now / 1000) + TICKET_SECONDS,
     jti: crypto.randomBytes(12).toString('base64url'),
   };

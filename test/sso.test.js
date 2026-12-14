@@ -5,6 +5,7 @@ const { openDb } = require('../src/db');
 const auth = require('../src/auth');
 const sso = require('../src/sso');
 const { createApp } = require('../src/app');
+const svc = require('../src/programs');
 
 test('SSO return URL must be an allowed site', () => {
   const o = ['https://laporan.beliaselangor.com'];
@@ -42,6 +43,14 @@ test('/sso sends a signed-in member back with a ticket', async () => {
     assert.equal(p.aud, 'http://laporan.test');
     assert.ok(p.exp - p.iat <= 120);
     assert.equal(p.ic, undefined);
+    assert.deepEqual(p.progs, []);
+
+    // registered programs travel in the ticket (laporan opens PAT documents to registrants)
+    const pid = svc.createProgram(db, { title: 'PAT MBS 42', starts_at: '2099-12-19T01:00:00Z', ends_at: '2099-12-19T09:00:00Z' });
+    svc.register(db, pid, id);
+    r = await fetch(`${base}/sso?return=${back}`, { redirect: 'manual', headers: { cookie } });
+    const t2 = new URL(r.headers.get('location')).searchParams.get('ticket').split('.')[0];
+    assert.deepEqual(JSON.parse(Buffer.from(t2, 'base64url').toString()).progs, ['pat-mbs-42']);
   } finally {
     server.close();
     delete process.env.SSO_SECRET;
