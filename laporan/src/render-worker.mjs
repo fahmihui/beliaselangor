@@ -7,6 +7,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { createCanvas } from '@napi-rs/canvas';
+import { createRequire } from 'node:module';
+
+// Font, CMap and image-decoder data shipped with pdfjs-dist. Without them,
+// text in a PDF whose fonts are not embedded (Arial, Calibri, Helvetica...)
+// falls back to system fonts, and the server has none, so the text vanished.
+const pdfjsDir = path.dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json'));
+const dataDir = (d) => path.join(pdfjsDir, d) + path.sep;
 
 const [file, out] = process.argv.slice(2);
 const PAGE_W = 1400;
@@ -14,7 +21,12 @@ const THUMB_W = 240;
 
 fs.mkdirSync(out, { recursive: true });
 const data = new Uint8Array(fs.readFileSync(file));
-const doc = await pdfjs.getDocument({ data, isEvalSupported: false, verbosity: 0 }).promise;
+const doc = await pdfjs.getDocument({
+  data, isEvalSupported: false, verbosity: 0,
+  standardFontDataUrl: dataDir('standard_fonts'),
+  cMapUrl: dataDir('cmaps'), cMapPacked: true,
+  wasmUrl: dataDir('wasm'), iccUrl: dataDir('iccs'),
+}).promise;
 let size = null;
 for (let n = 1; n <= doc.numPages; n++) {
   const page = await doc.getPage(n);
