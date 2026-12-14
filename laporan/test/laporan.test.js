@@ -222,10 +222,22 @@ test('gallery: Drive photo links and uploads become a public gallery', async () 
     assert.equal((await fetch(`${base}/g/1/t.webp`)).status, 200, 'gallery photos are public');
     assert.match(await (await fetch(`${base}/pat/41/galeri`)).text(), /3 foto/, 'gallery page is public');
     assert.equal(db.prepare('SELECT date FROM pats WHERE number = 41').get().date, '2025-12-21');
-    const home = await (await fetch(`${base}/`)).text();
+    // default picks are PAT 41 photos 9 and 4,5,7,8: this gallery has only 3, so nothing yet
+    let home = await (await fetch(`${base}/`)).text();
+    assert.doesNotMatch(home, /class="gprev"/);
+    assert.doesNotMatch(home, /class="herophoto"/);
+    // Urusetia picks a headline photo and two preview photos in Urus galeri
+    const post = (u) => fetch(base + u, { method: 'POST', headers: { cookie }, redirect: 'manual' });
+    await post('/admin/foto/4/hero');
+    await post('/admin/foto/3/pratonton'); await post('/admin/foto/1/pratonton');
+    home = await (await fetch(`${base}/`)).text();
+    assert.match(home, /class="herophoto"><a href="\/pat\/41\/galeri#foto-\d"><img src="\/g\/4\/b\.webp"/);
     assert.match(home, /Galeri PAT Kali ke-41/, 'Laman Utama shows the gallery preview');
-    assert.equal((home.match(/class="gprev"/g) || []).length, 1);
+    assert.deepEqual([...home.matchAll(/<div class="gprev">.*?<\/div>/gs)][0][0].match(/\/g\/(\d+)\/t/g), ['/g/3/t', '/g/1/t'], 'in the order picked');
     assert.match(home, /Lihat semua 3 foto/);
+    assert.match(await (await fetch(`${base}/admin/galeri/${pat.id}`, { headers: { cookie } })).text(), /★ Foto utama/);
+    await post('/admin/foto/4/hero'); // click again = remove
+    assert.doesNotMatch(await (await fetch(`${base}/`)).text(), /class="herophoto"/);
   } finally { server.close(); }
 });
 
