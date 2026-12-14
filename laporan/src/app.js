@@ -160,14 +160,13 @@ function createApp(db, {
   });
 
   const findSession = db.prepare('SELECT * FROM sessions WHERE id = ? AND expires_at > ?');
-  const isDelegate = db.prepare('SELECT 1 FROM delegates WHERE email = ?');
   app.use((req, res, next) => {
     const sid = parseCookies(req.headers.cookie)[COOKIE];
     const s = sid ? findSession.get(sid, new Date().toISOString()) : null;
     req.user = s ? { id: s.member_id, name: s.name, email: s.email, role: s.role, sid } : null;
     if (req.user) {
       req.user.isAdmin = s.role === 'admin' || adminEmails.has(s.email.toLowerCase());
-      req.user.isDelegate = !!isDelegate.get(s.email);
+      try { req.user.progs = new Set(JSON.parse(s.progs || '[]')); } catch { req.user.progs = new Set(); }
     }
     next();
   });
@@ -179,11 +178,25 @@ function createApp(db, {
   const requireLogin = (req, res, next) => (req.user ? next() : res.redirect(`/log-masuk?next=${encodeURIComponent(req.originalUrl)}`));
   const requireAdmin = (req, res, next) => (req.user?.isAdmin ? next()
     : page(req, res, { title: 'Tiada akses', body: '<h1>Tiada akses</h1><p>Halaman ini untuk Urusetia sahaja.</p>', status: 403 }));
-  const canRead = (user, doc) => !!user && (!doc.restricted || user.isAdmin || user.isDelegate);
+  // A restricted document (Laporan Kewangan, minit, or any the Urusetia marks)
+  // opens to members registered for that PAT's program on ahli (person's
+  // decision 2026-12-14; replaced the Para Perwakilan list).
+  const patSlug = db.prepare('SELECT program_slug FROM pats WHERE id = ?');
+  const isRegistered = (user, patId) => {
+    const slug = patSlug.get(patId)?.program_slug;
+    return !!slug && !!user?.progs?.has(slug);
+  };
+  const canRead = (user, doc) => !!user && (!doc.restricted || user.isAdmin || isRegistered(user, doc.pat_id));
+  const ahliProgramUrl = (pat) => `${ahliUrl}/program/${encodeURIComponent(pat.program_slug)}`;
+  // Why a document is locked, and what the reader can do.
+  const lockedHelp = (pat) => (pat.program_slug
+    ? `Dokumen berkunci hanya untuk ahli yang mendaftar program PAT ini di ahli.beliaselangor.com. <a href="${esc(ahliProgramUrl(pat))}">Daftar di sini</a>. Sudah mendaftar? <a href="/log-masuk-semula?next=${encodeURIComponent(`/pat/${pat.number}`)}">Log masuk semula</a> untuk mengemas kini akses.`
+    : 'Dokumen berkunci hanya untuk ahli yang mendaftar program PAT ini. Pendaftaran belum dibuka.');
 
   const currentPat = () => db.prepare('SELECT * FROM pats WHERE is_current = 1 ORDER BY number DESC').get()
     || db.prepare('SELECT * FROM pats ORDER BY number DESC').get();
   const pastPats = () => db.prepare('SELECT * FROM pats WHERE is_current = 0 ORDER BY number DESC').all();
+  const patById = (id) => db.prepare('SELECT * FROM pats WHERE id = ?').get(Number(id));
   const docsOf = (patId) => db.prepare('SELECT * FROM documents WHERE pat_id = ? ORDER BY sort_key').all(patId);
   const firstPage = (docId) => `/d/${docId}/t/1.webp`;
   const galleryForms = (p) => `<form class="stack" method="post" action="/admin/galeri/${p.id}/pautan">
@@ -211,11 +224,19 @@ function createApp(db, {
     const p = sso.verify(req.query.ticket, env.SSO_SECRET, { audience: new URL(baseUrl).origin, markUsed });
     if (!p) return res.redirect('/?m=badlogin');
     const sid = crypto.randomBytes(32).toString('base64url');
-    db.prepare('INSERT INTO sessions (id, member_id, name, email, role, expires_at) VALUES (?,?,?,?,?,?)')
+    const progs = (Array.isArray(p.progs) ? p.progs : []).filter((x) => typeof x === 'string' && /^[\w-]{1,80}$/.test(x)).slice(0, 50);
+    db.prepare('INSERT INTO sessions (id, member_id, name, email, role, expires_at, progs) VALUES (?,?,?,?,?,?,?)')
       .run(sid, p.sub, String(p.name || '').slice(0, 120), String(p.email).toLowerCase(), p.role === 'admin' ? 'admin' : 'member',
-        new Date(Date.now() + SESSION_DAYS * 864e5).toISOString());
+        new Date(Date.now() + SESSION_DAYS * 864e5).toISOString(), JSON.stringify(progs));
     res.setHeader('Set-Cookie', `${COOKIE}=${sid}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${req.secure ? '; Secure' : ''}`);
     res.redirect(safeNext(req.query.next));
+  });
+
+  // Fresh sign-in, e.g. after registering for the PAT on ahli (new ticket = new program list).
+  app.get('/log-masuk-semula', (req, res) => {
+    if (req.user) db.prepare('DELETE FROM sessions WHERE id = ?').run(req.user.sid);
+    res.setHeader('Set-Cookie', `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+    res.redirect(`/log-masuk?next=${encodeURIComponent(safeNext(req.query.next))}`);
   });
 
   app.post('/log-keluar', (req, res) => {
@@ -283,12 +304,12 @@ ${galleryPreview()}`;
     const locked = !canRead(user, d);
     const tags = [
       d.pages ? `${d.pages} m/s` : '',
-      d.restricted ? 'Perwakilan sahaja' : '',
+      d.restricted ? 'Peserta PAT sahaja' : '',
       d.status === 'sedia' && !d.downloadable ? 'Baca sahaja' : '',
     ].filter(Boolean).map((t) => `<span class="tag">${t}</span>`).join(' ');
     const inner = `<span class="no">${d.section === 0 ? '★' : String(d.section).padStart(2, '0')}</span>
 <span><h3>${esc(d.title)}</h3><span class="meta">${esc(SECTIONS[d.section])}${d.updated_at ? ` · dikemas kini ${esc(fmtTime(d.updated_at))}` : ''}</span><br>${tags}
-${locked && user ? '<br><span class="meta">🔒 Untuk Para Perwakilan sahaja</span>' : ''}</span>`;
+${locked && user ? '<br><span class="meta">🔒 Untuk ahli yang mendaftar PAT ini</span>' : ''}</span>`;
     return locked && user ? `<div class="doc locked">${inner}</div>` : `<a class="doc" href="/d/${d.id}">${inner}</a>`;
   }
 
@@ -300,8 +321,7 @@ ${locked && user ? '<br><span class="meta">🔒 Untuk Para Perwakilan sahaja</sp
 ${(() => { const n = gallery.counts()[pat.id]; return n ? `<p><a class="btn sm" href="/pat/${pat.number}/galeri">Galeri foto (${n})</a></p>` : ''; })()}
 ${ready.length ? `<div class="grid">${ready.map((d) => docCard(d, req.user)).join('')}</div>`
     : '<div class="panel"><p>Dokumen belum dimuat naik. Sila semak semula nanti.</p></div>'}
-${!req.user.isDelegate && !req.user.isAdmin && ready.some((d) => d.restricted)
-    ? '<p class="muted small" style="margin-top:16px">Dokumen berkunci untuk Para Perwakilan yang didaftarkan oleh Urusetia. Jika anda perwakilan, pastikan Urusetia mempunyai e-mel akaun ahli anda.</p>' : ''}`;
+${ready.some((d) => !canRead(req.user, d)) ? `<p class="muted small" style="margin-top:16px">${lockedHelp(pat)}</p>` : ''}`;
     page(req, res, { title: `Dokumen ${patLabel(pat)}`, body, active: pat.is_current ? 'dokumen' : 'arkib' });
   }
 
@@ -322,8 +342,8 @@ ${!req.user.isDelegate && !req.user.isAdmin && ready.some((d) => d.restricted)
     const d = db.prepare('SELECT d.*, p.number pat_number FROM documents d JOIN pats p ON p.id = d.pat_id WHERE d.id = ?').get(Number(req.params.id));
     if (!d || d.status !== 'sedia') return res.status(404).type('text').send('Dokumen tiada.');
     if (!canRead(req.user, d)) {
-      return page(req, res, { title: 'Perwakilan sahaja', status: 403,
-        body: '<h1>Untuk Para Perwakilan sahaja</h1><p>Dokumen ini hanya untuk Para Perwakilan PAT. Jika anda perwakilan, minta Urusetia mendaftarkan e-mel akaun ahli anda.</p>' });
+      return page(req, res, { title: 'Peserta PAT sahaja', status: 403,
+        body: `<h1>Untuk peserta PAT sahaja</h1><p>${lockedHelp(patById(d.pat_id))}</p>` });
     }
     req.doc = d;
     next();
@@ -437,7 +457,6 @@ ${photos.length ? `<div class="gal">${items}</div>` : '<div class="panel"><p>Bel
     const pats = db.prepare('SELECT * FROM pats ORDER BY number DESC').all();
     const views = db.prepare('SELECT doc_id, SUM(views) v FROM doc_views GROUP BY doc_id').all();
     const vmap = Object.fromEntries(views.map((r) => [r.doc_id, r.v]));
-    const delegates = db.prepare('SELECT COUNT(*) n FROM delegates').get().n;
     const driveInfo = drive ? `Disambung (${drive.mode === 'service-account' ? `service account ${esc(drive.account)}` : drive.mode === 'api-key' ? 'kunci API: folder mesti dikongsi "Sesiapa yang ada pautan"' : 'folder tempatan'})`
       : 'Tidak disambung: dokumen ditambah dengan <b>Muat naik</b> atau <b>pautan Google Drive</b> di bawah setiap PAT.';
     const patBlocks = pats.map((p) => {
@@ -447,6 +466,8 @@ ${photos.length ? `<div class="gal">${items}</div>` : '<div class="panel"><p>Bel
 <div class="two"><label>Tahun PAT<input name="year" type="number" value="${p.year}" required></label><label>Tahun laporan (Penyata)<input name="report_year" type="number" value="${p.report_year}" required></label></div>
 <div class="two"><label>Tarikh<input name="date" type="date" value="${esc(p.date)}"></label><label>Tempat<input name="venue" value="${esc(p.venue)}"></label></div>
 <label>ID folder Google Drive<input name="folder_id" value="${esc(p.folder_id)}" placeholder="cth. 1PwD39kSowipllT_ek8HkMN1U_mD3XBLM"><span class="small muted">Bahagian selepas /folders/ dalam pautan folder.</span></label>
+<label>Program pendaftaran PAT di ahli.beliaselangor.com<input name="program_slug" value="${p.program_slug ? esc(`${ahliUrl}/program/${p.program_slug}`) : ''}" placeholder="${esc(ahliUrl)}/program/..."><span class="small muted">Tampal pautan program PAT ini dari ahli. Ahli yang mendaftar program itu boleh membuka dokumen "Peserta PAT sahaja" (Laporan Kewangan, minit).</span></label>
+${!p.program_slug && docs.some((d) => d.restricted) ? '<p class="small"><b>Perhatian:</b> program pendaftaran belum ditetapkan, jadi dokumen "Peserta PAT sahaja" hanya boleh dibuka oleh Urusetia.</p>' : ''}
 <label class="check"><input type="checkbox" name="is_current" value="1"${p.is_current ? ' checked' : ''}> PAT semasa (dipaparkan di Laman Utama)</label>
 <div><button class="sm">Simpan</button></div></form>
 <h3 style="margin-top:18px">Dokumen</h3>
@@ -461,7 +482,6 @@ ${photos.length ? `<div class="gal">${items}</div>` : '<div class="panel"><p>Bel
     page(req, res, { title: 'Admin', active: 'admin', body: `<p class="eyebrow">Urusetia</p><h1>Admin Portal Laporan</h1>
 <section class="panel"><h2>Google Drive</h2><p>${driveInfo}</p><p class="small">Nama fail menentukan seksyen: mulakan dengan nombor, cth. <b>06 Notis PAT.pdf</b>, <b>11 Laporan Kewangan.pdf</b>, <b>00 Penyata Tahunan Penuh.pdf</b>. Segerak automatik setiap 15 minit.</p>
 ${drive ? '<form method="post" action="/admin/segerak"><button>Segerak sekarang</button></form>' : ''}</section>
-<section class="panel"><h2>Para Perwakilan</h2><p>${delegates} perwakilan didaftarkan. Hanya mereka (dan Urusetia) boleh membuka Laporan Kewangan dan minit.</p><a class="btn sm" href="/admin/perwakilan">Urus senarai</a></section>
 <section class="panel"><h2>Data dashboard</h2><p>Tahun: ${dashboard.years(db).join(', ') || 'tiada'}.</p><a class="btn sm" href="/admin/program">Import data program</a></section>
 ${patBlocks}
 <section class="panel"><h2>Tambah PAT</h2><form class="stack" method="post" action="/admin/pat">
@@ -480,8 +500,10 @@ ${patBlocks}
     const ry = intIn(req.body.report_year, 2000, 2100);
     if (!year || !ry) return res.redirect('/admin');
     const date = /^\d{4}-\d{2}-\d{2}$/.test(req.body.date || '') ? req.body.date : '';
-    db.prepare('UPDATE pats SET year = ?, report_year = ?, date = ?, venue = ?, folder_id = ? WHERE id = ?')
-      .run(year, ry, date, String(req.body.venue || '').slice(0, 200), folderIn(req.body.folder_id), id);
+    // Program link from ahli ("https://ahli.../program/<slug>") or the bare slug.
+    const slug = String(req.body.program_slug || '').trim().replace(/^.*\/program\//, '').replace(/[?#/].*$/, '').replace(/[^\w-]/g, '').slice(0, 80);
+    db.prepare('UPDATE pats SET year = ?, report_year = ?, date = ?, venue = ?, folder_id = ?, program_slug = ? WHERE id = ?')
+      .run(year, ry, date, String(req.body.venue || '').slice(0, 200), folderIn(req.body.folder_id), slug, id);
     if (req.body.is_current) {
       db.prepare('UPDATE pats SET is_current = (id = ?)').run(id);
     } else db.prepare('UPDATE pats SET is_current = 0 WHERE id = ?').run(id);
@@ -518,7 +540,6 @@ ${patBlocks}
     res.redirect(d ? `/admin/pat/${d.pat_id}/dokumen?m=deleted` : '/admin');
   });
 
-  const patById = (id) => db.prepare('SELECT * FROM pats WHERE id = ?').get(Number(id));
 
 
   // ---------- Dokumen PAT, ikut Kandungan Penyata Tahunan ----------
@@ -550,7 +571,7 @@ ${patBlocks}
     const docs = docsOf(p.id);
     const views = Object.fromEntries(db.prepare('SELECT doc_id, SUM(views) v FROM doc_views GROUP BY doc_id').all().map((r) => [r.doc_id, r.v]));
     const vmap = views;
-    const docLine = (d) => `<li><a href="/d/${d.id}">${esc(d.title)}</a> <span class="small muted">· ${statusLabel[d.status]}${d.pages ? ` · ${d.pages} m/s` : ''}${d.restricted ? ' · Perwakilan sahaja' : ''}</span></li>`;
+    const docLine = (d) => `<li><a href="/d/${d.id}">${esc(d.title)}</a> <span class="small muted">· ${statusLabel[d.status]}${d.pages ? ` · ${d.pages} m/s` : ''}${d.restricted ? ' · Peserta PAT sahaja' : ''}</span></li>`;
     const items = TOC.map((k) => {
       const mine = docs.filter((d) => d.section === k), n = k + 1;
       return `<div class="toc${mine.length ? ' ada' : ''}"><div class="tocno">${String(k).padStart(2, '0')}</div><div class="tocbody">
@@ -578,7 +599,7 @@ ${docs.map((d) => `<tr><td><b>${esc(d.title)}</b><br><span class="small muted">$
 <td><form method="post" action="/admin/dokumen/${d.id}" class="stack" style="gap:4px">
 <input name="title" value="${esc(d.title)}" maxlength="150" aria-label="Label dokumen">
 <select name="section" aria-label="Seksyen">${secOpts(d.section)}</select>
-<label class="check"><input type="checkbox" name="restricted" value="1"${d.restricted ? ' checked' : ''}> Perwakilan sahaja</label>
+<label class="check"><input type="checkbox" name="restricted" value="1"${d.restricted ? ' checked' : ''}> Peserta PAT sahaja</label>
 <label class="check"><input type="checkbox" name="downloadable" value="1"${d.downloadable ? ' checked' : ''}> Boleh muat turun</label>
 <button class="sm ghost">Simpan</button></form>
 <form method="post" action="/admin/dokumen/${d.id}/padam" style="margin-top:6px"><button class="sm ghost">Padam</button></form></td></tr>`).join('')}</tbody></table></div></section>` : ''}
@@ -693,29 +714,6 @@ for (const form of document.querySelectorAll('form.docadd')) {
     res.redirect(`/admin?m=${done ? 'synced' : 'syncing'}`);
   });
 
-  app.get('/admin/perwakilan', requireLogin, requireAdmin, (req, res) => {
-    const rows = db.prepare('SELECT * FROM delegates ORDER BY wakil, name').all();
-    const text = rows.map((r) => [r.email, r.name, r.wakil].join(', ')).join('\n');
-    page(req, res, { title: 'Para Perwakilan', active: 'admin', body: `<p class="eyebrow"><a href="/admin">Admin</a></p><h1>Senarai Para Perwakilan</h1>
-<div class="panel"><p>Satu perwakilan setiap baris: <b>e-mel akaun ahli, nama, wakil (daerah/badan)</b>. E-mel mesti sama dengan e-mel akaun di ahli.beliaselangor.com. Menyimpan senarai ini menggantikan senarai lama.</p>
-<form class="stack" method="post" action="/admin/perwakilan"><textarea name="list" rows="16" placeholder="ali@contoh.com, Ali bin Abu, MBS Daerah Petaling">${esc(text)}</textarea>
-<div><button>Simpan senarai (${rows.length})</button></div></form></div>` });
-  });
-
-  app.post('/admin/perwakilan', requireLogin, requireAdmin, (req, res) => {
-    const lines = String(req.body.list || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    db.exec('BEGIN');
-    try {
-      db.prepare('DELETE FROM delegates').run();
-      const ins = db.prepare('INSERT OR REPLACE INTO delegates (email, name, wakil) VALUES (?,?,?)');
-      for (const l of lines) {
-        const [email, name = '', ...rest] = l.split(/[,;\t]/).map((s) => s.trim());
-        if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) ins.run(email.toLowerCase(), name.slice(0, 120), rest.join(', ').slice(0, 120));
-      }
-      db.exec('COMMIT');
-    } catch (e) { db.exec('ROLLBACK'); throw e; }
-    res.redirect('/admin/perwakilan?m=saved');
-  });
 
   const importPage = (req, res, flash, status = 200) => page(req, res, { title: 'Import data program', active: 'admin', flash, status, body: `<p class="eyebrow"><a href="/admin">Admin</a></p><h1>Import data program</h1>
 <div class="panel"><p>Lajur: <b>Tarikh, Nama Program, Penganjur, Jenis Penganjur, Daerah, Biro, Kategori, Bilangan Peserta</b>. Tarikh dalam bentuk 18/05/2025. Import menggantikan semua program bagi tahun itu.</p>

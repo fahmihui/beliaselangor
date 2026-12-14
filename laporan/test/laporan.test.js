@@ -77,8 +77,8 @@ async function setup() {
   const server = app.listen(0);
   const base = `http://127.0.0.1:${server.address().port}`;
   let n = 0;
-  const login = async (email, role = 'member') => {
-    const t = sso.sign({ sub: 7, email, name: 'Ahli', role, aud: BASE, exp: Math.floor(Date.now() / 1000) + 60, jti: `j${++n}` }, SECRET);
+  const login = async (email, role = 'member', progs) => {
+    const t = sso.sign({ sub: 7, email, name: 'Ahli', role, progs, aud: BASE, exp: Math.floor(Date.now() / 1000) + 60, jti: `j${++n}` }, SECRET);
     const r = await fetch(`${base}/sso/kembali?next=/dokumen&ticket=${encodeURIComponent(t)}`, { redirect: 'manual' });
     assert.equal(r.headers.get('location'), '/dokumen');
     return r.headers.get('set-cookie').split(';')[0];
@@ -86,7 +86,7 @@ async function setup() {
   return { db, base, login, close: () => server.close() };
 }
 
-test('portal: public pages, sign-in, sections and Para Perwakilan access', async () => {
+test('portal: public pages, sign-in, sections and access for PAT registrants', async () => {
   const { db, base, login, close } = await setup();
   try {
     const docs = db.prepare('SELECT * FROM documents ORDER BY sort_key').all();
@@ -112,7 +112,8 @@ test('portal: public pages, sign-in, sections and Para Perwakilan access', async
     const member = await login('biasa@contoh.com');
     html = await (await fetch(`${base}/dokumen`, { headers: { cookie: member } })).text();
     assert.match(html, /Notis PAT/);
-    assert.match(html, /Untuk Para Perwakilan sahaja/);
+    assert.match(html, /Untuk ahli yang mendaftar PAT ini/);
+    assert.match(html, /Pendaftaran belum dibuka/);
     assert.equal((await fetch(`${base}/d/${notis.id}`, { headers: { cookie: member } })).status, 200);
     assert.equal((await fetch(`${base}/d/${notis.id}/p/1.webp`, { headers: { cookie: member } })).status, 200);
     assert.equal((await fetch(`${base}/d/${notis.id}/p/9.webp`, { headers: { cookie: member } })).status, 404);
@@ -120,8 +121,17 @@ test('portal: public pages, sign-in, sections and Para Perwakilan access', async
     assert.equal((await fetch(`${base}/d/${kew.id}`, { headers: { cookie: member } })).status, 403);
     assert.equal((await fetch(`${base}/d/${kew.id}/p/1.webp`, { headers: { cookie: member } })).status, 403);
 
-    db.prepare("INSERT INTO delegates (email, name, wakil) VALUES ('wakil@contoh.com', 'Wakil', 'MBS Daerah Klang')").run();
-    const delegate = await login('Wakil@Contoh.com');
+    // registered for the PAT 42 program on ahli -> restricted documents open
+    db.prepare("UPDATE pats SET program_slug = 'pat-mbs-42' WHERE number = 42").run();
+    html = await (await fetch(`${base}/dokumen`, { headers: { cookie: member } })).text();
+    assert.match(html, /ahli\.beliaselangor\.com\/program\/pat-mbs-42/);
+    assert.match(html, /log-masuk-semula/);
+    const other = await login('lain@contoh.com', 'member', ['karnival-belia']);
+    assert.equal((await fetch(`${base}/d/${kew.id}`, { headers: { cookie: other } })).status, 403);
+    const delegate = await login('Wakil@Contoh.com', 'member', ['karnival-belia', 'pat-mbs-42', '../bad slug']);
+    r = await fetch(`${base}/log-masuk-semula?next=/pat/42`, { headers: { cookie: other }, redirect: 'manual' });
+    assert.equal(r.headers.get('location'), '/log-masuk?next=%2Fpat%2F42');
+    assert.equal((await fetch(`${base}/dokumen`, { headers: { cookie: other }, redirect: 'manual' })).status, 302, 'old session ended');
     assert.equal((await fetch(`${base}/d/${kew.id}`, { headers: { cookie: delegate } })).status, 200);
     assert.equal((await fetch(`${base}/d/${kew.id}/p/2.webp`, { headers: { cookie: delegate } })).status, 200);
     assert.equal((await fetch(`${base}/d/${kew.id}/pdf`, { headers: { cookie: delegate } })).status, 403, 'kewangan cannot be downloaded');

@@ -20,7 +20,7 @@ const SECTIONS = {
   15: 'Dokumen Lain',
 };
 
-// Sections for Para Perwakilan only (person's decision 2026-12-12):
+// Sections for registered PAT participants only (2026-12-12, access rule changed 2026-12-14):
 // Laporan Kewangan and the minutes. Kewangan also can't be downloaded.
 const RESTRICTED = new Set([9, 11]);
 const NO_DOWNLOAD = new Set([11]);

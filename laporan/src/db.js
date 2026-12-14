@@ -43,14 +43,14 @@ CREATE TABLE IF NOT EXISTS documents (
   pages        INTEGER,
   status       TEXT NOT NULL DEFAULT 'baru' CHECK (status IN ('baru','sedia','ralat','tidak_disokong')),
   error        TEXT,
-  restricted   INTEGER NOT NULL DEFAULT 0, -- 1 = Para Perwakilan sahaja
+  restricted   INTEGER NOT NULL DEFAULT 0, -- 1 = peserta PAT sahaja (registered for the PAT program on ahli)
   downloadable INTEGER NOT NULL DEFAULT 1,
   overridden   INTEGER NOT NULL DEFAULT 0, -- admin changed restricted/downloadable: sync keeps them
   updated_at   TEXT NOT NULL DEFAULT (datetime('now')),
   UNIQUE (pat_id, drive_id)
 );
 
--- Para Perwakilan list, matched by the e-mail of their ahli. account.
+-- Old Para Perwakilan list (unused since 2026-12-14: access now follows PAT program registration).
 CREATE TABLE IF NOT EXISTS delegates (
   email TEXT PRIMARY KEY COLLATE NOCASE,
   name  TEXT NOT NULL DEFAULT '',
@@ -111,6 +111,12 @@ function openDb(file = process.env.DB_FILE || path.join(__dirname, '..', 'data',
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec(SCHEMA);
+  // Columns added after the first release.
+  const add = (table, col, type) => {
+    if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
+  };
+  add('pats', 'program_slug', "TEXT NOT NULL DEFAULT ''"); // the PAT's program on ahli.beliaselangor.com
+  add('sessions', 'progs', "TEXT NOT NULL DEFAULT '[]'"); // ahli program slugs the reader registered for
   return db;
 }
 

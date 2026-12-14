@@ -263,7 +263,10 @@ ${profileFields(values, { signup: true })}
     const back = sso.checkReturn(req.query.return);
     if (!secret || !back) return render(req, res, 'Log masuk', '<p>Pautan log masuk tidak sah.</p>', null, 400);
     if (!req.member) return res.redirect(`/log-masuk?next=${encodeURIComponent(req.originalUrl)}`);
-    back.searchParams.set('ticket', sso.issueTicket(req.member, secret, back.origin));
+    // Programs this member is registered for (newest first), e.g. the PAT itself.
+    const progs = db.prepare(`SELECT p.slug FROM registrations r JOIN programs p ON p.id = r.program_id
+      WHERE r.member_id = ? AND r.status != 'cancelled' ORDER BY p.starts_at DESC LIMIT 50`).all(req.member.id).map((r) => r.slug);
+    back.searchParams.set('ticket', sso.issueTicket(req.member, secret, back.origin, Date.now(), progs));
     res.set('Cache-Control', 'no-store').redirect(back.toString());
   });
 
