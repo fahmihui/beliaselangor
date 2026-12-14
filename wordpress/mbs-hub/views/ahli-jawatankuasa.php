@@ -5,7 +5,7 @@ if (!defined('ABSPATH')) {
 require_once MBS_HUB_DIR . 'views/ajk-data.php';
 $ajk = mbs_hub_ajk();
 ?>
-<link rel="stylesheet" href="<?php echo esc_url(MBS_HUB_URL . 'assets/ajk.css?v=' . MBS_HUB_VER); ?>">
+<link rel="stylesheet" href="<?php echo esc_url(MBS_HUB_URL . 'assets/ajk.css?v=' . filemtime(MBS_HUB_DIR . 'assets/ajk.css')); ?>">
 <script>document.title = 'Ahli Jawatankuasa Kerja 2024–2027 – Majlis Belia Negeri Selangor';</script>
 <?php
 $mbs_ajk_card = function ($p, $class = '') {
@@ -84,11 +84,14 @@ $mbs_ajk_card = function ($p, $class = '') {
     </div>
 
     <h2 class="ajk-h">Wakil Tetap Badan Gabungan / Badan Bersekutu</h2>
-    <div class="ajk-table" role="table" aria-label="Wakil tetap Badan Gabungan dan Badan Bersekutu">
-      <?php foreach ($ajk['gabungan'] as $r) : ?>
-        <div class="ajk-row" role="row"><span role="cell" class="ajk-org"><?php echo esc_html($r[0]); ?></span><span role="cell" class="<?php echo $r[1] ? '' : 'ajk-kosong'; ?>"><?php echo esc_html($r[1] ? $r[1] : 'Tiada wakil'); ?></span></div>
-      <?php endforeach; ?>
-    </div>
-    <p class="note">Senarai daripada Penyata Tahunan Perhimpunan Agung Tahunan Kali Ke-41. Ada pembetulan? E-mel <a href="mailto:majlisbeliaselangor@gmail.com">majlisbeliaselangor@gmail.com</a>.</p>
+    <?php foreach (array('gabungan' => 'Badan Gabungan', 'bersekutu' => 'Badan Bersekutu') as $k => $label) : ?>
+      <h3 class="ajk-sub"><?php echo esc_html($label); ?></h3>
+      <div class="ajk-table" role="table" aria-label="Wakil tetap <?php echo esc_attr($label); ?>">
+        <?php foreach ($ajk[$k] as $r) : ?>
+          <div class="ajk-row" role="row"><span role="cell" class="ajk-org"><?php echo esc_html($r[0]); ?></span><span role="cell" class="<?php echo $r[1] ? '' : 'ajk-kosong'; ?>"><?php echo esc_html($r[1] ? $r[1] : 'Tiada wakil'); ?></span></div>
+        <?php endforeach; ?>
+      </div>
+    <?php endforeach; ?>
+    <p class="note">Senarai daripada Laporan Tahunan 2025 Majlis Belia Negeri Selangor (Perhimpunan Agung Tahunan Kali Ke-42). Ada pembetulan? E-mel <a href="mailto:majlisbeliaselangor@gmail.com">majlisbeliaselangor@gmail.com</a>.</p>
   </div>
 </section>
