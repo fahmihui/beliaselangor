@@ -5,7 +5,8 @@ const { esc, fmtDay, BULAN } = require('./views');
 const { tx, getSetting, setSetting } = require('./db');
 
 // Loads seed/program-<year>.json once per year (2024 comes from the
-// Penyata Tahunan 2024). Later years come from the admin import.
+// Penyata Tahunan 2024; 2025 from the Laporan Tahunan 2025 for PAT ke-42).
+// Later years come from the admin import.
 function seed(db, dir = path.join(__dirname, '..', 'seed')) {
   for (const f of fs.readdirSync(dir).filter((n) => /^program-\d{4}\.json$/.test(n))) {
     const data = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
@@ -17,11 +18,11 @@ function seed(db, dir = path.join(__dirname, '..', 'seed')) {
 function importYear(db, { year, programs = [], report_returns = [], membership = null }) {
   tx(db, () => {
     db.prepare('DELETE FROM programs WHERE year = ?').run(year);
-    const ins = db.prepare(`INSERT INTO programs (year, date, name, organiser, organiser_type, district, biro, category, participants, source)
-      VALUES (?,?,?,?,?,?,?,?,?,?)`);
+    const ins = db.prepare(`INSERT INTO programs (year, date, name, organiser, organiser_type, district, biro, category, participants, source, involvement)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?)`);
     for (const p of programs) {
       ins.run(year, p.date, p.name, p.organiser || '', p.organiser_type || 'Negeri', p.district || '', p.biro || '',
-        p.category || '', p.participants == null || p.participants === '' ? null : Number(p.participants), p.source || '');
+        p.category || '', p.participants == null || p.participants === '' ? null : Number(p.participants), p.source || '', p.involvement || '');
     }
     if (report_returns.length) {
       db.prepare('DELETE FROM report_returns WHERE year = ?').run(year);
@@ -33,7 +34,7 @@ function importYear(db, { year, programs = [], report_returns = [], membership =
 }
 
 // CSV from the "Data Program Tahunan" sheet. Header row names the columns:
-// Tarikh, Nama Program, Penganjur, Jenis Penganjur, Daerah, Biro, Kategori, Bilangan Peserta
+// Tarikh, Nama Program, Penganjur, Jenis Penganjur, Daerah, Biro, Kategori, Bilangan Peserta, Penglibatan
 function parseCsv(text) {
   const rows = [];
   let row = [''], q = false;
@@ -53,7 +54,7 @@ function parseCsv(text) {
 const COLS = {
   date: ['tarikh'], name: ['nama program', 'program', 'perkara'], organiser: ['penganjur'],
   organiser_type: ['jenis penganjur', 'jenis'], district: ['daerah'], biro: ['biro'], category: ['kategori'],
-  participants: ['bilangan peserta', 'peserta', 'jumlah peserta'],
+  participants: ['bilangan peserta', 'peserta', 'jumlah peserta'], involvement: ['penglibatan', 'penglibatan mbs'],
 };
 
 // '18/05/2024', '2024-05-18' -> '2024-05-18'
@@ -85,7 +86,7 @@ function programsFromCsv(text) {
     const p = get('participants').replace(/[^\d]/g, '');
     out.push({
       date, name: get('name'), organiser: get('organiser'), organiser_type: get('organiser_type') || 'Negeri',
-      district: get('district'), biro: get('biro'), category: get('category'), participants: p ? Number(p) : null,
+      district: get('district'), biro: get('biro'), category: get('category'), participants: p ? Number(p) : null, involvement: get('involvement'),
       source: 'Import CSV',
     });
   });
@@ -127,6 +128,8 @@ function render(db, year) {
   const byCat = q("SELECT category label, COUNT(*) n FROM programs WHERE year = ? AND category <> '' GROUP BY category ORDER BY n DESC");
   const byType = q('SELECT organiser_type label, COUNT(*) n FROM programs WHERE year = ? GROUP BY organiser_type ORDER BY n DESC');
   const byDistrict = q("SELECT district label, COUNT(*) n FROM programs WHERE year = ? AND district <> '' GROUP BY district ORDER BY n DESC");
+  const byInv = q("SELECT involvement label, COUNT(*) n FROM programs WHERE year = ? AND involvement <> '' GROUP BY involvement ORDER BY n DESC");
+  const led = one("SELECT COUNT(*) n FROM programs WHERE year = ? AND involvement IN ('Anjuran MBS', 'Anjuran Bersama')").n;
   const byBiro = q("SELECT biro label, COUNT(*) n FROM programs WHERE year = ? AND biro <> '' GROUP BY biro ORDER BY n DESC");
   const top = q('SELECT * FROM programs WHERE year = ? AND participants IS NOT NULL ORDER BY participants DESC LIMIT 10');
   const list = q('SELECT * FROM programs WHERE year = ? ORDER BY date, id');
@@ -142,6 +145,7 @@ ${yearNav}
 <div class="kpi"><span class="num">${fmtN(total)}</span><span>program &amp; aktiviti</span></div>
 ${peserta.c ? `<div class="kpi"><span class="num">${fmtN(peserta.n)}</span><span>peserta direkod (${peserta.c} program)</span></div>` : ''}
 <div class="kpi"><span class="num">${BULAN[busiest]}</span><span>bulan paling aktif (${months[busiest]} program)</span></div>
+${led ? `<div class="kpi"><span class="num">${fmtN(led)}</span><span>program anjuran MBS &amp; anjuran bersama</span></div>` : ''}
 ${districts ? `<div class="kpi"><span class="num">${districts} / 9</span><span>daerah dengan program</span></div>` : ''}
 ${rd ? `<div class="kpi"><span class="num">${rd.s} / ${rd.n}</span><span>MBS Daerah hantar laporan</span></div>` : ''}
 ${rb ? `<div class="kpi"><span class="num">${rb.s} / ${rb.n}</span><span>badan gabungan &amp; bersekutu hantar laporan</span></div>` : ''}
@@ -151,7 +155,8 @@ ${membership ? Object.entries(membership).map(([k, v]) => `<div class="kpi"><spa
 <div class="months" role="img" aria-label="Bilangan program setiap bulan">${months.map((n, i) => `<div><b>${n}</b><i style="height:${(n / maxM) * 150}px"></i><span>${BULAN[i].slice(0, 3)}</span></div>`).join('')}</div></section>
 <div class="two">
 <section class="panel"><h2>Mengikut kategori</h2>${bars(byCat)}</section>
-<section class="panel"><h2>Mengikut penganjur</h2>${bars(byType, { alt: true })}</section>
+${byInv.length ? `<section class="panel"><h2>Penglibatan MBS</h2>${bars(byInv, { alt: true })}</section>`
+    : `<section class="panel"><h2>Mengikut penganjur</h2>${bars(byType, { alt: true })}</section>`}
 </div>
 <div class="two">
 ${byDistrict.length ? `<section class="panel"><h2>Mengikut daerah</h2>${bars(byDistrict)}<p class="legend" style="margin-top:10px">Program yang menyebut nama daerah sahaja.</p></section>` : ''}
@@ -161,8 +166,8 @@ ${missing.length ? `<section class="panel"><h2>Laporan belum diterima</h2><ul>${
 ${top.length ? `<section class="panel"><h2>Program terbesar (peserta)</h2><table><thead><tr><th>Tarikh</th><th>Program</th><th>Penganjur</th><th>Peserta</th></tr></thead><tbody>
 ${top.map((p) => `<tr><td>${esc(fmtDay(p.date))}</td><td>${esc(p.name)}</td><td>${esc(p.organiser)}</td><td><b>${fmtN(p.participants)}</b></td></tr>`).join('')}</tbody></table></section>` : ''}
 <section class="panel"><details><summary style="cursor:pointer;min-height:44px;display:flex;align-items:center"><h2 style="margin:0">Senarai penuh program (${total})</h2></summary>
-<div style="overflow-x:auto;margin-top:12px"><table><thead><tr><th>Tarikh</th><th>Program</th><th>Kategori</th><th>Daerah</th></tr></thead><tbody>
-${list.map((p) => `<tr><td style="white-space:nowrap">${esc(p.date.split('-').reverse().join('/'))}</td><td>${esc(p.name)}</td><td>${esc(p.category)}</td><td>${esc(p.district)}</td></tr>`).join('')}
+<div style="overflow-x:auto;margin-top:12px"><table><thead><tr><th>Tarikh</th><th>Program</th><th>Kategori</th>${byInv.length ? '<th>Penglibatan</th>' : ''}<th>Daerah</th></tr></thead><tbody>
+${list.map((p) => `<tr><td style="white-space:nowrap">${esc(p.date.split('-').reverse().join('/'))}</td><td>${esc(p.name)}</td><td>${esc(p.category)}</td>${byInv.length ? `<td>${esc(p.involvement)}</td>` : ''}<td>${esc(p.district)}</td></tr>`).join('')}
 </tbody></table></div></details></section>`;
 }
 

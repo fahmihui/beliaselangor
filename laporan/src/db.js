@@ -117,6 +117,7 @@ function openDb(file = process.env.DB_FILE || path.join(__dirname, '..', 'data',
   };
   add('pats', 'program_slug', "TEXT NOT NULL DEFAULT ''"); // the PAT's program on ahli.beliaselangor.com
   add('sessions', 'progs', "TEXT NOT NULL DEFAULT '[]'"); // ahli program slugs the reader registered for
+  add('programs', 'involvement', "TEXT NOT NULL DEFAULT ''"); // MBS role: Anjuran MBS, Anjuran Bersama, Jemputan, Mesyuarat...
   return db;
 }
 
