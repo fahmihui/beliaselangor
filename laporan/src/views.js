@@ -101,6 +101,7 @@ label{display:grid;gap:6px;font-weight:600;font-size:15px}form.stack{display:gri
 .check{display:flex;gap:10px;align-items:center;font-weight:600;min-height:44px}.check input{width:22px;height:22px}
 /* dashboard */
 .kpis{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));margin-bottom:16px}
+.dashnote{display:inline-block;margin:0 0 12px;padding:8px 14px;border-radius:12px;background:#FFA52E;color:#581514;font-size:15px}
 .kpi{background:var(--brick);border-radius:16px;padding:16px}.kpi .num{font-size:36px;font-weight:900;color:var(--amber);line-height:1.1;display:block}
 .kpi span{color:var(--white);font-size:15px}
 .bars{display:grid;gap:8px}.bar{display:grid;grid-template-columns:minmax(90px,160px) 1fr 48px;gap:10px;align-items:center;font-size:15px}
