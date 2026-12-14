@@ -103,6 +103,14 @@ test('portal: public pages, sign-in, sections and access for PAT registrants', a
     assert.match(html, /beliaselangor\.com/);
     assert.match(html, /ahli\.beliaselangor\.com/);
     assert.equal((await fetch(`${base}/dashboard`)).status, 200, 'dashboard is public');
+    let dash = await (await fetch(`${base}/dashboard`)).text();
+    assert.match(dash, /Dashboard Program MBS 2025/); // newest year first
+    assert.match(dash, /href="\/dashboard\?tahun=2024"/);
+    assert.match(dash, /Penglibatan MBS/);
+    assert.match(dash, /Laporan Tahunan MBS 2025/);
+    dash = await (await fetch(`${base}/dashboard?tahun=2024`)).text();
+    assert.match(dash, /Dashboard Program MBS 2024/);
+    assert.match(dash, /Mengikut penganjur/);
 
     r = await fetch(`${base}/dokumen`, { redirect: 'manual' });
     assert.equal(r.status, 302, 'documents need sign-in');
