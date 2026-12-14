@@ -8,14 +8,21 @@ const { tx, getSetting, setSetting } = require('./db');
 // Penyata Tahunan 2024; 2025 from the Laporan Tahunan 2025 for PAT ke-42).
 // Later years come from the admin import.
 function seed(db, dir = path.join(__dirname, '..', 'seed')) {
+  // A seed file that changed since it was loaded (e.g. 2026, kept up to date
+  // during the year) is loaded again; a year imported only by CSV is left alone.
   for (const f of fs.readdirSync(dir).filter((n) => /^program-\d{4}\.json$/.test(n))) {
-    const data = JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
-    if (db.prepare('SELECT 1 FROM programs WHERE year = ? LIMIT 1').get(data.year)) continue;
+    const text = fs.readFileSync(path.join(dir, f), 'utf8');
+    const data = JSON.parse(text);
+    const hash = require('node:crypto').createHash('sha256').update(text).digest('hex');
+    const seen = getSetting(db, `seed-hash:${f}`);
+    const has = db.prepare('SELECT 1 FROM programs WHERE year = ? LIMIT 1').get(data.year);
+    if (has && (!seen || seen === hash)) continue;
     importYear(db, data);
+    setSetting(db, `seed-hash:${f}`, hash);
   }
 }
 
-function importYear(db, { year, programs = [], report_returns = [], membership = null }) {
+function importYear(db, { year, programs = [], report_returns = [], membership = null, note }) {
   tx(db, () => {
     db.prepare('DELETE FROM programs WHERE year = ?').run(year);
     const ins = db.prepare(`INSERT INTO programs (year, date, name, organiser, organiser_type, district, biro, category, participants, source, involvement)
@@ -30,6 +37,7 @@ function importYear(db, { year, programs = [], report_returns = [], membership =
       for (const r of report_returns) rr.run(year, r.body_type, r.body, r.submitted ? 1 : 0);
     }
     if (membership) setSetting(db, `membership_${year}`, JSON.stringify(membership));
+    if (note !== undefined) setSetting(db, `note_${year}`, note || '');
   });
 }
 
@@ -138,7 +146,9 @@ function render(db, year) {
   const yearNav = all.length > 1 ? `<div class="row" style="margin-bottom:16px">${all.map((y) =>
     `<a class="btn sm${y === year ? '' : ' ghost'}" href="/dashboard?tahun=${y}">${y}</a>`).join('')}</div>` : '';
 
+  const note = getSetting(db, `note_${year}`);
   return `<p class="eyebrow">Ringkasan Program Tahunan</p><h1>Dashboard Program MBS ${year}</h1>
+${note ? `<p class="dashnote"><b>Nota:</b> ${esc(note)}</p>` : ''}
 <p class="muted">Sumber: ${esc(list[0]?.source.split(',')[0] || 'Data Program Tahunan')}. Angka peserta hanya bagi program yang melaporkannya.</p>
 ${yearNav}
 <div class="kpis">
