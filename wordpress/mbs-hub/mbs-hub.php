@@ -2,7 +2,7 @@
 /**
  * Plugin Name: MBS Hub
  * Description: Reka bentuk baharu laman utama Majlis Belia Negeri Selangor (warna MBS) dan halaman pautan Badan Gabungan. Pratonton dahulu; hidupkan di Tetapan > MBS Hub.
- * Version: 1.1.0
+ * Version: 1.2.0
  * Author: Majlis Belia Negeri Selangor
  * Requires at least: 6.4
  * Requires PHP: 7.4
@@ -12,7 +12,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('MBS_HUB_VER', '1.1.0');
+define('MBS_HUB_VER', '1.2.0');
 define('MBS_HUB_DIR', plugin_dir_path(__FILE__));
 define('MBS_HUB_URL', plugin_dir_url(__FILE__));
 define('MBS_HUB_PREVIEW_KEY', 'teguh-mara-2026');
@@ -128,3 +128,35 @@ function mbs_hub_settings_page()
     </div>
     <?php
 }
+
+/**
+ * Article typography for single posts in Berita, Kenyataan Media / Artikel and Akhbar:
+ * justified paragraphs on tablet and desktop, left-aligned on narrow phones, comfortable spacing.
+ */
+define('MBS_HUB_ARTICLE_CATS', array('berita', 'kenyataan-media', 'akhbar'));
+
+function mbs_hub_is_article()
+{
+    return is_singular('post') && has_category(MBS_HUB_ARTICLE_CATS, get_queried_object_id());
+}
+
+add_filter('body_class', function ($classes) {
+    if (mbs_hub_is_article()) {
+        $classes[] = 'mbs-artikel';
+    }
+    return $classes;
+});
+
+add_action('wp_enqueue_scripts', function () {
+    if (mbs_hub_is_article()) {
+        wp_enqueue_style('mbs-hub-artikel', MBS_HUB_URL . 'assets/artikel.css', array(), MBS_HUB_VER);
+    }
+}, 99);
+
+/** The site's language is en-US, but articles are in Malay: tell browsers so hyphenation and screen readers use Malay. */
+add_filter('language_attributes', function ($output) {
+    if (!is_admin() && mbs_hub_is_article()) {
+        return preg_replace('/lang="[^"]*"/', 'lang="ms-MY"', $output);
+    }
+    return $output;
+});
