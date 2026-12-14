@@ -133,4 +133,37 @@ async function syncPat(db, drive, pat, { cache = cacheDir(), render = renderPdf,
   return { pat: pat.number, files: files.length, changed };
 }
 
-module.exports = { syncAll, syncPat, renderPdf, cacheDir, pdfPath, pagesDir, ingest, addManual, docDir };
+// Bump when render-worker output changes, so documents already in the cache
+// are drawn again once at startup (v2: bundled fonts for non-embedded text).
+const RENDER_VERSION = '2';
+
+// Re-renders every ready document from its cached PDF, one at a time.
+// Old pages stay visible until the new ones are swapped in.
+async function rerenderAll(db, { cache = cacheDir(), render = renderPdf, log = console } = {}) {
+  const { getSetting, setSetting } = require('./db');
+  if (getSetting(db, 'render-version') === RENDER_VERSION) return 0;
+  let n = 0;
+  for (const doc of db.prepare("SELECT * FROM documents WHERE status = 'sedia' ORDER BY id").all()) {
+    const pdf = pdfPath(cache, doc);
+    if (!fs.existsSync(pdf)) continue;
+    const tmp = `${pagesDir(cache, doc)}.tmp`, old = `${pagesDir(cache, doc)}.lama`;
+    try {
+      fs.rmSync(tmp, { recursive: true, force: true });
+      await render(pdf, tmp);
+      fs.rmSync(old, { recursive: true, force: true });
+      if (fs.existsSync(pagesDir(cache, doc))) fs.renameSync(pagesDir(cache, doc), old);
+      fs.renameSync(tmp, pagesDir(cache, doc));
+      fs.rmSync(old, { recursive: true, force: true });
+      const { pages } = JSON.parse(fs.readFileSync(path.join(pagesDir(cache, doc), 'meta.json'), 'utf8'));
+      db.prepare('UPDATE documents SET pages = ?, updated_at = ? WHERE id = ?').run(pages, new Date().toISOString(), doc.id);
+      n++;
+    } catch (e) {
+      log.error?.(`[laporan] re-render doc ${doc.id} failed: ${e.message}`);
+    }
+  }
+  setSetting(db, 'render-version', RENDER_VERSION);
+  log.log?.(`[laporan] re-rendered ${n} documents (render v${RENDER_VERSION})`);
+  return n;
+}
+
+module.exports = { syncAll, rerenderAll, syncPat, renderPdf, cacheDir, pdfPath, pagesDir, ingest, addManual, docDir };

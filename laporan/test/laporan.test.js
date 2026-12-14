@@ -6,7 +6,7 @@ const path = require('node:path');
 const { openDb } = require('../src/db');
 const { createApp } = require('../src/app');
 const { createDrive } = require('../src/drive');
-const { syncAll } = require('../src/sync');
+const { syncAll, rerenderAll, renderPdf } = require('../src/sync');
 const { parseFileName } = require('../src/sections');
 const sso = require('../src/sso');
 const dashboard = require('../src/dashboard');
@@ -297,5 +297,47 @@ test('admin: Tambah dokumen rows carry a section and label for each file or link
     assert.equal(db.prepare('SELECT title FROM documents WHERE id = ?').get(notis.id).title, 'Notis Perhimpunan Agung Tahunan ke-42');
     html = await (await fetch(`${base}/`, { headers: { cookie } })).text();
     assert.match(html, /Notis Perhimpunan Agung Tahunan ke-42/);
+
+    // each listed document can be removed from the Kandungan list
+    html = await (await fetch(`${base}/admin/pat/${pat.id}/dokumen`, { headers: { cookie } })).text();
+    assert.match(html, new RegExp(`form="padam-${notis.id}"`));
+    assert.match(html, new RegExp(`<form id="padam-${notis.id}"[^>]*action="/admin/dokumen/${notis.id}/padam"`));
+    const notisDir = path.join(dir, 'cache', 'docs', String(notis.id));
+    assert.ok(fs.existsSync(notisDir));
+    r = await fetch(`${base}/admin/dokumen/${notis.id}/padam`, { method: 'POST', headers: { cookie }, redirect: 'manual' });
+    assert.equal(r.headers.get('location'), `/admin/pat/${pat.id}/dokumen?m=deleted`);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM documents WHERE id = ?').get(notis.id).n, 0);
+    assert.ok(!fs.existsSync(notisDir));
+    html = await (await fetch(`${base}/admin/pat/${pat.id}/dokumen`, { headers: { cookie } })).text();
+    assert.match(html, /2 daripada 13 bahagian/);
+
+    // documents already rendered are drawn again once after a renderer change
+    let calls = 0;
+    const countRender = async (f, out) => { calls++; return fakeRender(f, out); };
+    assert.equal(await rerenderAll(db, { cache: path.join(dir, 'cache'), render: countRender, log: {} }), 2);
+    assert.equal(await rerenderAll(db, { cache: path.join(dir, 'cache'), render: countRender, log: {} }), 0);
+    assert.equal(calls, 2);
   } finally { server.close(); }
+});
+
+test('renderer draws text of PDFs whose fonts are not embedded', async () => {
+  // A minimal PDF using base-14 Helvetica without embedding it.
+  const body = 'BT /F1 48 Tf 40 100 Td (MBS TEKS) Tj ET';
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 200] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${body.length} >>\nstream\n${body}\nendstream`, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'];
+  let pdf = '%PDF-1.4\n'; const offs = [];
+  objs.forEach((o, i) => { offs.push(pdf.length); pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
+  pdf += `trailer << /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'laporan-font-'));
+  fs.writeFileSync(path.join(dir, 'a.pdf'), pdf, 'latin1');
+  await renderPdf(path.join(dir, 'a.pdf'), path.join(dir, 'out'));
+  const { loadImage, createCanvas } = require('@napi-rs/canvas');
+  const img = await loadImage(fs.readFileSync(path.join(dir, 'out', 'p-0001.webp')));
+  const c = createCanvas(img.width, img.height); const ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0);
+  const px = ctx.getImageData(0, 0, c.width, c.height).data;
+  let dark = 0; for (let i = 0; i < px.length; i += 4) if (px[i] < 100) dark++;
+  assert.ok(dark > 1000, `expected text pixels, got ${dark}`);
 });

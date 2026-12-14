@@ -203,6 +203,8 @@ function createApp(db, {
   const pastPats = () => db.prepare('SELECT * FROM pats WHERE is_current = 0 ORDER BY number DESC').all();
   const patById = (id) => db.prepare('SELECT * FROM pats WHERE id = ?').get(Number(id));
   const docsOf = (patId) => db.prepare('SELECT * FROM documents WHERE pat_id = ? ORDER BY sort_key').all(patId);
+  // Cache-buster: pages are cached a day, so a re-render must change the URL.
+  const pv = (d) => (d.updated_at ? `?v=${encodeURIComponent(d.updated_at)}` : '');
   const firstPage = (docId) => `/d/${docId}/t/1.webp`;
   const galleryForms = (p) => `<form class="stack" method="post" action="/admin/galeri/${p.id}/pautan">
 <label>Pautan foto: fail Google Drive, gambar Facebook atau beliaselangor.com (satu setiap baris)<textarea name="pautan" rows="4" placeholder="https://drive.google.com/file/d/.../view"></textarea>
@@ -399,7 +401,7 @@ ${ready.some((d) => !canRead(req.user, d)) ? `<p class="muted small" style="marg
     let meta = { w: 1400, h: 1980 };
     try { meta = JSON.parse(fs.readFileSync(path.join(pagesDir(cache, d), 'meta.json'), 'utf8')); } catch { /* default A4 */ }
     const pagesHtml = Array.from({ length: d.pages }, (_, i) =>
-      `<div class="page" data-n="${i + 1}"><img alt="Muka surat ${i + 1}" data-src="/d/${d.id}/p/${i + 1}.webp" draggable="false"></div>`).join('');
+      `<div class="page" data-n="${i + 1}"><img alt="Muka surat ${i + 1}" data-src="/d/${d.id}/p/${i + 1}.webp${pv(d)}" draggable="false"></div>`).join('');
     const body = `<div class="fb-top"><div><p class="eyebrow">PAT Kali ke-${d.pat_number} · ${esc(SECTIONS[d.section])}</p><h1 class="fb-title">${esc(d.title)}</h1></div>
 <div class="row"><a class="btn sm ghost" href="/d/${d.id}/biasa">Paparan biasa</a>${d.downloadable ? `<a class="btn sm ghost" href="/d/${d.id}/pdf?muat=1">Muat turun PDF</a>` : '<span class="tag">Baca sahaja</span>'}</div></div>
 <div id="fb-wrap"><div id="flipbook" data-pages="${d.pages}" data-w="${meta.w}" data-h="${meta.h}" data-restricted="${d.downloadable ? 0 : 1}">${pagesHtml}</div></div>
@@ -410,7 +412,7 @@ ${ready.some((d) => !canRead(req.user, d)) ? `<p class="muted small" style="marg
 <button class="sm ghost" id="fb-zoom">Zum</button>
 <button class="sm ghost" id="fb-thumbs-btn" aria-expanded="false">Gambar kecil</button>
 </div>
-<div id="fb-thumbs" hidden>${Array.from({ length: d.pages }, (_, i) => `<button class="thumb" data-n="${i + 1}" aria-label="Pergi ke muka surat ${i + 1}"><img loading="lazy" alt="" data-src="/d/${d.id}/t/${i + 1}.webp"><span>${i + 1}</span></button>`).join('')}</div>
+<div id="fb-thumbs" hidden>${Array.from({ length: d.pages }, (_, i) => `<button class="thumb" data-n="${i + 1}" aria-label="Pergi ke muka surat ${i + 1}"><img loading="lazy" alt="" data-src="/d/${d.id}/t/${i + 1}.webp${pv(d)}"><span>${i + 1}</span></button>`).join('')}</div>
 <div id="fb-zoombox" hidden role="dialog" aria-label="Zum muka surat"><div class="zb-bar"><span id="zb-label"></span>
 <button class="sm" data-z="1">100%</button><button class="sm" data-z="2">200%</button><button class="sm" data-z="3">300%</button><button class="sm ghost" id="zb-close">Tutup</button></div>
 <div class="zb-scroll"><img id="zb-img" alt=""></div></div>
@@ -422,7 +424,7 @@ ${ready.some((d) => !canRead(req.user, d)) ? `<p class="muted small" style="marg
   app.get('/d/:id/biasa', requireLogin, loadDoc, (req, res) => {
     const d = req.doc;
     const imgs = Array.from({ length: d.pages }, (_, i) =>
-      `<figure style="margin:0 0 16px"><img loading="lazy" src="/d/${d.id}/p/${i + 1}.webp" alt="Muka surat ${i + 1}" style="width:100%;height:auto;background:#fff;border-radius:6px"><figcaption class="muted small">Muka surat ${i + 1}</figcaption></figure>`).join('');
+      `<figure style="margin:0 0 16px"><img loading="lazy" src="/d/${d.id}/p/${i + 1}.webp${pv(d)}" alt="Muka surat ${i + 1}" style="width:100%;height:auto;background:#fff;border-radius:6px"><figcaption class="muted small">Muka surat ${i + 1}</figcaption></figure>`).join('');
     page(req, res, { title: d.title, active: 'dokumen', body: `<p class="eyebrow">Paparan biasa</p><h1>${esc(d.title)}</h1>
 <div class="row" style="margin-bottom:16px"><a class="btn sm" href="/d/${d.id}">Kembali ke flipbook</a>
 ${d.downloadable ? `<a class="btn sm ghost" href="/d/${d.id}/pdf">Buka PDF (boleh cari teks)</a>` : ''}</div>
@@ -596,7 +598,11 @@ ${patBlocks}
     const docs = docsOf(p.id);
     const views = Object.fromEntries(db.prepare('SELECT doc_id, SUM(views) v FROM doc_views GROUP BY doc_id').all().map((r) => [r.doc_id, r.v]));
     const vmap = views;
-    const docLine = (d) => `<li><a href="/d/${d.id}">${esc(d.title)}</a> <span class="small muted">· ${statusLabel[d.status]}${d.pages ? ` · ${d.pages} m/s` : ''}${d.restricted ? ' · Peserta PAT sahaja' : ''}</span></li>`;
+    // The Kandungan list sits inside the upload form, so its Padam buttons
+    // point (form=...) at separate delete forms placed after that form.
+    const docLine = (d) => `<li><a href="/d/${d.id}">${esc(d.title)}</a> <span class="small muted">· ${statusLabel[d.status]}${d.pages ? ` · ${d.pages} m/s` : ''}${d.restricted ? ' · Peserta PAT sahaja' : ''}</span>
+<button class="sm ghost padam" form="padam-${d.id}" aria-label="Padam ${esc(d.title)}">Padam</button></li>`;
+    const delForm = (d) => `<form id="padam-${d.id}" class="padamform" method="post" action="/admin/dokumen/${d.id}/padam" data-title="${esc(d.title)}"></form>`;
     const items = TOC.map((k) => {
       const mine = docs.filter((d) => d.section === k), n = k + 1;
       return `<div class="toc${mine.length ? ' ada' : ''}"><div class="tocno">${String(k).padStart(2, '0')}</div><div class="tocbody">
@@ -618,6 +624,7 @@ ${srcInputs(n)}</details></div></div>`;
 <div class="docrows">${extraRow(EXTRA_FIRST)}</div><template class="docrow-tpl">${extraRow('__N__')}</template>
 <button type="button" class="sm ghost addrow">+ Tambah baris</button></section>
 <div class="savebar"><button>Simpan dokumen</button></div></form>
+${docs.map(delForm).join('')}
 ${docs.length ? `<section class="panel"><h2>Urus label dan akses</h2><div style="overflow-x:auto"><table><thead><tr><th>Dokumen</th><th>Seksyen</th><th>Status</th><th>Dibaca</th><th>Tetapan</th></tr></thead><tbody>
 ${docs.map((d) => `<tr><td><b>${esc(d.title)}</b><br><span class="small muted">${esc(d.file_name)}</span>${d.error ? `<br><span class="small">${esc(d.error)}</span>` : ''}</td>
 <td>${String(d.section).padStart(2, '0')} ${esc(SECTIONS[d.section])}<br><span class="small muted">${d.drive_id.startsWith('upload:') ? 'Muat naik' : d.drive_id.startsWith('link:') ? 'Pautan Drive' : 'Folder Drive'}</span></td><td>${statusLabel[d.status]}</td><td>${vmap[d.id] || 0}</td>
@@ -627,7 +634,7 @@ ${docs.map((d) => `<tr><td><b>${esc(d.title)}</b><br><span class="small muted">$
 <label class="check"><input type="checkbox" name="restricted" value="1"${d.restricted ? ' checked' : ''}> Peserta PAT sahaja</label>
 <label class="check"><input type="checkbox" name="downloadable" value="1"${d.downloadable ? ' checked' : ''}> Boleh muat turun</label>
 <button class="sm ghost">Simpan</button></form>
-<form method="post" action="/admin/dokumen/${d.id}/padam" style="margin-top:6px"><button class="sm ghost">Padam</button></form></td></tr>`).join('')}</tbody></table></div></section>` : ''}
+<button class="sm ghost" form="padam-${d.id}" style="margin-top:6px">Padam dokumen</button></td></tr>`).join('')}</tbody></table></div></section>` : ''}
 <style>
 .toc{display:flex;gap:14px;padding:14px 0;border-bottom:1px solid rgba(255,248,239,.18)}.toc:last-child{border-bottom:0}
 .tocno{font-size:28px;font-weight:800;color:#FFA52E;min-width:44px;line-height:1}.toc:not(.ada) .tocno{opacity:.55}
@@ -636,9 +643,15 @@ ${docs.map((d) => `<tr><td><b>${esc(d.title)}</b><br><span class="small muted">$
 .toc details{margin-top:8px}.toc summary{cursor:pointer;color:#FFA52E;font-weight:700;min-height:44px;display:flex;align-items:center}
 .toc details[open]{background:rgba(0,0,0,.15);border-radius:12px;padding:0 12px 12px}.toc details .two{margin-top:8px}
 .tocx{border-top:1px solid rgba(255,248,239,.18);padding-top:10px;margin-bottom:10px}
+.toclist li{margin:4px 0}.toclist .padam{margin-left:6px;min-height:32px;padding:4px 12px}
 .savebar{position:sticky;bottom:0;padding:12px 0;background:linear-gradient(transparent,#581514 35%);z-index:5}
 </style>
 <script>
+for (const f of document.querySelectorAll('form.padamform')) {
+  f.addEventListener('submit', (e) => {
+    if (!confirm('Padam dokumen "' + f.dataset.title + '"? Fail dan halaman flipbook akan dibuang dari portal. Tindakan ini tidak boleh dibatalkan.')) e.preventDefault();
+  });
+}
 for (const form of document.querySelectorAll('form.docadd')) {
   const rows = form.querySelector('.docrows'), tpl = form.querySelector('.docrow-tpl');
   form.querySelector('.addrow').addEventListener('click', () => {
