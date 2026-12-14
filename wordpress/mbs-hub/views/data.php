@@ -60,19 +60,37 @@ function mbs_hub_orgs()
         array('MAYC Negeri Selangor', 'MAYC', 'gabungan', 'https://www.facebook.com/maycselangor'),
         array('Persatuan Pelajar Islam Selangor (PEPIAS)', 'PEPIAS', 'gabungan', 'https://linktr.ee/PEPIASOfficial'),
         array('Persatuan Pemuda Malaysia (YMM) Selangor', 'YMM', 'gabungan', 'https://www.facebook.com/YMM.Selangor'),
-        array('Persatuan Belia Xiang Lian', 'XL', 'gabungan', ''),
-        array('Persatuan Belia Buddhist', 'PBB', 'gabungan', ''),
+        array('Persatuan Belia Xiang Lian', 'XL', 'gabungan', 'https://www.facebook.com/zxqsel'),
+        array('Persatuan Belia Buddhist', 'PBB', 'gabungan', 'https://www.facebook.com/YBAMKLSELSLC'),
 
         array('Pergerakan Puteri Islam Malaysia (PPIM) Selangor', 'PPIM', 'bersekutu', 'https://www.facebook.com/ppim.pnselangor'),
         array('Majlis Pengakap Negeri Selangor', 'PPM', 'bersekutu', 'https://www.instagram.com/ppmnegeriselangor'),
-        array('St John Ambulans Malaysia Negeri Selangor', 'SJAM', 'bersekutu', 'https://sde.sjamsde.org.my/'),
+        array('St John Ambulans Malaysia Negeri Selangor', 'SJAM', 'bersekutu', 'https://www.facebook.com/sjamsde'),
         array('JCI Petaling Jaya', 'JCI', 'bersekutu', 'https://www.facebook.com/jcipetalingjaya'),
-        array('Persatuan Pandu Puteri', 'PPP', 'bersekutu', ''),
-        array('Briged Putera', 'BP', 'bersekutu', ''),
-        array('Briged Puteri', 'BPi', 'bersekutu', ''),
-        array('KPPMS', 'KPPMS', 'bersekutu', ''),
-        array('Perkumpulan Wanita (WI)', 'WI', 'bersekutu', ''),
+        array('Persatuan Pandu Puteri', 'PPP', 'bersekutu', 'https://www.facebook.com/panduputerimalaysia'),
+        array('Briged Putera', 'BP', 'bersekutu', 'https://www.facebook.com/bbmalaysia'),
+        array('Briged Puteri', 'BPi', 'bersekutu', 'https://www.facebook.com/gbmalaysia'),
+        array('KPPMS', 'KPPMS', 'bersekutu', 'https://www.facebook.com/kppms'),
+        array('Perkumpulan Wanita (WI)', 'WI', 'bersekutu', 'https://www.facebook.com/profile.php?id=100080038800751'),
     );
+}
+
+/*
+ * Logo rasmi setiap pertubuhan (gambar profil terkini Facebook/Instagram/TikTok, disalin 14 Dis 2026
+ * ke Media WordPress sebagai logo-bg-<singkatan>.jpg). MBS Daerah guna logo MBS.
+ * Tiada logo = lencana singkatan (fallback).
+ */
+function mbs_hub_org_logo($org)
+{
+    if ($org[2] === 'daerah') {
+        return content_url('uploads/2026/01/LOGO-MBNS.png');
+    }
+    $have = array('ABIM', '4B', 'GBBM', 'GPMS', 'HYO', 'MKBBT', 'MIYC', 'MAYC', 'PEPIAS', 'YMM', 'XL', 'PBB',
+        'PPIM', 'PPM', 'SJAM', 'JCI', 'PPP', 'BP', 'BPi', 'KPPMS', 'WI');
+    if (!in_array($org[1], $have, true)) {
+        return '';
+    }
+    return content_url('uploads/2026/12/logo-bg-' . strtolower($org[1]) . '.jpg');
 }
 
 function mbs_hub_platform($url)
