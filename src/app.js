@@ -11,7 +11,7 @@ const moderation = require('./moderation');
 const rewards = require('./rewards');
 const board = require('./leaderboard');
 const { currentToken, issueTicket, verifyToken, WINDOW_SECONDS } = require('./checkin');
-const { esc, fmtDate, layout, programCard, initials } = require('./views');
+const { esc, linkify, fmtDate, layout, programCard, initials } = require('./views');
 const avatars = require('./avatars');
 const sso = require('./sso');
 
@@ -442,7 +442,7 @@ ${list.length ? `<div class="grid">${list.map(programCard).join('')}</div>` : '<
 ${members.programInterests(db, p.id).map((i) => `<span class="pill">${esc(i.name)}</span>`).join(' ')}
 <p>${p.points ? `<span class="pill pts">+${p.points} mata bila hadir</span> ` : ''}
 ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat</span>` : ''}</p>
-<div style="white-space:pre-wrap">${esc(p.description)}</div><hr>${action}
+<div style="white-space:pre-wrap;overflow-wrap:anywhere">${linkify(p.description)}</div><hr>${action}
 <p class="muted">Pada hari program, imbas kod QR di kaunter pendaftaran untuk merekod kehadiran dan dapatkan mata.</p></div>`);
   });
 
