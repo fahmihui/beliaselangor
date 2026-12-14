@@ -1,0 +1,20 @@
+/* MBS Hub: tipografi artikel (Berita, Kenyataan Media / Artikel, Akhbar) */
+body.mbs-artikel h1{text-align:left!important;line-height:1.2;text-wrap:balance}
+body.mbs-artikel .bde-rich-text{color:#222;font-size:17px;line-height:1.75}
+body.mbs-artikel .bde-rich-text p,
+body.mbs-artikel .bde-rich-text li{
+  text-align:justify;text-justify:inter-word;
+  -webkit-hyphens:auto;hyphens:auto;hyphenate-limit-chars:7 3 3;
+  overflow-wrap:break-word;margin:0 0 1.15em
+}
+body.mbs-artikel .bde-rich-text p:last-child{margin-bottom:0}
+body.mbs-artikel .bde-rich-text a{color:#c8102e;overflow-wrap:anywhere;word-break:normal}
+body.mbs-artikel .bde-rich-text figure{margin:0 0 1.6em}
+body.mbs-artikel .bde-rich-text figure img{width:100%;height:auto;border-radius:10px}
+body.mbs-artikel .bde-rich-text em{color:#555}
+/* telefon sempit: rata kiri supaya tiada ruang kosong besar antara perkataan */
+@media (max-width:479px){
+  body.mbs-artikel .bde-rich-text{font-size:16px;line-height:1.7}
+  body.mbs-artikel .bde-rich-text p,
+  body.mbs-artikel .bde-rich-text li{text-align:left}
+}
