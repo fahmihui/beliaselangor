@@ -702,11 +702,20 @@ ${action}<p class="small muted">Ahli pasukan mendapat +${R.approvedTeam} mata bi
   app.use('/admin', requireMember, requireAdmin);
 
   app.get('/admin', (req, res) => {
+    // Active/upcoming first (soonest start on top); finished (end time passed) go to a separate list, latest first.
     const list = svc.listPrograms(db, { includeAll: true });
+    const now = Date.now();
+    const active = list.filter((p) => Date.parse(p.ends_at) >= now);
+    const past = list.filter((p) => Date.parse(p.ends_at) < now).reverse();
+    const table = (rows, empty) => rows.length ? `<div class="card"><table><tr><th>Program</th><th>Tarikh</th><th>Status</th><th>Daftar</th><th></th></tr>
+${rows.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}</td><td>${esc(p.status)}</td>
+<td>${p.registered}${p.capacity != null ? `/${p.capacity}` : ''}</td><td><a href="/admin/program/${p.id}">Urus</a> · <a href="/admin/program/${p.id}/kemaskini">Kemaskini</a></td></tr>`).join('')}</table></div>`
+      : `<div class="card"><p class="muted" style="margin:0">${empty}</p></div>`;
     render(req, res, 'Admin', `<p class="eyebrow">Papan pentadbir</p><h1>Urus program</h1><p class="row"><a class="btn" href="/admin/program/baru">+ Program baru</a><a class="btn secondary" href="/admin/ahli">Senarai ahli</a><a class="btn secondary" href="/admin/moderasi">Moderasi forum (${forum.pendingCount(db)})</a><a class="btn secondary" href="/admin/inisiatif">Inisiatif</a></p>
-<div class="card"><table><tr><th>Program</th><th>Tarikh</th><th>Status</th><th>Daftar</th><th></th></tr>
-${list.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}</td><td>${esc(p.status)}</td>
-<td>${p.registered}${p.capacity != null ? `/${p.capacity}` : ''}</td><td><a href="/admin/program/${p.id}">Urus</a> · <a href="/admin/program/${p.id}/kemaskini">Kemaskini</a></td></tr>`).join('')}</table></div>`);
+<h2 id="aktif">Program Aktif &amp; Akan Datang (${active.length})</h2>
+${table(active, 'Tiada program aktif atau akan datang.')}
+<h2 id="berlangsung">Program Telah Berlangsung (${past.length})</h2>
+${table(past, 'Belum ada program yang telah berlangsung.')}`);
   });
 
   // v.id set = editing an existing program.
