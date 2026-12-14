@@ -146,3 +146,23 @@ test('HTTP: admin creates program, QR json and CSV work', async () => {
     assert.match(r.headers.get('content-type'), /text\/csv/);
   } finally { server.close(); }
 });
+
+test('HTTP: admin dashboard lists active programs first and finished ones under "Program Telah Berlangsung"', async () => {
+  const { db } = setup({ title: 'Bengkel Aktif' });
+  svc.createProgram(db, { title: 'Kem Lama', starts_at: new Date(Date.now() - 50 * H).toISOString(), ends_at: new Date(Date.now() - 48 * H).toISOString() });
+  svc.createProgram(db, { title: 'Forum Semalam', starts_at: new Date(Date.now() - 26 * H).toISOString(), ends_at: new Date(Date.now() - 24 * H).toISOString() });
+  const server = createApp(db).listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    let r = await fetch(`${base}/log-masuk`, { method: 'POST', redirect: 'manual',
+      body: new URLSearchParams({ email: 'admin@x.my', password: 'password1', next: '/admin' }) });
+    const cookie = r.headers.get('set-cookie').split(';')[0];
+    const html = await (await fetch(`${base}/admin`, { headers: { cookie } })).text();
+    const [activePart, pastPart] = html.split('Program Telah Berlangsung');
+    assert.ok(pastPart, 'finished section shown');
+    assert.match(activePart, /Bengkel Aktif/);
+    assert.doesNotMatch(activePart, /Kem Lama|Forum Semalam/);
+    assert.ok(pastPart.indexOf('Forum Semalam') < pastPart.indexOf('Kem Lama'), 'latest finished first');
+    assert.doesNotMatch(pastPart, /Bengkel Aktif/);
+  } finally { server.close(); }
+});
