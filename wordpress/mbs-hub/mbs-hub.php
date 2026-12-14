@@ -2,7 +2,7 @@
 /**
  * Plugin Name: MBS Hub
  * Description: Reka bentuk baharu laman utama Majlis Belia Negeri Selangor (warna MBS) dan halaman pautan Badan Gabungan. Pratonton dahulu; hidupkan di Tetapan > MBS Hub.
- * Version: 1.2.0
+ * Version: 1.3.0
  * Author: Majlis Belia Negeri Selangor
  * Requires at least: 6.4
  * Requires PHP: 7.4
@@ -12,7 +12,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('MBS_HUB_VER', '1.2.0');
+define('MBS_HUB_VER', '1.3.0');
 define('MBS_HUB_DIR', plugin_dir_path(__FILE__));
 define('MBS_HUB_URL', plugin_dir_url(__FILE__));
 define('MBS_HUB_PREVIEW_KEY', 'teguh-mara-2026');
@@ -143,6 +143,12 @@ function mbs_hub_is_article()
 add_filter('body_class', function ($classes) {
     if (mbs_hub_is_article()) {
         $classes[] = 'mbs-artikel';
+        $post = get_queried_object();
+        // The featured image is a listing thumbnail. When the post body already shows the photo,
+        // or the featured image is only the MBS logo placeholder, leave it out of the post page.
+        if (($post && stripos($post->post_content, '<img') !== false) || (int) get_post_thumbnail_id($post) === 15) {
+            $classes[] = 'mbs-tanpa-gambar-utama';
+        }
     }
     return $classes;
 });
