@@ -22,7 +22,7 @@ function seed(db, dir = path.join(__dirname, '..', 'seed')) {
   }
 }
 
-function importYear(db, { year, programs = [], report_returns = [], membership = null, note }) {
+function importYear(db, { year, programs = [], report_returns = [], membership = null, note, hidden }) {
   tx(db, () => {
     db.prepare('DELETE FROM programs WHERE year = ?').run(year);
     const ins = db.prepare(`INSERT INTO programs (year, date, name, organiser, organiser_type, district, biro, category, participants, source, involvement)
@@ -38,6 +38,8 @@ function importYear(db, { year, programs = [], report_returns = [], membership =
     }
     if (membership) setSetting(db, `membership_${year}`, JSON.stringify(membership));
     if (note !== undefined) setSetting(db, `note_${year}`, note || '');
+    // A seed's "hidden" is only the starting state; the admin switch wins after that.
+    if (hidden !== undefined && getSetting(db, `hidden_${year}`) === '') setSetting(db, `hidden_${year}`, hidden ? '1' : '0');
   });
 }
 
@@ -101,9 +103,13 @@ function programsFromCsv(text) {
   return { programs: out, badRows: bad };
 }
 
-function years(db) {
-  return db.prepare('SELECT DISTINCT year FROM programs ORDER BY year DESC').all().map((r) => r.year);
+function years(db, { admin = true } = {}) {
+  const all = db.prepare('SELECT DISTINCT year FROM programs ORDER BY year DESC').all().map((r) => r.year);
+  return admin ? all : all.filter((y) => !isHidden(db, y));
 }
+// Hidden years show on the public dashboard only to admins (settings hidden_<year>).
+const isHidden = (db, year) => getSetting(db, `hidden_${year}`) === '1';
+const setHidden = (db, year, on) => setSetting(db, `hidden_${year}`, on ? '1' : '0');
 
 const fmtN = (n) => Number(n || 0).toLocaleString('ms-MY');
 
@@ -114,8 +120,8 @@ function bars(rows, { alt = false } = {}) {
 <div class="track" role="img" aria-label="${esc(r.label)}: ${r.n}"><div class="fill${alt ? ' alt' : ''}" style="width:${(r.n / max) * 100}%"></div></div><b>${fmtN(r.n)}</b></div>`).join('')}</div>`;
 }
 
-function render(db, year) {
-  const all = years(db);
+function render(db, year, { admin = false } = {}) {
+  const all = years(db, { admin });
   if (!all.length) return '<h1>Dashboard</h1><p>Data program belum dimasukkan.</p>';
   if (!all.includes(year)) year = all[0];
   const q = (sql, ...a) => db.prepare(sql).all(year, ...a);
@@ -147,8 +153,9 @@ function render(db, year) {
     `<a class="btn sm${y === year ? '' : ' ghost'}" href="/dashboard?tahun=${y}">${y}</a>`).join('')}</div>` : '';
 
   const note = getSetting(db, `note_${year}`);
+  const hiddenNote = isHidden(db, year) ? '<p class="dashnote"><b>Admin sahaja:</b> dashboard tahun ini disembunyikan daripada orang awam.</p> ' : '';
   return `<p class="eyebrow">Ringkasan Program Tahunan</p><h1>Dashboard Program MBS ${year}</h1>
-${note ? `<p class="dashnote"><b>Nota:</b> ${esc(note)}</p>` : ''}
+${hiddenNote}${note ? `<p class="dashnote"><b>Nota:</b> ${esc(note)}</p>` : ''}
 <p class="muted">Sumber: ${esc(list[0]?.source.split(',')[0] || 'Data Program Tahunan')}. Angka peserta hanya bagi program yang melaporkannya.</p>
 ${yearNav}
 <div class="kpis">
@@ -181,4 +188,4 @@ ${list.map((p) => `<tr><td style="white-space:nowrap">${esc(p.date.split('-').re
 </tbody></table></div></details></section>`;
 }
 
-module.exports = { seed, importYear, programsFromCsv, parseCsv, render, years };
+module.exports = { seed, importYear, programsFromCsv, parseCsv, render, years, isHidden, setHidden };

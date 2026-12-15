@@ -317,7 +317,7 @@ ${galleryPreview()}`;
   });
 
   app.get('/dashboard', (req, res) => {
-    page(req, res, { title: 'Dashboard', body: dashboard.render(db, Number(req.query.tahun) || 0), active: 'dashboard' });
+    page(req, res, { title: 'Dashboard', body: dashboard.render(db, Number(req.query.tahun) || 0, { admin: !!req.user?.isAdmin }), active: 'dashboard' });
   });
 
   app.get('/arkib', (req, res) => {
@@ -509,7 +509,10 @@ ${!p.program_slug && docs.some((d) => d.restricted) ? '<p class="small"><b>Perha
     page(req, res, { title: 'Admin', active: 'admin', body: `<p class="eyebrow">Urusetia</p><h1>Admin Portal Laporan</h1>
 <section class="panel"><h2>Google Drive</h2><p>${driveInfo}</p><p class="small">Nama fail menentukan seksyen: mulakan dengan nombor, cth. <b>06 Notis PAT.pdf</b>, <b>11 Laporan Kewangan.pdf</b>, <b>00 Penyata Tahunan Penuh.pdf</b>. Segerak automatik setiap 15 minit.</p>
 ${drive ? '<form method="post" action="/admin/segerak"><button>Segerak sekarang</button></form>' : ''}</section>
-<section class="panel"><h2>Data dashboard</h2><p>Tahun: ${dashboard.years(db).join(', ') || 'tiada'}.</p><a class="btn sm" href="/admin/program">Import data program</a></section>
+<section class="panel"><h2>Data dashboard</h2>${dashboard.years(db).map((y) => `<form method="post" action="/admin/dashboard/${y}/papar" class="row" style="align-items:center;margin-bottom:8px">
+<a href="/dashboard?tahun=${y}"><b>${y}</b></a> <span class="tag${dashboard.isHidden(db, y) ? '' : ' ok'}">${dashboard.isHidden(db, y) ? 'Admin sahaja' : 'Awam'}</span>
+<input type="hidden" name="hidden" value="${dashboard.isHidden(db, y) ? '0' : '1'}"><button class="sm ghost">${dashboard.isHidden(db, y) ? 'Paparkan kepada awam' : 'Sembunyikan (admin sahaja)'}</button></form>`).join('') || '<p>Tiada data.</p>'}
+<a class="btn sm" href="/admin/program">Import data program</a></section>
 ${patBlocks}
 <section class="panel"><h2>Tambah PAT</h2><form class="stack" method="post" action="/admin/pat">
 <div class="two"><label>Kali ke-<input name="number" type="number" required></label><label>Tahun PAT<input name="year" type="number" required></label></div>
@@ -744,6 +747,12 @@ for (const form of document.querySelectorAll('form.docadd')) {
       page(req, res, { title: 'Admin', active: 'admin', status: 400, flash: { type: 'err', msg: e.message },
         body: '<p><a class="btn" href="/admin">Kembali ke Admin</a></p>' });
     }
+  });
+
+  app.post('/admin/dashboard/:year/papar', requireLogin, requireAdmin, (req, res) => {
+    const y = Number(req.params.year);
+    if (dashboard.years(db).includes(y)) dashboard.setHidden(db, y, req.body.hidden === '1');
+    res.redirect('/admin?m=saved');
   });
 
   app.post('/admin/segerak', requireLogin, requireAdmin, async (req, res) => {
