@@ -123,7 +123,7 @@ test('nomination to published candidate and manifesto', async (t) => {
   for (const [i, email] of ['jk1@mbs.test', 'jk2@mbs.test', 'jk3@mbs.test'].entries()) {
     const a = client(base);
     r = await a.post('/admin/log-masuk', { email, password: 'jkpass1234' });
-    assert.equal(r.location, '/admin');
+    assert.equal(r.location, '/?m=login');
     r = await a.post('/admin/pencalonan/1/terima', { note: '' });
     assert.equal(r.status, 303);
     if (i === 0) {
@@ -243,9 +243,15 @@ test('locked portal: only JK admins get in, search engines blocked', async (t) =
   t.after(() => srv.close());
   settings.setSettings(db, { submit_open_at: '2027-11-01T02:00:00Z', submit_close_at: '2027-11-01T09:00:00Z' });
   const anon = client(base);
-  for (const u of ['/', '/taklimat', '/hantar', '/calon', '/kempen', '/ruang-calon', '/admin', '/nope']) {
+  // Before login the home page is just the login page.
+  const homeAnon = await anon.get('/');
+  assert.equal(homeAnon.status, 200);
+  assert.match(homeAnon.text, /action="\/admin\/log-masuk"/);
+  assert.doesNotMatch(homeAnon.text, /Aliran kerja/);
+  assert.doesNotMatch(homeAnon.text, /<header>/, 'login page has no menu');
+  for (const u of ['/taklimat', '/hantar', '/calon', '/kempen', '/ruang-calon', '/admin', '/nope']) {
     const r = await anon.get(u);
-    assert.equal(r.status, 303, u); assert.equal(r.location, '/admin/log-masuk', u);
+    assert.equal(r.status, 303, u); assert.equal(r.location, '/', u);
   }
   assert.equal((await anon.post('/hantar', form(person))).status, 403);
   assert.equal((await anon.post('/ruang-calon/log-masuk', { email: 'a@b.c', password: 'x' })).status, 403);
@@ -259,7 +265,17 @@ test('locked portal: only JK admins get in, search engines blocked', async (t) =
   const head = await fetch(base + '/admin/log-masuk');
   assert.equal(head.headers.get('x-robots-tag'), 'noindex, nofollow');
   // A JK admin can still open every page.
+  const bad = await anon.post('/admin/log-masuk', { email: 'jk1@mbs.test', password: 'salah' });
+  assert.equal(bad.status, 401); assert.match(bad.text, /E-mel atau kata laluan salah/);
   const a = client(base);
-  await a.post('/admin/log-masuk', { email: 'jk1@mbs.test', password: 'jkpass1234' });
+  const li = await a.post('/admin/log-masuk', { email: 'jk1@mbs.test', password: 'jkpass1234' });
+  assert.equal(li.location, '/?m=login');
+  // After login the home page is the landing page: workflow and features.
+  const landing = await a.get('/');
+  assert.match(landing.text, /Aliran kerja/);
+  assert.match(landing.text, /Ciri-ciri portal/);
+  assert.match(landing.text, /Selamat datang/);
+  assert.match(landing.text, /3\. Hantar borang pencalonan/, 'submission window open now');
+  assert.equal((await a.get('/admin/log-masuk')).location, '/');
   for (const u of ['/', '/taklimat', '/hantar', '/calon', '/kempen', '/admin']) assert.equal((await a.get(u)).status, 200, u);
 });

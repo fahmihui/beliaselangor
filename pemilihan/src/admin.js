@@ -16,7 +16,7 @@ function sendCsv(res, filename, rows) {
     .send('﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n'));
 }
 
-module.exports = function adminRoutes(app, { db, render, S, now, withUploads, firstFiles }) {
+module.exports = function adminRoutes(app, { db, render, renderLogin, S, now, withUploads, firstFiles }) {
   const adminOnly = (req, res, next) => (req.admin ? next() : res.redirect(303, '/admin/log-masuk'));
   const tabs = (active) => `<div class="row" style="margin-bottom:14px">${[
     ['/admin', 'Pencalonan'], ['/admin/manifesto', 'Manifesto'], ['/admin/aduan', 'Aduan'], ['/admin/tetapan', 'Tetapan'],
@@ -30,20 +30,16 @@ module.exports = function adminRoutes(app, { db, render, S, now, withUploads, fi
     }
   };
 
-  app.get('/admin/log-masuk', (req, res) => render(req, res, 'Log masuk JK', `<h1>Panel Jawatankuasa Pemilihan</h1>
-<p class="lead">Portal ini terhad kepada Jawatankuasa Pemilihan buat masa ini.</p>
-<div class="card" style="max-width:460px"><form class="stack" method="post" action="/admin/log-masuk">
-<label>E-mel<input type="email" name="email" required autocomplete="username"></label>
-<label>Kata laluan<input type="password" name="password" required autocomplete="current-password"></label><button>Log masuk</button></form></div>`));
+  app.get('/admin/log-masuk', (req, res) => (req.admin ? res.redirect(303, '/') : renderLogin(req, res)));
   app.post('/admin/log-masuk', (req, res) => {
     try {
       const id = auth.login(db, 'admin', req.body?.email, req.body?.password);
       if (!id) throw new UserError('E-mel atau kata laluan salah.');
       auth.setSessionCookie(res, auth.createSession(db, 'admin', id), req.secure);
-      res.redirect(303, '/admin');
+      res.redirect(303, '/?m=login');
     } catch (e) {
       if (!(e instanceof UserError)) throw e;
-      render(req, res, 'Log masuk JK', '<div class="card"><a href="/admin/log-masuk">Cuba lagi</a></div>', { type: 'err', msg: e.message }, 401);
+      renderLogin(req, res, { type: 'err', msg: e.message }, 401);
     }
   });
 

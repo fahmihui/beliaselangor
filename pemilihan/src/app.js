@@ -10,6 +10,7 @@ const settingsSvc = require('./settings');
 const { UserError } = require('./errors');
 const { esc, fmtDate, layout } = require('./views');
 const adminRoutes = require('./admin');
+const home = require('./home');
 
 // Fixed flash messages chosen by code, so the URL can't put arbitrary text on the page.
 const FLASH = {
@@ -66,53 +67,33 @@ function createApp(db, { now = () => new Date(), locked = process.env.PUBLIC_ACC
   });
   app.use(auth.sessionMiddleware(db));
   if (locked) {
-    const open = new Set(['/admin/log-masuk', '/log-keluar']);
+    const open = new Set(['/', '/admin/log-masuk', '/log-keluar']);
     app.use((req, res, next) => {
-      if (req.admin || open.has(req.path)) return next();
-      if (req.method === 'GET' || req.method === 'HEAD') return res.redirect(303, '/admin/log-masuk');
+      if (req.admin || (open.has(req.path) && (req.path !== '/' || req.method === 'GET' || req.method === 'HEAD'))) return next();
+      if (req.method === 'GET' || req.method === 'HEAD') return res.redirect(303, '/');
       return res.status(403).send('Portal ini terhad kepada Jawatankuasa Pemilihan.');
     });
   }
 
   const S = () => settingsSvc.getSettings(db);
-  const render = (req, res, title, body, flash, status = 200) => {
+  const render = (req, res, title, body, flash, status = 200, opts = {}) => {
     const f = flash || (FLASH[req.query.m] && { type: FLASH[req.query.m][0], msg: FLASH[req.query.m][1] });
     res.status(status).set('Cache-Control', 'no-store').type('html').send(layout({
-      title, path: req.path, admin: req.admin, candidate: req.candidate, flash: f, body, settings: S(), locked,
+      title, path: req.path, admin: req.admin, candidate: req.candidate, flash: f, body, settings: S(), locked, ...opts,
     }));
   };
-  const ctx = { db, render, S, now, FLASH, withUploads, firstFiles };
+  // The JK login page: a full-screen page with no menu.
+  const renderLogin = (req, res, flash, status = 200) =>
+    render(req, res, 'Log masuk', home.loginBody({ s: S() }), flash, status, { bare: true });
+  const ctx = { db, render, renderLogin, S, now, FLASH, withUploads, firstFiles };
   const published = (s) => s.candidates_published === '1';
 
   // ---------- Utama ----------
+  // Locked portal: visitors see only the login page. Signed-in JK (or everyone,
+  // once the portal is public) get the landing page: workflow and features.
   app.get('/', (req, res) => {
-    const s = S();
-    const st = settingsSvc.stages(s, now());
-    const label = { tba: 'Tarikh akan dimaklumkan', upcoming: 'Akan datang', active: 'Sedang berlangsung', done: 'Selesai' };
-    const pill = { tba: '', upcoming: '', active: 'now', done: 'ok' };
-    const timeline = [
-      ['Taklimat pencalonan', s.taklimat_at],
-      ['Borang dibuka', s.submit_open_at],
-      ['Tarikh akhir hantar borang', s.submit_close_at],
-      ['Pengumuman calon bertanding', s.announce_at],
-      ['Tarikh akhir menarik diri', s.withdraw_close_at],
-      ['Tempoh berkempen bermula', s.campaign_start_at],
-      ['Tempoh berkempen tamat', s.campaign_end_at],
-    ];
-    render(req, res, 'Utama', `
-<div class="card hero"><p class="eyebrow">Mesyuarat Agung Tahunan MBS ${esc(s.agm_no)}</p>
-<h1>Pemilihan MBS ${esc(s.session_label)}</h1>
-<p style="font-size:18px;margin:0 0 16px">Hari pemilihan: <b>${s.vote_at ? esc(fmtDate(s.vote_at, false)) : esc(s.agm_label)}</b>${s.venue ? ` · ${esc(s.venue)}` : ''}</p>
-<div class="row"><a class="btn" href="/taklimat">Semak syarat &amp; taklimat</a><a class="btn secondary" href="/hantar">Hantar borang</a></div></div>
-<div class="grid">${st.map((x) => `<a class="card stage ${x.status}" href="${x.href}"><div class="no">${x.no}</div><h3>${esc(x.title)}</h3>
-<div class="small muted">${x.start ? esc(fmtDate(x.start)) : 'Tarikh akan dimaklumkan'}</div>
-${label[x.status] && x.status !== 'tba' ? `<p style="margin:8px 0 0"><span class="pill ${pill[x.status]}">${label[x.status]}</span></p>` : ''}</a>`).join('')}</div>
-<div class="split">
-<div class="card"><h2>Jadual</h2><ol class="timeline">${timeline.map(([l, d]) => `<li><b>${esc(l)}</b><span>${esc(fmtDate(d))}</span></li>`).join('')}
-<li><b>Hari mengundi</b><span>${s.vote_at ? esc(fmtDate(s.vote_at)) : esc(s.agm_label)}</span></li></ol></div>
-<div class="card"><h2>Jawatan dipertandingkan</h2><table>${rules.POSITIONS.map((p) => `<tr><td>${esc(p.name)}</td><td style="text-align:right"><b>${p.seats}</b> kerusi</td></tr>`).join('')}</table>
-<p class="small muted">Pencalonan disahkan oleh Jawatankuasa Pemilihan sebelum Mesyuarat Agung, berdasarkan keputusan Majlis Tertinggi di bawah Fasal 24.1 Perlembagaan MBS (${esc(s.mt_ruling_ref)}). Pengundian diadakan pada hari Mesyuarat Agung.</p></div>
-</div>`);
+    if (locked && !req.admin) return renderLogin(req, res);
+    render(req, res, 'Utama', home.landingBody({ s: S(), admin: req.admin, now: now() }));
   });
 
   // ---------- 1. Taklimat ----------
