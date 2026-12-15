@@ -104,9 +104,10 @@ test('portal: public pages, sign-in, sections and access for PAT registrants', a
     assert.match(html, /ahli\.beliaselangor\.com/);
     assert.equal((await fetch(`${base}/dashboard`)).status, 200, 'dashboard is public');
     let dash = await (await fetch(`${base}/dashboard`)).text();
-    assert.match(dash, /Dashboard Program MBS 2026/); // newest year first
-    assert.match(dash, /Kemaskini sehingga 19 Disember 2026/);
-    dash = await (await fetch(`${base}/dashboard?tahun=2025`)).text();
+    // 2026 is hidden from the public for now: newest public year is 2025
+    assert.match(dash, /Dashboard Program MBS 2025/);
+    assert.doesNotMatch(dash, /tahun=2026/);
+    dash = await (await fetch(`${base}/dashboard?tahun=2026`)).text();
     assert.match(dash, /Dashboard Program MBS 2025/);
     assert.doesNotMatch(dash, /Kemaskini sehingga/);
     assert.match(dash, /href="\/dashboard\?tahun=2024"/);
@@ -115,6 +116,15 @@ test('portal: public pages, sign-in, sections and access for PAT registrants', a
     dash = await (await fetch(`${base}/dashboard?tahun=2024`)).text();
     assert.match(dash, /Dashboard Program MBS 2024/);
     assert.match(dash, /Mengikut penganjur/);
+    // admins still see 2026, marked as admin-only, and can publish it
+    const adm = await login('urusetia@beliaselangor.com', 'admin');
+    dash = await (await fetch(`${base}/dashboard`, { headers: { cookie: adm } })).text();
+    assert.match(dash, /Dashboard Program MBS 2026/);
+    assert.match(dash, /Admin sahaja/);
+    assert.match(dash, /Kemaskini sehingga 19 Disember 2026/);
+    assert.match(await (await fetch(`${base}/admin`, { headers: { cookie: adm } })).text(), /Paparkan kepada awam/);
+    await fetch(`${base}/admin/dashboard/2026/papar`, { method: 'POST', headers: { cookie: adm, 'content-type': 'application/x-www-form-urlencoded' }, body: 'hidden=0', redirect: 'manual' });
+    assert.match(await (await fetch(`${base}/dashboard`)).text(), /Dashboard Program MBS 2026/);
 
     r = await fetch(`${base}/dokumen`, { redirect: 'manual' });
     assert.equal(r.status, 302, 'documents need sign-in');
