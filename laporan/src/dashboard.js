@@ -158,6 +158,8 @@ function render(db, year, { admin = false } = {}) {
 ${hiddenNote}${note ? `<p class="dashnote"><b>Nota:</b> ${esc(note)}</p>` : ''}
 <p class="muted">Sumber: ${esc(list[0]?.source.split(',')[0] || 'Data Program Tahunan')}. Angka peserta hanya bagi program yang melaporkannya.</p>
 ${yearNav}
+<section class="imbas"><div><p class="eyebrow">Baharu</p><h2>Imbas Semula ${year}</h2><p>Tahun ${year} dalam bentuk cerita. Muat turun setiap kad atau kongsi terus ke Instagram Story.</p></div>
+<a class="btn" href="/imbas/${year}">Tonton Imbas Semula</a></section>
 <div class="kpis">
 <div class="kpi"><span class="num">${fmtN(total)}</span><span>program &amp; aktiviti</span></div>
 ${peserta.c ? `<div class="kpi"><span class="num">${fmtN(peserta.n)}</span><span>peserta direkod (${peserta.c} program)</span></div>` : ''}

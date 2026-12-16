@@ -7,6 +7,7 @@ const { SECTIONS, labelMeta } = require('./sections');
 const { syncAll, pdfPath, pagesDir, cacheDir, ingest, addManual, docDir } = require('./sync');
 const multer = require('multer');
 const dashboard = require('./dashboard');
+const wrapped = require('./wrapped');
 const { createGallery } = require('./gallery');
 const { esc, fmtDay, fmtTime, todayMyt, layout } = require('./views');
 
@@ -311,13 +312,43 @@ ${quick.length ? `<section style="margin-bottom:22px"><h2>Dokumen utama</h2><div
 <section style="margin-bottom:22px"><h2>Laporan PAT Terdahulu</h2>${pastCards(pastPats())}
 <p style="margin-top:12px"><a href="/arkib">Lihat semua dalam Arkib</a></p></section>
 <section class="panel"><h2 class="amber">Dashboard Program Tahunan</h2><p>Ringkasan program dan aktiviti MBS sepanjang tahun, mengikut bulan, kategori dan daerah.</p>
-<a class="btn" href="/dashboard">Buka Dashboard</a></section>
+<div class="row"><a class="btn" href="/imbas">Imbas Semula (versi cerita)</a><a class="btn ghost" href="/dashboard">Buka Dashboard</a></div></section>
 ${galleryPreview()}`;
     page(req, res, { title: 'Laman Utama', body, active: 'utama', extraHead: GALLERY_CSS });
   });
 
   app.get('/dashboard', (req, res) => {
     page(req, res, { title: 'Dashboard', body: dashboard.render(db, Number(req.query.tahun) || 0, { admin: !!req.user?.isAdmin }), active: 'dashboard' });
+  });
+
+  // Imbas Semula: the dashboard as a story, with 9:16 PNG cards to share.
+  // Hidden years (e.g. 2026 for now) stay admin-only here too.
+  const imbasYear = (req, res) => {
+    const y = Number(req.params.year);
+    const ok = dashboard.years(db, { admin: !!req.user?.isAdmin }).includes(y);
+    if (!ok) { res.status(404); page(req, res, { title: 'Tiada', status: 404, body: '<h1>Tiada data</h1><p><a href="/dashboard">Kembali ke Dashboard</a></p>' }); return null; }
+    return y;
+  };
+  app.get('/imbas', (req, res) => {
+    const y = dashboard.years(db, { admin: false })[0];
+    res.redirect(y ? `/imbas/${y}` : '/dashboard');
+  });
+  app.get('/imbas/:year', (req, res) => {
+    const y = imbasYear(req, res);
+    if (y == null) return;
+    res.set('Cache-Control', 'no-store').type('html').send(wrapped.page(db, y, { hidden: dashboard.isHidden(db, y) }));
+  });
+  app.get('/imbas/:year/:n.png', async (req, res, next) => {
+    try {
+      const y = imbasYear(req, res);
+      if (y == null) return;
+      const card = wrapped.cards(db, y).find((c) => c.n === Number(req.params.n));
+      if (!card) { res.sendStatus(404); return; }
+      const buf = await wrapped.png(card, y);
+      res.set('Cache-Control', dashboard.isHidden(db, y) ? 'private, no-store' : 'public, max-age=600')
+        .set('Content-Disposition', `inline; filename="MBS-Imbas-Semula-${y}-${String(card.n).padStart(2, '0')}.png"`)
+        .type('png').send(buf);
+    } catch (e) { next(e); }
   });
 
   app.get('/arkib', (req, res) => {
