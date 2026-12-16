@@ -369,6 +369,8 @@ test('imbas semula: story page and 9:16 PNG cards; hidden years stay admin-only'
   try {
     const page = await (await fetch(`${s.base}/imbas/2025`)).text();
     assert.match(page, /Kongsi ke IG Story/);
+    assert.match(page, /BADAN GABUNGAN TERATAS/);
+    assert.match(await (await fetch(`${s.base}/dashboard?tahun=2024`)).text(), /Badan gabungan paling aktif \(Top 10\)/);
     assert.match(page, /data-png="\/imbas\/2025\/1\.png"/);
     const r = await fetch(`${s.base}/imbas/2025/1.png`);
     assert.equal(r.headers.get('content-type'), 'image/png');

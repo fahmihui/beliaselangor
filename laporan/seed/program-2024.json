@@ -1088,5 +1088,52 @@
   "Badan Gabungan": 15,
   "MBS Daerah": 9,
   "Badan Bersekutu": 7
+ },
+ "badan_activity": {
+  "title": "Badan gabungan paling aktif",
+  "unit": "program & aktiviti dilaporkan",
+  "note": "Bilangan aktiviti dalam laporan tahunan setiap badan gabungan & bersekutu (Penyata Tahunan 2024, Laporan Program Badan Gabungan).",
+  "rows": [
+   {
+    "body": "ABIM",
+    "n": 100
+   },
+   {
+    "body": "PEPIAS",
+    "n": 55
+   },
+   {
+    "body": "Persatuan Belia Xiang Lian",
+    "n": 38
+   },
+   {
+    "body": "MAYC",
+    "n": 22
+   },
+   {
+    "body": "GBBM",
+    "n": 22
+   },
+   {
+    "body": "Gerakan Belia 4B",
+    "n": 14
+   },
+   {
+    "body": "Pengakap Negeri Selangor",
+    "n": 14
+   },
+   {
+    "body": "St. John Ambulans",
+    "n": 13
+   },
+   {
+    "body": "Persatuan Pemuda Malaysia (YMM)",
+    "n": 8
+   },
+   {
+    "body": "MIYC",
+    "n": 2
+   }
+  ]
  }
 }
