@@ -16,6 +16,10 @@ function seed(db, dir = path.join(__dirname, '..', 'seed')) {
     const hash = require('node:crypto').createHash('sha256').update(text).digest('hex');
     const seen = getSetting(db, `seed-hash:${f}`);
     const has = db.prepare('SELECT 1 FROM programs WHERE year = ? LIMIT 1').get(data.year);
+    // The badan ranking lives only in the seed, so it is kept up to date even
+    // when the year's programmes are left alone (years loaded before seed-hash
+    // existed have no hash and are never re-imported).
+    if (data.badan_activity) setSetting(db, `badan_${data.year}`, JSON.stringify(data.badan_activity));
     if (has && (!seen || seen === hash)) continue;
     importYear(db, data);
     setSetting(db, `seed-hash:${f}`, hash);
