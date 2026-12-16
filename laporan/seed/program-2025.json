@@ -2094,5 +2094,62 @@
   "Badan Gabungan": 15,
   "MBS Daerah": 9,
   "Badan Bersekutu": 7
+ },
+ "badan_activity": {
+  "title": "Badan gabungan paling kerap bersama MBS",
+  "unit": "program bersama MBS",
+  "note": "Bilangan program dalam takwim MBS 2025 yang dianjurkan atau disertai badan gabungan & bersekutu. Laporan program badan gabungan 2025 belum dimasukkan.",
+  "rows": [
+   {
+    "body": "MIYC",
+    "n": 6,
+    "logo": "miyc"
+   },
+   {
+    "body": "GBBM",
+    "n": 4,
+    "logo": "gbbm"
+   },
+   {
+    "body": "PEPIAS",
+    "n": 4,
+    "logo": "pepias"
+   },
+   {
+    "body": "Majlis Belia Hindu (HYO)",
+    "n": 2,
+    "logo": "hyo"
+   },
+   {
+    "body": "MKBBT",
+    "n": 2,
+    "logo": "mkbbt"
+   },
+   {
+    "body": "Gerakan Belia 4B",
+    "n": 2,
+    "logo": "4b"
+   },
+   {
+    "body": "ABIM",
+    "n": 2,
+    "logo": "abim"
+   },
+   {
+    "body": "MAYC",
+    "n": 1,
+    "logo": "mayc"
+   },
+   {
+    "body": "GPMS",
+    "n": 1,
+    "logo": "gpms"
+   },
+   {
+    "body": "St. John Ambulans",
+    "n": 1,
+    "logo": "sjam"
+   }
+  ]
  }
 }

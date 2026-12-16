@@ -363,3 +363,25 @@ test('renderer draws text of PDFs whose fonts are not embedded', async () => {
   let dark = 0; for (let i = 0; i < px.length; i += 4) if (px[i] < 100) dark++;
   assert.ok(dark > 1000, `expected text pixels, got ${dark}`);
 });
+
+test('imbas semula: story page and 9:16 PNG cards; hidden years stay admin-only', async () => {
+  const s = await setup();
+  try {
+    const page = await (await fetch(`${s.base}/imbas/2025`)).text();
+    assert.match(page, /Kongsi ke IG Story/);
+    assert.match(page, /BADAN GABUNGAN TERATAS/);
+    assert.match(await (await fetch(`${s.base}/dashboard?tahun=2024`)).text(), /Badan gabungan paling aktif \(Top 10\)/);
+    assert.match(page, /data-png="\/imbas\/2025\/1\.png"/);
+    const r = await fetch(`${s.base}/imbas/2025/1.png`);
+    assert.equal(r.headers.get('content-type'), 'image/png');
+    const buf = Buffer.from(await r.arrayBuffer());
+    assert.equal(buf.readUInt32BE(16), 1080);
+    assert.equal(buf.readUInt32BE(20), 1920);
+    assert.equal((await fetch(`${s.base}/imbas/2025/99.png`)).status, 404);
+    assert.equal((await fetch(`${s.base}/imbas/2026`)).status, 404, '2026 hidden from the public');
+    assert.equal((await fetch(`${s.base}/imbas/2026/1.png`)).status, 404);
+    const adm = await s.login('urusetia@beliaselangor.com', 'admin');
+    assert.equal((await fetch(`${s.base}/imbas/2026`, { headers: { cookie: adm } })).status, 200);
+    assert.match((await fetch(`${s.base}/imbas`, { redirect: 'manual' })).headers.get('location'), /\/imbas\/2025$/);
+  } finally { s.close(); }
+});
