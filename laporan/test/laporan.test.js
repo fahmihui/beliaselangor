@@ -385,3 +385,14 @@ test('imbas semula: story page and 9:16 PNG cards; hidden years stay admin-only'
     assert.match((await fetch(`${s.base}/imbas`, { redirect: 'manual' })).headers.get('location'), /\/imbas\/2025$/);
   } finally { s.close(); }
 });
+
+test('badan ranking reaches a year loaded before seed hashes existed', () => {
+  const { openDb, setSetting, getSetting } = require('../src/db');
+  const db = openDb(':memory:');
+  db.prepare("INSERT INTO programs (year, date, name, organiser, organiser_type, district, biro, category, participants, source, involvement) VALUES (2024,'2024-01-01','X','','Negeri','','','',NULL,'','')").run();
+  dashboard.seed(db);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM programs WHERE year = 2024').get().n, 1, 'old 2024 programmes left alone');
+  assert.equal(dashboard.badanActivity(db, 2024).rows[0].body, 'ABIM');
+  assert.equal(dashboard.badanActivity(db, 2025).rows.length, 10);
+  void setSetting; void getSetting;
+});
