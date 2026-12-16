@@ -90,19 +90,38 @@ function kicker(t, s, y = 330) {
   return `<rect x="80" y="${y - 40}" width="56" height="10" rx="5" fill="${t.deco}" class="a" style="--d:0"/>${txt(80, y + 16, s.toUpperCase(), { size: 36, weight: 800, fill: t.fg, ls: 3, d: 0 })}`;
 }
 
+// Round logo of a badan (public/badan/<key>.jpg). In the PNG it is inlined.
+const BADAN_DIR = path.join(__dirname, '..', 'public', 'badan');
+const logoCache = {};
+function badanHref(key, inline) {
+  if (!key || !/^[a-z0-9-]+$/.test(key) || !fs.existsSync(path.join(BADAN_DIR, `${key}.jpg`))) return '';
+  if (!inline) return `/badan/${key}.jpg`;
+  return (logoCache[key] ??= `data:image/jpeg;base64,${fs.readFileSync(path.join(BADAN_DIR, `${key}.jpg`)).toString('base64')}`);
+}
+let clipN = 0;
+function roundLogo(href, cx, cy, r, ring) {
+  if (!href) return '';
+  const id = `lg${++clipN}`;
+  return `<clipPath id="${id}"><circle cx="${cx}" cy="${cy}" r="${r}"/></clipPath><circle cx="${cx}" cy="${cy}" r="${r + 4}" fill="#fff" stroke="${ring}" stroke-width="3"/>
+<image href="${href}" x="${cx - r}" y="${cy - r}" width="${2 * r}" height="${2 * r}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${id})"/>`;
+}
+
 // Numbered ranking: "1  Program Belia ......... 60"
-function ranking(t, rows, y, { step = 110, max = 5, size = 44 } = {}) {
+function ranking(t, rows, y, { step = 110, max = 5, size = 44, logo } = {}) {
   const top = rows.slice(0, max);
   const big = Math.max(...top.map((r) => r.n), 1);
   return top.map((r, i) => {
     const yy = y + i * step;
-    const label = fit(r.label, size, 700, 640, 1, 28);
+    const href = logo ? logo(r.logo) : '';
+    const lx = href ? 250 : 170;
+    const label = fit(r.label, size, 700, 640 - (lx - 170), 1, 28);
     return `<g class="a" style="--d:${3 + i * (max > 5 ? 0.3 : 0.5)}">
 ${txt(80, yy, String(i + 1), { size: size + 20, weight: 900, fill: t.hi })}
-${txt(170, yy - 8, label.lines[0], { size: label.size, weight: 700, fill: t.fg })}
+${href ? roundLogo(href, 204, yy - 18, 30, t.fg) : ''}
+${txt(lx, yy - 8, label.lines[0], { size: label.size, weight: 700, fill: t.fg })}
 ${txt(1000, yy - 8, fmtN(r.n), { size, weight: 900, fill: t.fg, anchor: 'end' })}
-<rect x="170" y="${yy + 16}" width="830" height="10" rx="5" fill="${t.fg}" opacity=".18"/>
-<rect x="170" y="${yy + 16}" width="${Math.max(10, (r.n / big) * 830)}" height="10" rx="5" fill="${t.hi}" class="grow"/></g>`;
+<rect x="${lx}" y="${yy + 16}" width="${1000 - lx}" height="10" rx="5" fill="${t.fg}" opacity=".18"/>
+<rect x="${lx}" y="${yy + 16}" width="${Math.max(10, (r.n / big) * (1000 - lx))}" height="10" rx="5" fill="${t.hi}" class="grow"/></g>`;
   }).join('');
 }
 
@@ -231,15 +250,18 @@ ${s.rb ? `${txt(60, 1470, `${s.rb.s}/${s.rb.n}`, { size: 240, weight: 900, fill:
 
   if (s.badan) {
     const b0 = s.badan.rows[0];
-    const big = fit(b0.body, 130, 900, 920, 2, 70);
-    const rows = s.badan.rows.slice(0, 10).map((b) => ({ label: b.body, n: b.n }));
+    const big = fit(b0.body, 130, 900, 640, 2, 70);
+    const rows = s.badan.rows.slice(0, 10).map((b) => ({ label: b.body, n: b.n, logo: b.logo }));
     const y0 = 400 + big.size * big.lines.length;
+    const unit = wrap(`${fmtN(b0.n)} ${s.badan.unit}`, 46, 700, 680);
+    const y1 = y0 + (unit.length - 1) * 58;
     add('badan', `${s.badan.title}: ${rows.map((r, i) => `${i + 1}. ${r.label} (${r.n})`).join(', ')}`, 'white', 'sun', (t) => `
 ${kicker(t, s.badan.title.length > 30 ? 'Badan gabungan teratas' : s.badan.title)}
+<g class="a" style="--d:1">${roundLogo(badanHref(b0.logo, t.inline), 880, 470, 110, t.hi)}</g>
 ${lines(76, 400 + big.size * 0.8, big.lines, big.size, big.size * 0.98, { weight: 900, fill: t.hi, d: 1, ls: -3 })}
-${txt(80, y0 + 40, `${fmtN(b0.n)} ${s.badan.unit}`, { size: 48, weight: 700, fill: t.fg, d: 2 })}
-${txt(80, y0 + 140, `TOP ${rows.length}`, { size: 34, weight: 900, fill: t.fg, d: 2.5, ls: 4 })}
-${ranking(t, rows, y0 + 230, { step: Math.min(88, Math.floor((1570 - (y0 + 230)) / Math.max(1, rows.length - 1))), max: 10, size: 38 })}`);
+${lines(80, y0 + 40, unit, 46, 58, { weight: 700, fill: t.fg, d: 2 })}
+${txt(80, y1 + 140, `TOP ${rows.length}`, { size: 34, weight: 900, fill: t.fg, d: 2.5, ls: 4 })}
+${ranking(t, rows, y1 + 230, { step: Math.min(88, Math.floor((1570 - (y1 + 230)) / Math.max(1, rows.length - 1))), max: 10, size: 38, logo: (k) => badanHref(k, t.inline) })}`);
   }
 
   const memTotal = s.membership ? Object.values(s.membership).reduce((a, b) => a + Number(b || 0), 0) : 0;
@@ -280,7 +302,7 @@ let logoData;
 const logoUri = () => (logoData ??= `data:image/png;base64,${fs.readFileSync(LOGO_FILE).toString('base64')}`);
 
 function svg(card, year, { logo = '/logo-mbs.png' } = {}) {
-  const t = THEMES[card.theme];
+  const t = { ...THEMES[card.theme], inline: logo !== '/logo-mbs.png' };
   return svgDoc(t, deco(card.deco, t) + card.body(t), { year, logo, label: card.label });
 }
 

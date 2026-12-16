@@ -125,7 +125,7 @@ const fmtN = (n) => Number(n || 0).toLocaleString('ms-MY');
 function bars(rows, { alt = false } = {}) {
   if (!rows.length) return '<p class="muted">Tiada data.</p>';
   const max = Math.max(...rows.map((r) => r.n));
-  return `<div class="bars">${rows.map((r) => `<div class="bar"><span>${esc(r.label)}</span>
+  return `<div class="bars${rows.some((r) => r.logo) ? ' logos' : ''}">${rows.map((r) => `<div class="bar"><span>${r.logo && /^[a-z0-9-]+$/.test(r.logo) ? `<img class="blogo" src="/badan/${r.logo}.jpg" alt="" width="32" height="32" loading="lazy">` : ''}${esc(r.label)}</span>
 <div class="track" role="img" aria-label="${esc(r.label)}: ${r.n}"><div class="fill${alt ? ' alt' : ''}" style="width:${(r.n / max) * 100}%"></div></div><b>${fmtN(r.n)}</b></div>`).join('')}</div>`;
 }
 
@@ -192,7 +192,7 @@ ${byDistrict.length ? `<section class="panel"><h2>Mengikut daerah</h2>${bars(byD
 ${byBiro.length ? `<section class="panel"><h2>Mengikut biro</h2>${bars(byBiro, { alt: true })}</section>` : ''}
 ${missing.length ? `<section class="panel"><h2>Laporan belum diterima</h2><ul>${missing.map((m) => `<li>${esc(m.body)}${m.body_type === 'Daerah' ? ' (MBS Daerah)' : ''}</li>`).join('')}</ul></section>` : ''}
 </div>
-${badan ? `<section class="panel"><h2>${esc(badan.title)} (Top ${Math.min(10, badan.rows.length)})</h2>${bars(badan.rows.slice(0, 10).map((b) => ({ label: b.body, n: b.n })))}
+${badan ? `<section class="panel"><h2>${esc(badan.title)} (Top ${Math.min(10, badan.rows.length)})</h2>${bars(badan.rows.slice(0, 10).map((b) => ({ label: b.body, n: b.n, logo: b.logo })))}
 <p class="legend" style="margin-top:10px">${esc(badan.note || '')}</p></section>` : ''}
 ${top.length ? `<section class="panel"><h2>Program terbesar (peserta)</h2><table><thead><tr><th>Tarikh</th><th>Program</th><th>Penganjur</th><th>Peserta</th></tr></thead><tbody>
 ${top.map((p) => `<tr><td>${esc(fmtDay(p.date))}</td><td>${esc(p.name)}</td><td>${esc(p.organiser)}</td><td><b>${fmtN(p.participants)}</b></td></tr>`).join('')}</tbody></table></section>` : ''}
