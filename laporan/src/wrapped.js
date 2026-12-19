@@ -161,6 +161,7 @@ function stats(db, year) {
     rb: ret.find((r) => r.body_type === 'Badan'),
     membership,
     badan: badanActivity(db, year),
+    daerahAct: badanActivity(db, year, 'daerah'),
     pat: db.prepare('SELECT number, date FROM pats WHERE report_year = ?').get(year),
   };
 }
@@ -231,8 +232,19 @@ ${txt(80, 560 + nm.lines.length * nm.size * 1.15 + 290, 'peserta', { size: 72, w
 ${s.peserta.c > 1 ? lines(80, 560 + nm.lines.length * nm.size * 1.15 + 400, wrap(`Jumlah ${fmtN(s.peserta.n)} peserta direkod dalam ${s.peserta.c} program yang melaporkan kehadiran.`, 40, 600, 900), 40, 54, { weight: 600, fill: t.fg, d: 4 }) : ''}`);
   }
 
+  if (s.daerahAct) {
+    const a0 = s.daerahAct.rows[0];
+    const big = fit(a0.body, 130, 900, 920, 2, 80);
+    const y0 = 400 + big.size * big.lines.length;
+    const rows = s.daerahAct.rows.map((r) => ({ label: r.body, n: r.n }));
+    add('daerah', `MBS Daerah paling aktif: ${rows.map((r, i) => `${i + 1}. ${r.label} (${r.n})`).join(', ')}`, 'brick', 'sun', (t) => `
+${kicker(t, 'MBS Daerah paling aktif')}
+${lines(76, 400 + big.size * 0.8, big.lines, big.size, big.size * 0.98, { weight: 900, fill: t.hi, d: 1, ls: -3 })}
+${txt(80, y0 + 40, `${fmtN(a0.n)} ${s.daerahAct.unit}`, { size: 46, weight: 700, fill: t.fg, d: 2 })}
+${ranking(t, rows, y0 + 150, { step: Math.min(92, Math.floor((1570 - (y0 + 150)) / Math.max(1, rows.length - 1))), max: 9, size: 40 })}`);
+  }
   const d0 = s.byDistrict[0];
-  if (d0 && d0.n >= 5) {
+  if (!s.daerahAct && d0 && d0.n >= 5) {
     const big = fit(d0.label, 160, 900, 920, 2, 90);
     add('daerah', `Daerah paling aktif: ${d0.label}, ${d0.n} program`, 'brick', 'rings', (t) => `
 ${kicker(t, 'Daerah paling aktif', 640)}

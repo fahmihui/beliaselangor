@@ -369,7 +369,8 @@ test('imbas semula: story page and 9:16 PNG cards; hidden years stay admin-only'
   try {
     const page = await (await fetch(`${s.base}/imbas/2025`)).text();
     assert.match(page, /Kongsi ke IG Story/);
-    assert.match(page, /BADAN GABUNGAN TERATAS/);
+    assert.match(page, /BADAN GABUNGAN PALING AKTIF/);
+    assert.match(page, /MBS DAERAH PALING AKTIF/);
     assert.match(await (await fetch(`${s.base}/dashboard?tahun=2024`)).text(), /Badan gabungan paling aktif \(Top 10\)/);
     assert.match(page, /data-png="\/imbas\/2025\/1\.png"/);
     const r = await fetch(`${s.base}/imbas/2025/1.png`);
@@ -393,6 +394,9 @@ test('badan ranking reaches a year loaded before seed hashes existed', () => {
   dashboard.seed(db);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM programs WHERE year = 2024').get().n, 1, 'old 2024 programmes left alone');
   assert.equal(dashboard.badanActivity(db, 2024).rows[0].body, 'ABIM');
-  assert.equal(dashboard.badanActivity(db, 2025).rows.length, 10);
+  assert.equal(dashboard.badanActivity(db, 2025).rows[0].body, 'PEPIAS');
+  assert.equal(dashboard.badanActivity(db, 2025, 'daerah').rows[0].body, 'Kuala Selangor');
+  assert.deepEqual(db.prepare("SELECT body_type, SUM(submitted) s, COUNT(*) n FROM report_returns WHERE year = 2025 GROUP BY body_type ORDER BY body_type").all().map((r) => [r.body_type, r.s, r.n]),
+    [['Badan', 9, 21], ['Daerah', 9, 9]]);
   void setSetting; void getSetting;
 });
