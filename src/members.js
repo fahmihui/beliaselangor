@@ -6,6 +6,7 @@ const { tx } = require('./db');
 const { UserError } = require('./errors');
 const { EDUCATION_LEVELS, GENDERS, POSITIONS, MAX_POSITIONS } = require('./reference');
 const avatars = require('./avatars');
+const referral = require('./referral');
 
 // Bump when the privacy notice text in app.js changes; members who agreed to
 // an older version can be asked again.
@@ -23,6 +24,7 @@ function referenceData(db) {
     genders: GENDERS,
     positions: POSITIONS,
     maxPositions: MAX_POSITIONS,
+    referralSources: referral.SOURCES,
   };
 }
 
@@ -30,7 +32,8 @@ function referenceData(db) {
 // opts.memberId: the member being edited (for the duplicate IC check).
 // opts.hasIc: the member already has an IC on file, so it is not asked again.
 // opts.requireConsent: sign-up must tick the privacy notice.
-function parseProfile(db, body, { memberId = null, hasIc = false, requireConsent = false } = {}) {
+// opts.member: stored row when editing, for the introducer rules (src/referral.js).
+function parseProfile(db, body, { memberId = null, hasIc = false, requireConsent = false, member = null } = {}) {
   const out = {};
   if (!hasIc) {
     const ic = pii.normalizeIc(body.ic);
@@ -71,6 +74,7 @@ function parseProfile(db, body, { memberId = null, hasIc = false, requireConsent
   out.interest_ids = codes.map((c) => find.get(c)?.id).filter(Boolean);
 
   Object.assign(out, parsePositions(db, body));
+  Object.assign(out, referral.parseReferral(db, body, { member }));
 
   if (requireConsent) {
     if (!body.consent) throw new UserError('Sila baca dan bersetuju dengan Notis Privasi untuk mendaftar.');
@@ -134,7 +138,8 @@ function parseUsername(db, value, memberId) {
 }
 
 const PROFILE_COLUMNS = ['ic_enc', 'ic_hash', 'ic_last4', 'birth_date', 'gender', 'district_id', 'affiliate_id',
-  'affiliate_other', 'education_level', 'institution', 'field_of_study', 'consent_version', 'consent_at', 'has_position'];
+  'affiliate_other', 'education_level', 'institution', 'field_of_study', 'consent_version', 'consent_at', 'has_position',
+  'referral_source', 'referral_detail', 'referrer_id'];
 
 // Write parsed profile values. Call inside a transaction if pairing with other writes.
 function writeProfile(db, memberId, p) {
@@ -154,13 +159,14 @@ function writeProfile(db, memberId, p) {
       VALUES (?,?,?,?,?,?)`);
     for (const r of p.positions) ins.run(memberId, r.position, r.position_other, r.affiliate_id, r.district_id, r.org_other);
   }
+  referral.onProfileSaved(db, memberId);
 }
 
 function updateProfile(db, memberId, body) {
-  const m = db.prepare('SELECT ic_hash, consent_at FROM members WHERE id = ?').get(memberId);
+  const m = db.prepare('SELECT id, ic_hash, consent_at, created_at, referrer_id FROM members WHERE id = ?').get(memberId);
   const name = String(body.name || '').trim();
   if (!name) throw new UserError('Sila isi nama.');
-  const p = parseProfile(db, body, { memberId, hasIc: !!m.ic_hash, requireConsent: !m.consent_at });
+  const p = parseProfile(db, body, { memberId, hasIc: !!m.ic_hash, requireConsent: !m.consent_at, member: m });
   const username = parseUsername(db, body.username, memberId);
   const avatar = body.avatar && avatars.CODES.has(String(body.avatar)) ? String(body.avatar) : null;
   tx(db, () => {
@@ -179,6 +185,7 @@ function getProfile(db, memberId) {
   m.interests = db.prepare(`SELECT i.code, i.name FROM member_interests mi JOIN interests i ON i.id = mi.interest_id
     WHERE mi.member_id = ? ORDER BY i.name`).all(memberId);
   m.positions = memberPositions(db, memberId);
+  m.introducer = referral.introducedBy(db, memberId);
   return m;
 }
 
@@ -209,6 +216,7 @@ function exportData(db, memberId) {
       pendidikan: { tahap: m.education_level, institusi: m.institution, bidang: m.field_of_study },
       minat: m.interests.map((i) => i.name),
       jawatan: m.positions.map((r) => ({ jawatan: r.title, badan: r.org })),
+      diperkenalkan_oleh: { sumber: referral.sourceName(m.referral_source) || null, butiran: m.referral_detail, ahli: m.introducer?.username || null },
       persetujuan_privasi: { versi: m.consent_version, pada: m.consent_at },
     },
     pendaftaran_program: db.prepare(`SELECT p.title AS program, r.status, r.registered_at, r.checked_in_at
@@ -225,7 +233,7 @@ function deleteAccount(db, memberId) {
   tx(db, () => {
     db.prepare(`UPDATE members SET name = 'Ahli dipadam', email = ?, phone = NULL, password_hash = '!', username = NULL, avatar = NULL, has_position = NULL,
       ic_enc = NULL, ic_hash = NULL, ic_last4 = NULL, birth_date = NULL, gender = NULL,
-      affiliate_other = NULL, institution = NULL, field_of_study = NULL, education_level = NULL,
+      affiliate_other = NULL, referral_detail = NULL, institution = NULL, field_of_study = NULL, education_level = NULL,
       deleted_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`)
       .run(`dipadam-${memberId}@invalid`, memberId);
     db.prepare('DELETE FROM member_interests WHERE member_id = ?').run(memberId);
@@ -250,7 +258,9 @@ function listMembers(db, f = {}) {
   if (f.q) { where.push('(m.name LIKE ? OR m.email LIKE ? OR m.username LIKE ?)'); args.push(`%${f.q}%`, `%${f.q}%`, `%${f.q}%`); }
   if (f.position === 'ya') where.push('EXISTS (SELECT 1 FROM member_positions mp WHERE mp.member_id = m.id)');
   return db.prepare(`SELECT m.id, m.name, m.email, m.username, m.phone, m.role, m.gender, m.birth_date, m.ic_last4, m.created_at,
-      m.education_level, m.institution, m.field_of_study, m.affiliate_other,
+      m.education_level, m.institution, m.field_of_study, m.affiliate_other, m.referral_source, m.referral_detail,
+      (SELECT r.username FROM members r WHERE r.id = m.referrer_id) AS referrer_username,
+      (SELECT COUNT(*) FROM members x WHERE x.referrer_id = m.id AND x.deleted_at IS NULL) AS referred_count,
       d.name AS district_name, a.name AS affiliate_name, a.kind AS affiliate_kind,
       (SELECT group_concat(i.name, ', ') FROM member_interests mi JOIN interests i ON i.id = mi.interest_id WHERE mi.member_id = m.id) AS interests
     FROM members m LEFT JOIN districts d ON d.id = m.district_id LEFT JOIN affiliates a ON a.id = m.affiliate_id

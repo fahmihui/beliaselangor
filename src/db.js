@@ -244,6 +244,9 @@ const ADDED_COLUMNS = {
     ['username', 'TEXT'],          // optional login name, set on the profile page
     ['avatar', 'TEXT'],            // code from src/avatars.js
     ['has_position', 'INTEGER'],   // 1 = holds a jawatan, 0 = none, NULL = not answered
+    ['referral_source', 'TEXT'],   // how they heard of MBS: code from referral.SOURCES
+    ['referral_detail', 'TEXT'],   // e.g. which platform or school
+    ['referrer_id', 'INTEGER REFERENCES members(id)'],  // introducer, when referral_source = 'ahli'
   ],
   programs: [
     ['district_id', 'INTEGER REFERENCES districts(id)'],   // NULL = peringkat negeri
@@ -259,6 +262,7 @@ function migrate(db) {
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_members_ic ON members(ic_hash) WHERE ic_hash IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_members_district ON members(district_id);
     CREATE INDEX IF NOT EXISTS idx_members_affiliate ON members(affiliate_id);
+    CREATE INDEX IF NOT EXISTS idx_members_referrer ON members(referrer_id);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_members_username ON members(username COLLATE NOCASE) WHERE username IS NOT NULL;`);
 }
 
