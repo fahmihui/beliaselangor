@@ -20,13 +20,21 @@ function seed(db, dir = path.join(__dirname, '..', 'seed')) {
     // when the year's programmes are left alone (years loaded before seed-hash
     // existed have no hash and are never re-imported).
     if (data.badan_activity) setSetting(db, `badan_${data.year}`, JSON.stringify(data.badan_activity));
+    if (data.daerah_activity) setSetting(db, `daerah_${data.year}`, JSON.stringify(data.daerah_activity));
+    if (data.report_returns?.length) {
+      tx(db, () => {
+        db.prepare('DELETE FROM report_returns WHERE year = ?').run(data.year);
+        const rr = db.prepare('INSERT INTO report_returns (year, body_type, body, submitted) VALUES (?,?,?,?)');
+        for (const x of data.report_returns) rr.run(data.year, x.body_type, x.body, x.submitted ? 1 : 0);
+      });
+    }
     if (has && (!seen || seen === hash)) continue;
     importYear(db, data);
     setSetting(db, `seed-hash:${f}`, hash);
   }
 }
 
-function importYear(db, { year, programs = [], report_returns = [], membership = null, note, hidden, badan_activity }) {
+function importYear(db, { year, programs = [], report_returns = [], membership = null, note, hidden, badan_activity, daerah_activity }) {
   tx(db, () => {
     db.prepare('DELETE FROM programs WHERE year = ?').run(year);
     const ins = db.prepare(`INSERT INTO programs (year, date, name, organiser, organiser_type, district, biro, category, participants, source, involvement)
@@ -42,6 +50,7 @@ function importYear(db, { year, programs = [], report_returns = [], membership =
     }
     if (membership) setSetting(db, `membership_${year}`, JSON.stringify(membership));
     if (badan_activity) setSetting(db, `badan_${year}`, JSON.stringify(badan_activity));
+    if (daerah_activity) setSetting(db, `daerah_${year}`, JSON.stringify(daerah_activity));
     if (note !== undefined) setSetting(db, `note_${year}`, note || '');
     // A seed's "hidden" is only the starting state; the admin switch wins after that.
     if (hidden !== undefined && getSetting(db, `hidden_${year}`) === '') setSetting(db, `hidden_${year}`, hidden ? '1' : '0');
@@ -109,9 +118,9 @@ function programsFromCsv(text) {
 }
 
 // Badan gabungan ranking for a year: { title, unit, note, rows: [{ body, n }] } or null.
-function badanActivity(db, year) {
+function badanActivity(db, year, kind = 'badan') {
   try {
-    const b = JSON.parse(getSetting(db, `badan_${year}`, 'null'));
+    const b = JSON.parse(getSetting(db, `${kind}_${year}`, 'null'));
     return b && Array.isArray(b.rows) && b.rows.length ? { ...b, rows: [...b.rows].sort((x, y) => y.n - x.n) } : null;
   } catch { return null; }
 }
@@ -163,6 +172,7 @@ function render(db, year, { admin = false } = {}) {
   const missing = q("SELECT body_type, body FROM report_returns WHERE year = ? AND submitted = 0 ORDER BY body_type DESC, body");
 
   const badan = badanActivity(db, year);
+  const daerahAct = badanActivity(db, year, 'daerah');
   const yearNav = all.length > 1 ? `<div class="row" style="margin-bottom:16px">${all.map((y) =>
     `<a class="btn sm${y === year ? '' : ' ghost'}" href="/dashboard?tahun=${y}">${y}</a>`).join('')}</div>` : '';
 
@@ -198,6 +208,8 @@ ${missing.length ? `<section class="panel"><h2>Laporan belum diterima</h2><ul>${
 </div>
 ${badan ? `<section class="panel"><h2>${esc(badan.title)} (Top ${Math.min(10, badan.rows.length)})</h2>${bars(badan.rows.slice(0, 10).map((b) => ({ label: b.body, n: b.n, logo: b.logo })))}
 <p class="legend" style="margin-top:10px">${esc(badan.note || '')}</p></section>` : ''}
+${daerahAct ? `<section class="panel"><h2>${esc(daerahAct.title)}</h2>${bars(daerahAct.rows.map((b) => ({ label: b.body, n: b.n })), { alt: true })}
+<p class="legend" style="margin-top:10px">${esc(daerahAct.note || '')}</p></section>` : ''}
 ${top.length ? `<section class="panel"><h2>Program terbesar (peserta)</h2><table><thead><tr><th>Tarikh</th><th>Program</th><th>Penganjur</th><th>Peserta</th></tr></thead><tbody>
 ${top.map((p) => `<tr><td>${esc(fmtDay(p.date))}</td><td>${esc(p.name)}</td><td>${esc(p.organiser)}</td><td><b>${fmtN(p.participants)}</b></td></tr>`).join('')}</tbody></table></section>` : ''}
 <section class="panel"><details><summary style="cursor:pointer;min-height:44px;display:flex;align-items:center"><h2 style="margin:0">Senarai penuh program (${total})</h2></summary>

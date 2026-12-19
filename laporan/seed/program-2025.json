@@ -2096,60 +2096,245 @@
   "Badan Bersekutu": 7
  },
  "badan_activity": {
-  "title": "Badan gabungan paling kerap bersama MBS",
-  "unit": "program bersama MBS",
-  "note": "Bilangan program dalam takwim MBS 2025 yang dianjurkan atau disertai badan gabungan & bersekutu. Laporan program badan gabungan 2025 belum dimasukkan.",
+  "title": "Badan gabungan paling aktif",
+  "unit": "program & aktiviti dilaporkan",
+  "note": "Bilangan aktiviti 2025 dalam laporan tahunan setiap badan gabungan & bersekutu (Laporan Gabungan PAT ke-42 (Laporan Tahunan 2025)). Laporan Pandu Puteri menyenaraikan aktiviti 2026, jadi tidak dikira.",
   "rows": [
    {
-    "body": "MIYC",
-    "n": 6,
-    "logo": "miyc"
-   },
-   {
-    "body": "GBBM",
-    "n": 4,
-    "logo": "gbbm"
-   },
-   {
     "body": "PEPIAS",
-    "n": 4,
+    "n": 113,
     "logo": "pepias"
    },
    {
-    "body": "Majlis Belia Hindu (HYO)",
-    "n": 2,
-    "logo": "hyo"
-   },
-   {
-    "body": "MKBBT",
-    "n": 2,
-    "logo": "mkbbt"
-   },
-   {
-    "body": "Gerakan Belia 4B",
-    "n": 2,
-    "logo": "4b"
-   },
-   {
     "body": "ABIM",
-    "n": 2,
+    "n": 65,
     "logo": "abim"
    },
    {
+    "body": "GBBM",
+    "n": 23,
+    "logo": "gbbm"
+   },
+   {
     "body": "MAYC",
-    "n": 1,
+    "n": 17,
     "logo": "mayc"
    },
    {
-    "body": "GPMS",
-    "n": 1,
-    "logo": "gpms"
+    "body": "Pergerakan Puteri Islam (PPIM)",
+    "n": 16,
+    "logo": "ppim"
+   },
+   {
+    "body": "Gerakan Belia 4B",
+    "n": 11,
+    "logo": "4b"
    },
    {
     "body": "St. John Ambulans",
-    "n": 1,
+    "n": 9,
     "logo": "sjam"
+   },
+   {
+    "body": "MIYC",
+    "n": 4,
+    "logo": "miyc"
    }
   ]
- }
+ },
+ "daerah_activity": {
+  "title": "MBS Daerah paling aktif",
+  "unit": "program & aktiviti dilaporkan",
+  "note": "Bilangan aktiviti 2025 dalam laporan tahunan setiap MBS Daerah (Laporan Gabungan PAT ke-42 (Laporan Tahunan 2025), bahagian 12). Gombak: aktiviti 2025 sahaja.",
+  "rows": [
+   {
+    "body": "Kuala Selangor",
+    "n": 55
+   },
+   {
+    "body": "Sabak Bernam",
+    "n": 24
+   },
+   {
+    "body": "Hulu Selangor",
+    "n": 20
+   },
+   {
+    "body": "Petaling",
+    "n": 20
+   },
+   {
+    "body": "Klang",
+    "n": 14
+   },
+   {
+    "body": "Sepang",
+    "n": 12
+   },
+   {
+    "body": "Hulu Langat",
+    "n": 11
+   },
+   {
+    "body": "Kuala Langat",
+    "n": 9
+   },
+   {
+    "body": "Gombak",
+    "n": 7
+   }
+  ]
+ },
+ "report_returns": [
+  {
+   "body_type": "Daerah",
+   "body": "Gombak",
+   "submitted": 1
+  },
+  {
+   "body_type": "Daerah",
+   "body": "Hulu Langat",
+   "submitted": 1
+  },
+  {
+   "body_type": "Daerah",
+   "body": "Hulu Selangor",
+   "submitted": 1
+  },
+  {
+   "body_type": "Daerah",
+   "body": "Kuala Langat",
+   "submitted": 1
+  },
+  {
+   "body_type": "Daerah",
+   "body": "Kuala Selangor",
+   "submitted": 1
+  },
+  {
+   "body_type": "Daerah",
+   "body": "Klang",
+   "submitted": 1
+  },
+  {
+   "body_type": "Daerah",
+   "body": "Petaling",
+   "submitted": 1
+  },
+  {
+   "body_type": "Daerah",
+   "body": "Sabak Bernam",
+   "submitted": 1
+  },
+  {
+   "body_type": "Daerah",
+   "body": "Sepang",
+   "submitted": 1
+  },
+  {
+   "body_type": "Badan",
+   "body": "MAYC",
+   "submitted": 1
+  },
+  {
+   "body_type": "Badan",
+   "body": "Gerakan Belia 4B",
+   "submitted": 1
+  },
+  {
+   "body_type": "Badan",
+   "body": "GPMS",
+   "submitted": 0
+  },
+  {
+   "body_type": "Badan",
+   "body": "ABIM",
+   "submitted": 1
+  },
+  {
+   "body_type": "Badan",
+   "body": "PEPIAS",
+   "submitted": 1
+  },
+  {
+   "body_type": "Badan",
+   "body": "GBBM",
+   "submitted": 1
+  },
+  {
+   "body_type": "Badan",
+   "body": "Majlis Belia Hindu (HYO)",
+   "submitted": 0
+  },
+  {
+   "body_type": "Badan",
+   "body": "Persatuan Pemuda Malaysia (YMM)",
+   "submitted": 0
+  },
+  {
+   "body_type": "Badan",
+   "body": "Persatuan Belia Xiang Lian",
+   "submitted": 0
+  },
+  {
+   "body_type": "Badan",
+   "body": "Persatuan Belia Buddhist",
+   "submitted": 0
+  },
+  {
+   "body_type": "Badan",
+   "body": "MKBBT",
+   "submitted": 0
+  },
+  {
+   "body_type": "Badan",
+   "body": "St. John Ambulans",
+   "submitted": 1
+  },
+  {
+   "body_type": "Badan",
+   "body": "PPIM",
+   "submitted": 1
+  },
+  {
+   "body_type": "Badan",
+   "body": "MIYC",
+   "submitted": 1
+  },
+  {
+   "body_type": "Badan",
+   "body": "Persatuan Pandu Puteri",
+   "submitted": 1
+  },
+  {
+   "body_type": "Badan",
+   "body": "Majlis Pengakap Negeri Selangor",
+   "submitted": 0
+  },
+  {
+   "body_type": "Badan",
+   "body": "JCI Petaling",
+   "submitted": 0
+  },
+  {
+   "body_type": "Badan",
+   "body": "Briged Putera",
+   "submitted": 0
+  },
+  {
+   "body_type": "Badan",
+   "body": "Briged Puteri",
+   "submitted": 0
+  },
+  {
+   "body_type": "Badan",
+   "body": "KPPMS",
+   "submitted": 0
+  },
+  {
+   "body_type": "Badan",
+   "body": "Perkumpulan Wanita (WI)",
+   "submitted": 0
+  }
+ ]
 }
