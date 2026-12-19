@@ -31,7 +31,7 @@ function appoint(db, memberId, districtCode, byId) {
   if (!d) throw new UserError('Daerah tidak sah.');
   const m = db.prepare(`SELECT id, role FROM members WHERE id = ? AND deleted_at IS NULL`).get(Number(memberId));
   if (!m) throw new UserError('Ahli tidak dijumpai.');
-  if (m.role === 'admin') throw new UserError('Superadmin sudah ada semua akses.');
+  if (m.role === 'admin') throw new UserError('Admin sudah ada semua akses.');
   const su = db.prepare('SELECT 1 FROM member_positions WHERE member_id = ? AND position = ? AND district_id = ?').get(m.id, SU_POSITION, d.id);
   if (!su) throw new UserError(`Hanya Setiausaha MBS Daerah ${d.name} boleh dilantik sebagai Mediator untuk daerah ini.`);
   db.prepare(`INSERT INTO district_mediators (member_id, district_id, appointed_by) VALUES (?,?,?)

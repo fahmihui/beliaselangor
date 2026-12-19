@@ -139,7 +139,7 @@ function initials(name) {
 
 function layout({ title, member, flash, body }) {
   const nav = member
-    ? `${member.role === 'admin' ? '<a href="/admin">Superadmin</a>' : member.mediator ? '<a href="/admin">Mediator</a>' : ''}<a class="avatar${member.avatar ? ' pic' : ''}" href="/akaun" aria-label="Akaun saya: ${esc(member.name)}" data-name="${esc(member.name)}">${member.avatar ? avatarSvg(member.avatar, 40) : esc(initials(member.name))}</a>
+    ? `${member.role === 'admin' ? '<a href="/admin">Admin</a>' : member.mediator ? '<a href="/admin">Mediator</a>' : ''}<a class="avatar${member.avatar ? ' pic' : ''}" href="/akaun" aria-label="Akaun saya: ${esc(member.name)}" data-name="${esc(member.name)}">${member.avatar ? avatarSvg(member.avatar, 40) : esc(initials(member.name))}</a>
        <form method="post" action="/log-keluar" style="display:inline"><button class="secondary" style="padding:6px 14px">Log keluar</button></form>`
     : `<a href="/log-masuk">Log masuk</a> <a class="btn dark" style="padding:8px 16px" href="/daftar-akaun">Daftar ahli</a>`;
   return `<!doctype html><html lang="ms"><head><meta charset="utf-8">

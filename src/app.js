@@ -100,7 +100,7 @@ function createApp(db, {
   const requireStaff = (req, res, next) =>
     isSuper(req) || req.member?.mediator ? next() : render(req, res, 'Tiada akses', '<p>Halaman ini untuk pentadbir sahaja.</p>', null, 403);
   const requireSuper = (req, res, next) =>
-    isSuper(req) ? next() : render(req, res, 'Tiada akses', '<p>Halaman ini untuk Superadmin sahaja.</p>', null, 403);
+    isSuper(req) ? next() : render(req, res, 'Tiada akses', '<p>Halaman ini untuk Admin sahaja.</p>', null, 403);
   // A mediator manages only programs of their own daerah.
   const canManage = (req, p) => isSuper(req) || (!!req.member?.mediator && p.district_id === req.member.mediator.id);
   const origin = (req) => baseUrl || `${req.protocol}://${req.get('host')}`;
@@ -736,8 +736,8 @@ ${rows.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}<
       : `<div class="card"><p class="muted" style="margin:0">${empty}</p></div>`;
     const buttons = med ? '<a class="btn" href="/admin/program/baru">+ Program baru</a>'
       : `<a class="btn" href="/admin/program/baru">+ Program baru</a><a class="btn secondary" href="/admin/ahli">Senarai ahli</a><a class="btn secondary" href="/admin/moderasi">Moderasi forum (${forum.pendingCount(db)})</a><a class="btn secondary" href="/admin/inisiatif">Inisiatif</a><a class="btn secondary" href="/admin/mediator">Mediator MBS Daerah</a>`;
-    render(req, res, 'Admin', `<p class="eyebrow">${med ? `Mediator · MBS Daerah ${esc(med.name)}` : 'Superadmin'}</p><h1>${med ? `Program MBS Daerah ${esc(med.name)}` : 'Urus program'}</h1>
-${med ? `<p class="muted">Anda dilantik oleh Superadmin sebagai Mediator. Anda boleh menambah dan mengurus program peringkat MBS Daerah ${esc(med.name)} sahaja.</p>` : ''}<p class="row">${buttons}</p>
+    render(req, res, 'Admin', `<p class="eyebrow">${med ? `Mediator · MBS Daerah ${esc(med.name)}` : 'Papan pentadbir'}</p><h1>${med ? `Program MBS Daerah ${esc(med.name)}` : 'Urus program'}</h1>
+${med ? `<p class="muted">Anda dilantik oleh Admin sebagai Mediator. Anda boleh menambah dan mengurus program peringkat MBS Daerah ${esc(med.name)} sahaja.</p>` : ''}<p class="row">${buttons}</p>
 <h2 id="aktif">Program Aktif &amp; Akan Datang (${active.length})</h2>
 ${table(active, 'Tiada program aktif atau akan datang.')}
 <h2 id="berlangsung">Program Telah Berlangsung (${past.length})</h2>
@@ -968,7 +968,7 @@ ${done.length ? `<div class="card"><h2>Selesai</h2><table>${done.map((i) => `<tr
   app.get('/admin/mediator', (req, res) => {
     const current = mediators.list(db);
     const cands = mediators.candidates(db).filter((c) => c.appointed_district_id !== c.district_id);
-    render(req, res, 'Mediator MBS Daerah', `<p class="eyebrow">Superadmin</p><h1>Mediator MBS Daerah</h1>
+    render(req, res, 'Mediator MBS Daerah', `<p class="eyebrow">Papan pentadbir</p><h1>Mediator MBS Daerah</h1>
 <p class="muted">Mediator ialah Setiausaha MBS Daerah yang dilantik untuk menambah dan mengurus program daerahnya sendiri: borang program, poster, senarai peserta, skrin QR dan tanda hadir. Mediator tidak boleh melihat senarai ahli, moderasi forum, inisiatif atau program daerah lain. Lantikan tamat sendiri jika jawatan Setiausaha dibuang daripada profil ahli itu.</p>
 <div class="card"><h2>Mediator semasa (${current.length})</h2>${current.length ? `<table><tr><th>Nama</th><th>MBS Daerah</th><th>Dilantik</th><th></th></tr>
 ${current.map((m) => `<tr><td>${esc(m.name)}<div class="muted small">${esc(m.email)}</div></td><td>${esc(m.district_name)}${m.still_su ? '' : ' <span class="pill warn">Bukan lagi SU: akses digantung</span>'}</td>

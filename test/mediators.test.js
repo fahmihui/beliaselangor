@@ -25,7 +25,7 @@ test('only the SU of that MBS Daerah can be appointed', () => {
   const { db, admin, su, ajk } = setup();
   assert.throws(() => mediators.appoint(db, ajk, 'klang', admin), /Hanya Setiausaha/);
   assert.throws(() => mediators.appoint(db, su, 'petaling', admin), /Hanya Setiausaha/);
-  assert.throws(() => mediators.appoint(db, admin, 'klang', admin), /Superadmin/);
+  assert.throws(() => mediators.appoint(db, admin, 'klang', admin), /Admin sudah/);
   // Setiausaha of a badan gabungan (not an MBS Daerah) is not eligible either.
   const suBadan = auth.createMember(db, { name: 'SU Badan', email: 'sub@contoh.com', password: 'ahli12345' });
   db.prepare("INSERT INTO member_positions (member_id, position, affiliate_id) VALUES (?, 'setiausaha', (SELECT id FROM affiliates LIMIT 1))").run(suBadan);
@@ -92,7 +92,7 @@ test('a mediator runs programs for their own daerah only', async () => {
     // Superadmin still sees everything and can withdraw the appointment.
     html = await (await fetch(`${base}/admin`, { headers: { cookie: adm } })).text();
     assert.match(html, /Bengkel Petaling/);
-    assert.match(html, />Superadmin</);
+    assert.match(html, />Admin</);
     r = await fetch(`${base}/admin/mediator/${su}/tarik`, form(adm, {}));
     assert.equal(r.headers.get('location'), '/admin/mediator?m=unappointed');
     assert.equal((await fetch(`${base}/admin`, { headers: { cookie: med } })).status, 403);
