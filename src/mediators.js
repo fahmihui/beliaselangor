@@ -2,7 +2,7 @@
 // programs for one scope only:
 //  - an MBS Daerah: its Setiausaha or Penolong Setiausaha (district_id = that daerah)
 //  - peringkat negeri: the MBS Penolong Setiausaha Agung or Ketua Penerangan
-//    (district_id NULL = programs with no daerah)
+//    (district_id NULL = every program, negeri and all daerah; person 2026-12-19)
 // A mediator keeps role 'member'; the appointment lives in district_mediators.
 // Access also needs the qualifying jawatan to still be on their profile, so
 // dropping the jawatan ends the access without anyone having to remember.
@@ -23,7 +23,7 @@ const QUALIFIES = (col) => `((${col} IS NOT NULL AND p.district_id = ${col} AND 
 
 const TITLE = { setiausaha: 'Setiausaha', 'penolong-setiausaha': 'Penolong Setiausaha',
   'penolong-setiausaha-agung': 'Penolong Setiausaha Agung', 'ketua-penerangan': 'Ketua Penerangan' };
-const scopeName = (districtName) => (districtName ? `MBS Daerah ${districtName}` : 'MBS Negeri (peringkat negeri)');
+const scopeName = (districtName) => (districtName ? `MBS Daerah ${districtName}` : 'Pentadbir Negeri (semua program)');
 
 // Members who can be appointed, one row per scope they qualify for.
 function candidates(db) {
@@ -86,7 +86,7 @@ function districtFor(db, memberId) {
   const r = db.prepare(`SELECT dm.district_id AS id, d.code, d.name FROM district_mediators dm LEFT JOIN districts d ON d.id = dm.district_id
     WHERE dm.member_id = ? AND EXISTS (SELECT 1 FROM member_positions p WHERE p.member_id = dm.member_id AND ${QUALIFIES('dm.district_id')})`).get(memberId);
   if (!r) return null;
-  return r.id == null ? { id: null, code: '', name: 'Negeri', label: 'MBS Negeri', option: 'Negeri (semua daerah)' }
+  return r.id == null ? { id: null, code: '', name: 'Negeri', label: 'Pentadbir Negeri', option: 'Negeri (semua daerah)' }
     : { id: r.id, code: r.code, name: r.name, label: `MBS Daerah ${r.name}`, option: `Daerah ${r.name}` };
 }
 

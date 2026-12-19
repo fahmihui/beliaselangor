@@ -101,8 +101,8 @@ function createApp(db, {
     isSuper(req) || req.member?.mediator ? next() : render(req, res, 'Tiada akses', '<p>Halaman ini untuk pentadbir sahaja.</p>', null, 403);
   const requireSuper = (req, res, next) =>
     isSuper(req) ? next() : render(req, res, 'Tiada akses', '<p>Halaman ini untuk Admin sahaja.</p>', null, 403);
-  // A mediator manages only programs of their own daerah.
-  const canManage = (req, p) => isSuper(req) || (!!req.member?.mediator && p.district_id === req.member.mediator.id);
+  // A daerah mediator manages only that daerah's programs; a negeri mediator (id null) manages all programs.
+  const canManage = (req, p) => isSuper(req) || (!!req.member?.mediator && (req.member.mediator.id === null || p.district_id === req.member.mediator.id));
   const origin = (req) => baseUrl || `${req.protocol}://${req.get('host')}`;
 
   app.get('/', (req, res) => res.redirect('/program'));
@@ -714,6 +714,8 @@ ${action}<p class="small muted">Ahli pasukan mendapat +${R.approvedTeam} mata bi
 
   // ---------- Admin ----------
   app.use('/admin', requireMember, requireStaff);
+  // Pentadbir Negeri (negeri mediator, above a daerah Mediator, below Admin) runs all
+  // programs only; these pages stay with Admin (person 2026-12-19).
   app.use(['/admin/ahli', '/admin/ahli.csv', '/admin/moderasi', '/admin/inisiatif', '/admin/mediator'], requireSuper);
   // Every /admin/program/:id/... page: the program must be one this person may manage.
   app.use('/admin/program/:id', (req, res, next) => {
@@ -726,7 +728,7 @@ ${action}<p class="small muted">Ahli pasukan mendapat +${R.approvedTeam} mata bi
   app.get('/admin', (req, res) => {
     const med = isSuper(req) ? null : req.member.mediator;
     // Active/upcoming first (soonest start on top); finished (end time passed) go to a separate list, latest first.
-    const list = svc.listPrograms(db, { includeAll: true }).filter((p) => !med || p.district_id === med.id);
+    const list = svc.listPrograms(db, { includeAll: true }).filter((p) => !med || med.id === null || p.district_id === med.id);
     const now = Date.now();
     const active = list.filter((p) => Date.parse(p.ends_at) >= now);
     const past = list.filter((p) => Date.parse(p.ends_at) < now).reverse();
@@ -734,10 +736,10 @@ ${action}<p class="small muted">Ahli pasukan mendapat +${R.approvedTeam} mata bi
 ${rows.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}</td><td>${esc(p.status)}</td>
 <td>${p.registered}${p.capacity != null ? `/${p.capacity}` : ''}</td><td><a href="/admin/program/${p.id}">Urus</a> · <a href="/admin/program/${p.id}/kemaskini">Kemaskini</a></td></tr>`).join('')}</table></div>`
       : `<div class="card"><p class="muted" style="margin:0">${empty}</p></div>`;
-    const buttons = med ? '<a class="btn" href="/admin/program/baru">+ Program baru</a>'
+    const buttons = med ? `<a class="btn" href="/admin/program/baru">+ Program baru</a>`
       : `<a class="btn" href="/admin/program/baru">+ Program baru</a><a class="btn secondary" href="/admin/ahli">Senarai ahli</a><a class="btn secondary" href="/admin/moderasi">Moderasi forum (${forum.pendingCount(db)})</a><a class="btn secondary" href="/admin/inisiatif">Inisiatif</a><a class="btn secondary" href="/admin/mediator">Mediator</a>`;
-    render(req, res, 'Admin', `<p class="eyebrow">${med ? `Mediator · ${esc(med.label)}` : 'Papan pentadbir'}</p><h1>${med ? `Program ${esc(med.label)}` : 'Urus program'}</h1>
-${med ? `<p class="muted">Anda dilantik oleh Admin sebagai Mediator. Anda boleh menambah dan mengurus program ${med.id ? `peringkat ${esc(med.label)}` : 'peringkat negeri (tanpa daerah)'} sahaja.</p>` : ''}<p class="row">${buttons}</p>
+    render(req, res, 'Admin', `<p class="eyebrow">${!med ? 'Papan pentadbir' : med.id === null ? 'Pentadbir Negeri' : `Mediator · ${esc(med.label)}`}</p><h1>${med?.id ? `Program ${esc(med.label)}` : 'Urus program'}</h1>
+${med ? `<p class="muted">Anda dilantik oleh Admin sebagai ${med.id === null ? 'Pentadbir Negeri' : 'Mediator'}. Anda boleh menambah dan mengurus program ${med.id ? `peringkat ${esc(med.label)} sahaja` : 'MBS peringkat negeri dan semua daerah'}.</p>` : ''}<p class="row">${buttons}</p>
 <h2 id="aktif">Program Aktif &amp; Akan Datang (${active.length})</h2>
 ${table(active, 'Tiada program aktif atau akan datang.')}
 <h2 id="berlangsung">Program Telah Berlangsung (${past.length})</h2>
@@ -791,8 +793,8 @@ ${v.id ? '<p class="hint" style="margin:0">Pautan program dan kod QR kekal sama.
     else if (req.body.remove_poster) svc.removePoster(db, id);
   };
 
-  // The daerah a mediator's form is locked to (null for the superadmin).
-  const medOf = (req) => (isSuper(req) ? null : req.member.mediator);
+  // The daerah a mediator's form is locked to (null for admin and negeri mediators, who pick any peringkat).
+  const medOf = (req) => (isSuper(req) || req.member.mediator?.id == null ? null : req.member.mediator);
   // A mediator can't move a program out of their daerah, whatever the form sends.
   const scoped = (req) => (medOf(req) ? { ...req.body, district: medOf(req).code } : req.body);
 
@@ -973,11 +975,11 @@ ${done.length ? `<div class="card"><h2>Selesai</h2><table>${done.map((i) => `<tr
 <p class="muted">Mediator boleh menambah dan mengurus program dalam skopnya sahaja: borang program, poster, senarai peserta, skrin QR dan tanda hadir. Mediator tidak boleh melihat senarai ahli, moderasi forum, inisiatif atau program di luar skopnya. Lantikan tamat sendiri jika jawatan itu dibuang daripada profil ahli.</p>
 <div class="card"><table><tr><th>Skop</th><th>Siapa layak (jawatan dalam profil)</th></tr>
 <tr><td>MBS Daerah</td><td>Setiausaha atau Penolong Setiausaha, kategori MBS Daerah. Urus program daerah itu sahaja.</td></tr>
-<tr><td>Peringkat negeri</td><td>Penolong Setiausaha Agung atau Ketua Penerangan, kategori Majlis Belia Negeri Selangor. Urus program peringkat negeri.</td></tr></table></div>
+<tr><td>Pentadbir Negeri</td><td>Penolong Setiausaha Agung atau Ketua Penerangan, kategori Majlis Belia Negeri Selangor. Urus semua program (negeri dan semua daerah). Tiada akses ke Senarai ahli, Moderasi, Inisiatif atau lantikan Mediator.</td></tr></table></div>
 <div class="card"><h2>Mediator semasa (${current.length})</h2>${current.length ? `<table><tr><th>Nama</th><th>Skop</th><th>Dilantik</th><th></th></tr>
 ${current.map((m) => `<tr><td>${esc(m.name)}<div class="muted small">${esc(m.email)}</div></td><td>${esc(m.scope_name)}${m.still_su ? '' : ' <span class="pill warn">Jawatan sudah tiada: akses digantung</span>'}</td>
 <td class="small">${esc(fmtDb(m.appointed_at))}${m.appointed_by_name ? `<div class="muted">oleh ${esc(m.appointed_by_name)}</div>` : ''}</td>
-<td><form method="post" action="/admin/mediator/${m.member_id}/tarik" onsubmit="return confirm('Tarik balik lantikan Mediator ini?')"><button class="secondary" style="padding:4px 10px;white-space:nowrap">Tarik balik</button></form></td></tr>`).join('')}</table>`
+<td><form method="post" action="/admin/mediator/${m.member_id}/tarik" onsubmit="return confirm('Tarik balik lantikan ini?')"><button class="secondary" style="padding:4px 10px;white-space:nowrap">Tarik balik</button></form></td></tr>`).join('')}</table>`
     : '<p class="muted" style="margin:0">Belum ada Mediator dilantik.</p>'}</div>
 <div class="card"><h2>Boleh dilantik (${cands.length})</h2>
 <p class="hint" style="margin-top:0">Senarai ini daripada jawatan yang diisi ahli dalam profil mereka.</p>

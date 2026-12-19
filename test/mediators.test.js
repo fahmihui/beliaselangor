@@ -106,7 +106,7 @@ test('a mediator runs programs for their own daerah only', async () => {
   } finally { server.close(); }
 });
 
-test('MBS Pen SU Agung and Ketua Penerangan run peringkat negeri programs only', async () => {
+test('MBS Pen SU Agung and Ketua Penerangan run all programs, but no member list', async () => {
   const { db, admin } = setup();
   const mbs = (name, email, position, org = 'Majlis Belia Negeri Selangor') => {
     const id = auth.createMember(db, { name, email, password: 'ahli12345' });
@@ -132,13 +132,13 @@ test('MBS Pen SU Agung and Ketua Penerangan run peringkat negeri programs only',
   try {
     const html = await (await fetch(`${base}/admin`, { headers: { cookie } })).text();
     assert.match(html, /Konvensyen Belia/);
-    assert.doesNotMatch(html, /Karnival Klang/);
+    assert.match(html, /Karnival Klang/);
     assert.equal((await fetch(`${base}/admin/program/${negeri}/kemaskini`, { headers: { cookie } })).status, 200);
-    assert.equal((await fetch(`${base}/admin/program/${klang}`, { headers: { cookie } })).status, 403);
-    assert.equal((await fetch(`${base}/admin/ahli`, { headers: { cookie } })).status, 403);
+    assert.equal((await fetch(`${base}/admin/program/${klang}`, { headers: { cookie } })).status, 200);
+    for (const path of ['/admin/ahli', '/admin/moderasi', '/admin/inisiatif', '/admin/mediator']) assert.equal((await fetch(base + path, { headers: { cookie } })).status, 403, path);
     const r = await fetch(`${base}/admin/program/baru`, form(cookie, { title: 'Hari Belia Negeri', starts_at: '2026-12-28T08:00', ends_at: '2026-12-28T12:00', points: '10', status: 'published', district: 'klang' }));
     assert.equal(r.status, 302);
     const id = Number(r.headers.get('location').match(/\/admin\/program\/(\d+)/)[1]);
-    assert.equal(svc.getProgram(db, id).district_id, null);
+    assert.equal(svc.getProgram(db, id).district_id, did(db, 'klang')); // free to pick any peringkat
   } finally { server.close(); }
 });
