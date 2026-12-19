@@ -2,11 +2,9 @@
 //
 // A new member says how they heard of MBS: another member (by username), media
 // sosial, laman web, keluarga, sekolah, universiti or lain-lain. When it is a
-// member, that introducer earns points in two steps, so a fake sign-up alone
-// is worth little and the bigger award needs a real person at a programme:
-//   1. Ahli baru lengkapkan profil (IC sah, unik)         +10   (max 10 a month)
-//   2. Ahli baru hadir program pertama (daftar masuk QR)  +40
-// Rates are proposals: 50 in total, the same as a half-day programme.
+// member, that introducer earns RATES.signup points (2, the person's choice,
+// 2026-12-19) once the new member completes the profile (IC valid and unique),
+// up to RATES.signupMonthlyCap new members a month.
 //
 // Rules against gaming: no self-referral, no pair referring each other, the
 // introducer must have joined before the new member, and an existing member
@@ -14,7 +12,7 @@
 // Once an introducer is saved it can't be changed by the member.
 const { UserError } = require('./errors');
 
-const RATES = { signup: 10, signupMonthlyCap: 10, firstAttend: 40 };
+const RATES = { signup: 2, signupMonthlyCap: 10 };
 const WINDOW_DAYS = 30;
 
 const SOURCES = [
@@ -86,7 +84,7 @@ const award = (db, memberId, delta, reason, type, id) =>
 const newMember = (db, id) => db.prepare(`SELECT id, name, referrer_id, ic_hash, gender, district_id, consent_at, deleted_at
   FROM members WHERE id = ?`).get(id);
 
-// Step 1: after a profile write. Pays once per new member, when the profile is
+// After a profile write. Pays once per new member, when the profile is
 // complete (IC verified and unique), up to the monthly cap.
 function onProfileSaved(db, memberId) {
   const m = newMember(db, memberId);
@@ -97,21 +95,13 @@ function onProfileSaved(db, memberId) {
   award(db, m.referrer_id, RATES.signup, `Perkenal ahli baru: ${m.name}`, 'referral_signup', m.id);
 }
 
-// Step 2: after a check-in. Pays once per new member, on their first attendance.
-function onAttended(db, memberId) {
-  const m = newMember(db, memberId);
-  if (!m?.referrer_id || m.deleted_at) return;
-  award(db, m.referrer_id, RATES.firstAttend, `Ahli yang anda perkenalkan hadir program: ${m.name}`, 'referral_attend', m.id);
-}
-
 // For the member's account page.
 function introducedBy(db, memberId) {
   return db.prepare(`SELECT r.username, r.name FROM members m JOIN members r ON r.id = m.referrer_id WHERE m.id = ?`).get(memberId) || null;
 }
 function myReferrals(db, memberId) {
   return db.prepare(`SELECT COUNT(*) AS joined,
-      SUM(EXISTS (SELECT 1 FROM registrations g WHERE g.member_id = m.id AND g.status = 'attended')) AS attended,
-      (SELECT COALESCE(SUM(delta),0) FROM points_ledger WHERE member_id = ? AND source_type IN ('referral_signup','referral_attend')) AS points
+      (SELECT COALESCE(SUM(delta),0) FROM points_ledger WHERE member_id = ? AND source_type = 'referral_signup') AS points
     FROM members m WHERE m.referrer_id = ? AND m.deleted_at IS NULL`).get(memberId, memberId);
 }
 
@@ -129,4 +119,4 @@ function stats(db) {
   };
 }
 
-module.exports = { RATES, WINDOW_DAYS, SOURCES, DETAIL_PROMPT, sourceName, inWindow, parseReferral, onProfileSaved, onAttended, introducedBy, myReferrals, stats };
+module.exports = { RATES, WINDOW_DAYS, SOURCES, DETAIL_PROMPT, sourceName, inWindow, parseReferral, onProfileSaved, introducedBy, myReferrals, stats };

@@ -35,7 +35,7 @@ test('sign-up must answer; non-member sources store the detail and pay nobody', 
   assert.equal(db.prepare("SELECT COUNT(*) n FROM points_ledger WHERE source_type LIKE 'referral%'").get().n, 0);
 });
 
-test('introducer by username earns +10 at sign-up and +40 on first attendance, once', () => {
+test('introducer by username earns 2 points per new member, once; attendance pays nothing extra', () => {
   const db = openDb(':memory:');
   const a = introducer(db);
   assert.throws(() => signup(db, 'b@x.my', { referral_source: 'ahli', referral_username: 'tiada' }), /Tiada ahli/);
@@ -52,9 +52,10 @@ test('introducer by username earns +10 at sign-up and +40 on first attendance, o
     svc.register(db, pid, b);
     svc.checkIn(db, pid, b, { token: currentToken(svc.getProgram(db, pid), now) }, now);
   }
-  assert.equal(balance(db, a), referral.RATES.signup + referral.RATES.firstAttend);
+  assert.equal(balance(db, a), 2);
   assert.equal(balance(db, b), 100);
-  assert.deepEqual({ ...referral.myReferrals(db, a) }, { joined: 1, attended: 1, points: 50 });
+  assert.deepEqual({ ...referral.myReferrals(db, a) }, { joined: 1, points: 2 });
+  assert.equal(referral.stats(db).top[0].attended, 1);
   assert.equal(members.listMembers(db).find((m) => m.id === a).referred_count, 1);
   assert.equal(referral.stats(db).top[0].joined, 1);
 });
@@ -68,7 +69,7 @@ test('introducer is locked once saved; self, mutual and late referrals refused',
   // A existing member names an introducer later, within the window.
   assert.throws(() => members.updateProfile(db, c, { ...base, username: 'cikgu', referral_source: 'ahli', referral_username: 'cikgu' }), /diri sendiri/);
   members.updateProfile(db, c, { ...base, username: 'cikgu', referral_source: 'ahli', referral_username: 'aiman.mbs' });
-  assert.equal(balance(db, a), 10);
+  assert.equal(balance(db, a), referral.RATES.signup);
   // Locked: a new answer is ignored.
   members.updateProfile(db, c, { ...base, username: 'cikgu', referral_source: 'laman-web' });
   assert.equal(members.getProfile(db, c).referrer_id, a);

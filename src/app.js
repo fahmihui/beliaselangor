@@ -152,7 +152,7 @@ var upd=function(){var v=rs.value;ru.hidden=v!=='ahli';ru.querySelector('input')
     return `<fieldset><legend>Siapa perkenalkan MBS kepada anda?</legend>
 <label>Saya mengenali MBS melalui<select name="referral_source" id="ref-src"${signup ? ' required' : ''}>${opt('', 'Pilih', src)}${ref.referralSources.map(([c, n]) => opt(c, n, src)).join('')}</select></label>
 <label id="ref-user"${src === 'ahli' ? '' : ' hidden'}>Nama pengguna ahli yang memperkenalkan anda<input name="referral_username" maxlength="31" placeholder="contoh: aiman.selangor" value="${esc(v.referral_username)}" autocapitalize="none" spellcheck="false">
-<span class="hint">Pengenal anda akan menerima ${R.signup} Mata Belia apabila anda mendaftar, dan ${R.firstAttend} lagi apabila anda hadir program pertama. Tidak boleh diubah selepas disimpan.</span></label>
+<span class="hint">Pengenal anda akan menerima ${R.signup} Mata Belia apabila anda mendaftar. Tidak boleh diubah selepas disimpan.</span></label>
 <label id="ref-detail"${referral.DETAIL_PROMPT[src] ? '' : ' hidden'}><span id="ref-detail-label">${esc(referral.DETAIL_PROMPT[src] || '')}</span><input name="referral_detail" maxlength="120" value="${esc(v.referral_detail)}"></label>
 </fieldset>`;
   };
@@ -345,13 +345,13 @@ ${profileFields(values, { icMasked: p.ic_last4 ? pii.maskIc(p.ic_last4) : null, 
     const base = (process.env.BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
     const link = p.username ? `${base}/daftar-akaun?pengenal=${encodeURIComponent(p.username)}` : null;
     return `<div class="card" style="margin-top:14px"><h2 style="margin-top:0">Perkenalkan MBS kepada rakan</h2>
-<p class="muted small" style="margin-top:-6px">Dapat <b>${R.signup} mata</b> bagi setiap rakan yang mendaftar dengan nama pengguna anda, dan <b>${R.firstAttend} mata</b> lagi apabila mereka hadir program pertama.</p>
+<p class="muted small" style="margin-top:-6px">Dapat <b>${R.signup} mata</b> bagi setiap rakan yang mendaftar dengan nama pengguna anda (maks. ${R.signupMonthlyCap} rakan sebulan).</p>
 ${link ? `<p style="margin:0 0 6px">Nama pengguna anda: <b>${esc(p.username)}</b></p>
 <div class="row"><input id="ref-link" readonly value="${esc(link)}" style="flex:1;min-width:220px" onclick="this.select()">
 <button type="button" class="secondary" onclick="var i=document.getElementById('ref-link');i.select();navigator.clipboard&&navigator.clipboard.writeText(i.value);this.textContent='Disalin'">Salin pautan</button>
 <a class="btn secondary" href="https://wa.me/?text=${encodeURIComponent(`Jom sertai Majlis Belia Negeri Selangor! Daftar di sini: ${link}`)}" target="_blank" rel="noopener">Kongsi di WhatsApp</a></div>`
     : '<p style="margin:0"><a href="/profil">Tetapkan nama pengguna</a> dahulu supaya rakan boleh menamakan anda sebagai pengenal.</p>'}
-<p class="small" style="margin:10px 0 0"><b>${mine.joined || 0}</b> rakan mendaftar · <b>${mine.attended || 0}</b> sudah hadir program · <b>${mine.points}</b> mata diperoleh</p></div>`;
+<p class="small" style="margin:10px 0 0"><b>${mine.joined || 0}</b> rakan mendaftar · <b>${mine.points}</b> mata diperoleh</p></div>`;
   };
 
   app.get('/akaun', requireMember, (req, res) => {
@@ -892,7 +892,7 @@ ${people.map((a) => `<tr><td>${esc(a.name)}${a.walk_in ? ' <span class="pill">wa
 ${st.sources.map((r) => `<tr><td>${esc(r.name)}</td><td>${r.n}</td><td>${Math.round((100 * r.n) / total)}%</td></tr>`).join('')}</table>` : '<p class="muted">Belum ada jawapan.</p>'}</div>
 <div class="card" style="margin:0"><h2 style="margin-top:0">Pengenal teratas</h2>${st.top.length ? `<table><tr><th>Ahli</th><th>Mendaftar</th><th>Hadir program</th></tr>
 ${st.top.map((r) => `<tr><td>${esc(r.name)} <span class="muted small">@${esc(r.username || '-')}</span></td><td>${r.joined}</td><td>${r.attended}</td></tr>`).join('')}</table>` : '<p class="muted">Belum ada.</p>'}</div></div>
-<p class="small muted">Mata pengenal: +${referral.RATES.signup} apabila ahli baru melengkapkan profil (maks. ${referral.RATES.signupMonthlyCap} sebulan), +${referral.RATES.firstAttend} apabila ahli baru hadir program pertama melalui daftar masuk.</p>
+<p class="small muted">Mata pengenal: +${referral.RATES.signup} bagi setiap ahli baru yang melengkapkan profil (maks. ${referral.RATES.signupMonthlyCap} ahli sebulan).</p>
 <p><a class="btn secondary" href="/admin/ahli">Kembali ke senarai ahli</a></p>`);
   });
 
