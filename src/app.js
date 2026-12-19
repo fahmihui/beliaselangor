@@ -14,6 +14,7 @@ const { currentToken, issueTicket, verifyToken, WINDOW_SECONDS } = require('./ch
 const { esc, linkify, fmtDate, layout, programCard, initials } = require('./views');
 const avatars = require('./avatars');
 const sso = require('./sso');
+const referral = require('./referral');
 
 // Fixed flash messages, picked by code in the query string, so the URL can't
 // be used to put arbitrary text on our page.
@@ -128,11 +129,32 @@ ${positionFields(v)}
 <fieldset><legend>Minat &amp; kecenderungan</legend><p class="hint" style="margin:0 0 8px">Pilih seberapa banyak. Kami gunakan untuk mencadangkan program yang sesuai.</p>
 <div class="chips">${ref.interests.map((i) => `<label class="chip"><input type="checkbox" name="interests" value="${esc(i.code)}"${chosen.has(i.code) ? ' checked' : ''}><span>${esc(i.name)}</span></label>`).join('')}</div>
 </fieldset>
+${referralFields(v, { signup })}
 ${signup || needConsent ? `<label class="consent"><input type="checkbox" name="consent" value="1" required${v.consent ? ' checked' : ''}>
 <span>Saya telah membaca <a href="/privasi" target="_blank">Notis Privasi</a> dan bersetuju MBS memproses data peribadi saya bagi tujuan yang dinyatakan.</span></label>` : ''}
 <script>(function(){var s=document.getElementById('aff'),o=document.getElementById('aff-other');if(s)s.onchange=function(){o.hidden=s.value!=='lain'};
 var rows=document.getElementById('pos-rows');document.querySelectorAll('input[name=has_position]').forEach(function(r){r.onchange=function(){rows.hidden=!document.getElementById('pos-ya').checked}});
-document.querySelectorAll('[data-other]').forEach(function(sel){var t=document.getElementById(sel.dataset.other);sel.onchange=function(){t.hidden=sel.value!=='lain'}})})()</script>`;
+document.querySelectorAll('[data-other]').forEach(function(sel){var t=document.getElementById(sel.dataset.other);sel.onchange=function(){t.hidden=sel.value!=='lain'}});
+var rs=document.getElementById('ref-src');if(rs){var P=${JSON.stringify(referral.DETAIL_PROMPT).replace(/</g, '\\u003c')},ru=document.getElementById('ref-user'),rd=document.getElementById('ref-detail'),rl=document.getElementById('ref-detail-label');
+var upd=function(){var v=rs.value;ru.hidden=v!=='ahli';ru.querySelector('input').required=v==='ahli';rd.hidden=!P[v];if(P[v])rl.textContent=P[v];rd.querySelector('input').required=v==='lain'};rs.onchange=upd;upd()}})()</script>`;
+  };
+
+  // "Siapa perkenalkan MBS kepada anda?" (src/referral.js). v.introducer is set
+  // once an introducer is saved: then it is shown, not asked.
+  const referralFields = (v, { signup = false } = {}) => {
+    const R = referral.RATES;
+    if (v.introducer) {
+      return `<fieldset><legend>Siapa perkenalkan MBS kepada anda?</legend>
+<p style="margin:0">Diperkenalkan oleh <b>${esc(v.introducer.name)}</b> <span class="muted">(@${esc(v.introducer.username)})</span></p>
+<p class="hint" style="margin:4px 0 0">Pengenal tidak boleh diubah. Hubungi urus setia MBS jika tersilap.</p></fieldset>`;
+    }
+    const src = v.referral_source ?? '';
+    return `<fieldset><legend>Siapa perkenalkan MBS kepada anda?</legend>
+<label>Saya mengenali MBS melalui<select name="referral_source" id="ref-src"${signup ? ' required' : ''}>${opt('', 'Pilih', src)}${ref.referralSources.map(([c, n]) => opt(c, n, src)).join('')}</select></label>
+<label id="ref-user"${src === 'ahli' ? '' : ' hidden'}>Nama pengguna ahli yang memperkenalkan anda<input name="referral_username" maxlength="31" placeholder="contoh: aiman.selangor" value="${esc(v.referral_username)}" autocapitalize="none" spellcheck="false">
+<span class="hint">Pengenal anda akan menerima ${R.signup} Mata Belia apabila anda mendaftar, dan ${R.firstAttend} lagi apabila anda hadir program pertama. Tidak boleh diubah selepas disimpan.</span></label>
+<label id="ref-detail"${referral.DETAIL_PROMPT[src] ? '' : ' hidden'}><span id="ref-detail-label">${esc(referral.DETAIL_PROMPT[src] || '')}</span><input name="referral_detail" maxlength="120" value="${esc(v.referral_detail)}"></label>
+</fieldset>`;
   };
 
   // "Ada jawatan?" Ya/Tidak, then up to 3 jawatan rows. v.positions holds
@@ -206,7 +228,12 @@ ${profileFields(values, { signup: true })}
 <div class="card soft" style="margin:16px 0 0;text-align:center"><p style="margin:0 0 10px;font-weight:600">Sudah ada akaun?</p>
 <a class="btn dark" href="/log-masuk?next=${encodeURIComponent(next)}">Log Masuk</a></div></div></div>`;
 
-  app.get('/daftar-akaun', (req, res) => render(req, res, 'Daftar ahli', signupForm(safeNext(req.query.next))));
+  // A member's share link: /daftar-akaun?pengenal=<username> fills the introducer in.
+  app.get('/daftar-akaun', (req, res) => {
+    const u = String(req.query.pengenal || '').trim().toLowerCase().slice(0, 30);
+    const values = u ? { referral_source: 'ahli', referral_username: u } : {};
+    render(req, res, 'Daftar ahli', signupForm(safeNext(req.query.next), values));
+  });
   app.post('/daftar-akaun', (req, res) => {
     const next = safeNext(req.body.next);
     try {
@@ -283,6 +310,7 @@ ${profileFields(values, { signup: true })}
     education_level: p.education_level, institution: p.institution, field_of_study: p.field_of_study, interests: p.interests,
     has_position: p.has_position == null ? '' : p.has_position ? 'ya' : 'tidak', positions: p.positions,
     username: p.username, avatar: p.avatar,
+    referral_source: p.referral_source, referral_detail: p.referral_detail, introducer: p.introducer,
   });
 
   const profilePage = (p, next, values) => `<p class="eyebrow">Akaun ahli</p><h1>Profil saya</h1>
@@ -303,12 +331,28 @@ ${profileFields(values, { icMasked: p.ic_last4 ? pii.maskIc(p.ic_last4) : null, 
       res.redirect(next + (next.includes('?') ? '&' : '?') + 'm=profile');
     } catch (e) {
       if (!(e instanceof auth.UserError)) throw e;
-      render(req, res, 'Profil saya', profilePage(members.getProfile(db, req.member.id), next, req.body), err(e.message), 400);
+      const p = members.getProfile(db, req.member.id);
+      render(req, res, 'Profil saya', profilePage(p, next, { ...req.body, introducer: p.introducer }), err(e.message), 400);
     }
   });
 
   const genderName = (g) => ref.genders.find(([c]) => c === g)?.[1] || '';
   const eduName = (c) => ref.educationLevels.find(([k]) => k === c)?.[1] || '';
+
+  // "Perkenalkan MBS": the member's share link and how many joined through them.
+  const referralCard = (req, p) => {
+    const R = referral.RATES, mine = referral.myReferrals(db, p.id);
+    const base = (process.env.BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+    const link = p.username ? `${base}/daftar-akaun?pengenal=${encodeURIComponent(p.username)}` : null;
+    return `<div class="card" style="margin-top:14px"><h2 style="margin-top:0">Perkenalkan MBS kepada rakan</h2>
+<p class="muted small" style="margin-top:-6px">Dapat <b>${R.signup} mata</b> bagi setiap rakan yang mendaftar dengan nama pengguna anda, dan <b>${R.firstAttend} mata</b> lagi apabila mereka hadir program pertama.</p>
+${link ? `<p style="margin:0 0 6px">Nama pengguna anda: <b>${esc(p.username)}</b></p>
+<div class="row"><input id="ref-link" readonly value="${esc(link)}" style="flex:1;min-width:220px" onclick="this.select()">
+<button type="button" class="secondary" onclick="var i=document.getElementById('ref-link');i.select();navigator.clipboard&&navigator.clipboard.writeText(i.value);this.textContent='Disalin'">Salin pautan</button>
+<a class="btn secondary" href="https://wa.me/?text=${encodeURIComponent(`Jom sertai Majlis Belia Negeri Selangor! Daftar di sini: ${link}`)}" target="_blank" rel="noopener">Kongsi di WhatsApp</a></div>`
+    : '<p style="margin:0"><a href="/profil">Tetapkan nama pengguna</a> dahulu supaya rakan boleh menamakan anda sebagai pengenal.</p>'}
+<p class="small" style="margin:10px 0 0"><b>${mine.joined || 0}</b> rakan mendaftar · <b>${mine.attended || 0}</b> sudah hadir program · <b>${mine.points}</b> mata diperoleh</p></div>`;
+  };
 
   app.get('/akaun', requireMember, (req, res) => {
     const regs = svc.myRegistrations(db, req.member.id);
@@ -332,6 +376,7 @@ ${row('Jawatan', p.positions.length ? p.positions.map((r) => `${esc(r.title)} <s
 ${row('Pendidikan', esc([eduName(p.education_level), p.field_of_study, p.institution].filter(Boolean).join(', ')))}
 ${row('Minat', p.interests.map((i) => `<span class="pill">${esc(i.name)}</span>`).join(' '))}</table>`
     : '<p>Profil anda belum lengkap. <a href="/profil">Lengkapkan sekarang</a> untuk mendaftar program.</p>'}</div></div>
+${referralCard(req, p)}
 ${recs.length ? `<h2 style="margin-top:24px">Program untuk anda</h2><div class="grid">${recs.map(programCard).join('')}</div>` : ''}
 <div class="card" style="margin-top:14px"><h2>Program saya</h2>${regs.length ? `<table><tr><th>Program</th><th>Tarikh</th><th>Status</th></tr>
 ${regs.map((r) => `<tr><td><a href="/program/${esc(r.slug)}">${esc(r.title)}</a></td><td>${esc(fmtDate(r.starts_at))}</td>
@@ -836,6 +881,21 @@ ${people.map((a) => `<tr><td>${esc(a.name)}${a.walk_in ? ' <span class="pill">wa
     district: q.district || '', affiliate: q.affiliate || '', interest: q.interest || '', gender: q.gender || '',
     position: q.position === 'ya' ? 'ya' : '', q: String(q.q || '').slice(0, 60),
   });
+  const referralText = (m) => (m.referral_source === 'ahli' ? `@${m.referrer_username || '?'}`
+    : [referral.sourceName(m.referral_source), m.referral_detail].filter(Boolean).join(': '));
+
+  app.get('/admin/perkenalan', (req, res) => {
+    const st = referral.stats(db), total = st.sources.reduce((a, r) => a + r.n, 0);
+    render(req, res, 'Siapa perkenalkan MBS', `<p class="eyebrow">Papan pentadbir</p><h1>Siapa perkenalkan MBS</h1>
+<p class="muted">Jawapan ahli kepada "Siapa perkenalkan MBS kepada anda?". ${st.unanswered} ahli belum menjawab (akaun sebelum soalan ini).</p>
+<div class="split"><div class="card" style="margin:0"><h2 style="margin-top:0">Sumber</h2>${st.sources.length ? `<table><tr><th>Sumber</th><th>Ahli</th><th>%</th></tr>
+${st.sources.map((r) => `<tr><td>${esc(r.name)}</td><td>${r.n}</td><td>${Math.round((100 * r.n) / total)}%</td></tr>`).join('')}</table>` : '<p class="muted">Belum ada jawapan.</p>'}</div>
+<div class="card" style="margin:0"><h2 style="margin-top:0">Pengenal teratas</h2>${st.top.length ? `<table><tr><th>Ahli</th><th>Mendaftar</th><th>Hadir program</th></tr>
+${st.top.map((r) => `<tr><td>${esc(r.name)} <span class="muted small">@${esc(r.username || '-')}</span></td><td>${r.joined}</td><td>${r.attended}</td></tr>`).join('')}</table>` : '<p class="muted">Belum ada.</p>'}</div></div>
+<p class="small muted">Mata pengenal: +${referral.RATES.signup} apabila ahli baru melengkapkan profil (maks. ${referral.RATES.signupMonthlyCap} sebulan), +${referral.RATES.firstAttend} apabila ahli baru hadir program pertama melalui daftar masuk.</p>
+<p><a class="btn secondary" href="/admin/ahli">Kembali ke senarai ahli</a></p>`);
+  });
+
   app.get('/admin/ahli', (req, res) => {
     const f = memberFilters(req.query);
     const list = members.listMembers(db, f);
@@ -849,11 +909,12 @@ ${people.map((a) => `<tr><td>${esc(a.name)}${a.walk_in ? ' <span class="pill">wa
 <select name="gender">${opt('', 'Semua jantina', f.gender)}${ref.genders.map(([c, n]) => opt(c, n, f.gender)).join('')}</select>
 <select name="position">${opt('', 'Semua ahli', f.position)}${opt('ya', 'Ada jawatan', f.position)}</select>
 <button>Tapis</button></form>
-<p class="row"><strong>${list.length}</strong> ahli <a class="btn secondary" style="padding:6px 14px" href="/admin/ahli.csv${qs ? `?${qs}` : ''}">Muat turun CSV</a></p>
-<div class="card" style="overflow-x:auto"><table><tr><th>Nama</th><th>MyKad</th><th>Umur</th><th>Jantina</th><th>Daerah</th><th>Badan</th><th>Jawatan</th><th>Minat</th><th></th></tr>
+<p class="row"><strong>${list.length}</strong> ahli <a class="btn secondary" style="padding:6px 14px" href="/admin/ahli.csv${qs ? `?${qs}` : ''}">Muat turun CSV</a> <a class="btn secondary" style="padding:6px 14px" href="/admin/perkenalan">Siapa perkenalkan MBS</a></p>
+<div class="card" style="overflow-x:auto"><table><tr><th>Nama</th><th>MyKad</th><th>Umur</th><th>Jantina</th><th>Daerah</th><th>Badan</th><th>Jawatan</th><th>Minat</th><th>Diperkenalkan</th><th></th></tr>
 ${list.map((m) => `<tr><td>${esc(m.name)}<div class="muted small">${esc(m.email)}</div></td><td class="small" style="white-space:nowrap">${esc(pii.maskIc(m.ic_last4))}</td>
 <td>${m.birth_date ? pii.ageOn(m.birth_date) : ''}</td><td>${esc(m.gender || '')}</td><td>${esc(m.district_name)}</td>
 <td class="small">${esc(m.affiliate_name || m.affiliate_other || (m.district_name ? 'Individu' : ''))}</td><td class="small">${esc(m.positions)}</td><td class="small">${esc(m.interests)}</td>
+<td class="small">${esc(referralText(m))}${m.referred_count ? `<div class="muted">Perkenal ${m.referred_count} ahli</div>` : ''}</td>
 <td><form method="post" action="/admin/ahli/${m.id}/kata-laluan" onsubmit="return confirm('Set semula kata laluan ahli ini? Kata laluan lama tidak akan berfungsi lagi.')"><button class="secondary" style="padding:4px 10px;white-space:nowrap">Set semula kata laluan</button></form></td></tr>`).join('')}</table></div>`);
   });
 
@@ -875,10 +936,10 @@ ${list.map((m) => `<tr><td>${esc(m.name)}<div class="muted small">${esc(m.email)
   });
 
   app.get('/admin/ahli.csv', (req, res) => {
-    const rows = [['Nama', 'E-mel', 'Telefon', 'Umur', 'Jantina', 'Daerah', 'Badan', 'Jenis badan', 'Jawatan', 'Pendidikan', 'Institusi', 'Bidang', 'Minat', 'Tarikh daftar']]
+    const rows = [['Nama', 'E-mel', 'Telefon', 'Umur', 'Jantina', 'Daerah', 'Badan', 'Jenis badan', 'Jawatan', 'Pendidikan', 'Institusi', 'Bidang', 'Minat', 'Diperkenalkan melalui', 'Bil. ahli diperkenalkan', 'Tarikh daftar']]
       .concat(members.listMembers(db, memberFilters(req.query)).map((m) => [m.name, m.email, m.phone,
         m.birth_date ? pii.ageOn(m.birth_date) : '', m.gender, m.district_name, m.affiliate_name || m.affiliate_other,
-        m.affiliate_kind, m.positions, eduName(m.education_level), m.institution, m.field_of_study, m.interests, m.created_at]));
+        m.affiliate_kind, m.positions, eduName(m.education_level), m.institution, m.field_of_study, m.interests, referralText(m), m.referred_count, m.created_at]));
     sendCsv(res, 'ahli-mbs.csv', rows);
   });
 

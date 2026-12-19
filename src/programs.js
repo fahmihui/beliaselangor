@@ -3,6 +3,7 @@ const { tx } = require('./db');
 const { UserError } = require('./errors');
 const { setProgramInterests } = require('./members');
 const { verifyToken, verifyTicket, checkinOpen } = require('./checkin');
+const referral = require('./referral');
 
 function slugify(s) {
   return String(s).toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '')
@@ -149,6 +150,7 @@ function checkIn(db, programId, memberId, proof, nowMs = Date.now()) {
     db.prepare(`UPDATE registrations SET status='attended', checked_in_at=? WHERE id=?`)
       .run(new Date(nowMs).toISOString(), reg.id);
     if (p.points > 0) awardPoints(db, memberId, p.points, `Hadir: ${p.title}`, 'checkin', String(reg.id));
+    referral.onAttended(db, memberId);
     return { status: 'checked_in', points: p.points, program: p };
   });
 }
@@ -162,6 +164,7 @@ function manualCheckIn(db, programId, memberId, adminId) {
     if (reg.status === 'attended') return { status: 'already' };
     db.prepare(`UPDATE registrations SET status='attended', checked_in_at=datetime('now') WHERE id=?`).run(reg.id);
     if (p.points > 0) awardPoints(db, memberId, p.points, `Hadir: ${p.title} (manual)`, 'checkin', String(reg.id), adminId);
+    referral.onAttended(db, memberId);
     return { status: 'checked_in' };
   });
 }
