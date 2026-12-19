@@ -969,16 +969,16 @@ ${done.length ? `<div class="card"><h2>Selesai</h2><table>${done.map((i) => `<tr
     const current = mediators.list(db);
     const cands = mediators.candidates(db).filter((c) => c.appointed_district_id !== c.district_id);
     render(req, res, 'Mediator MBS Daerah', `<p class="eyebrow">Papan pentadbir</p><h1>Mediator MBS Daerah</h1>
-<p class="muted">Mediator ialah Setiausaha MBS Daerah yang dilantik untuk menambah dan mengurus program daerahnya sendiri: borang program, poster, senarai peserta, skrin QR dan tanda hadir. Mediator tidak boleh melihat senarai ahli, moderasi forum, inisiatif atau program daerah lain. Lantikan tamat sendiri jika jawatan Setiausaha dibuang daripada profil ahli itu.</p>
+<p class="muted">Mediator ialah Setiausaha atau Penolong Setiausaha MBS Daerah yang dilantik untuk menambah dan mengurus program daerahnya sendiri: borang program, poster, senarai peserta, skrin QR dan tanda hadir. Mediator tidak boleh melihat senarai ahli, moderasi forum, inisiatif atau program daerah lain. Lantikan tamat sendiri jika jawatan itu dibuang daripada profil ahli itu.</p>
 <div class="card"><h2>Mediator semasa (${current.length})</h2>${current.length ? `<table><tr><th>Nama</th><th>MBS Daerah</th><th>Dilantik</th><th></th></tr>
-${current.map((m) => `<tr><td>${esc(m.name)}<div class="muted small">${esc(m.email)}</div></td><td>${esc(m.district_name)}${m.still_su ? '' : ' <span class="pill warn">Bukan lagi SU: akses digantung</span>'}</td>
+${current.map((m) => `<tr><td>${esc(m.name)}<div class="muted small">${esc(m.email)}</div></td><td>${esc(m.district_name)}${m.still_su ? '' : ' <span class="pill warn">Bukan lagi SU/Penolong SU: akses digantung</span>'}</td>
 <td class="small">${esc(fmtDb(m.appointed_at))}${m.appointed_by_name ? `<div class="muted">oleh ${esc(m.appointed_by_name)}</div>` : ''}</td>
 <td><form method="post" action="/admin/mediator/${m.member_id}/tarik" onsubmit="return confirm('Tarik balik lantikan Mediator ini?')"><button class="secondary" style="padding:4px 10px;white-space:nowrap">Tarik balik</button></form></td></tr>`).join('')}</table>`
     : '<p class="muted" style="margin:0">Belum ada Mediator dilantik.</p>'}</div>
-<div class="card"><h2>Setiausaha MBS Daerah yang boleh dilantik (${cands.length})</h2>
-<p class="hint" style="margin-top:0">Senarai ini daripada ahli yang mengisi jawatan <b>Setiausaha</b> bagi sebuah MBS Daerah dalam profil mereka.</p>
-${cands.length ? `<table><tr><th>Nama</th><th>MBS Daerah</th><th></th></tr>
-${cands.map((c) => `<tr><td>${esc(c.name)}<div class="muted small">${esc(c.email)}</div></td><td>${esc(c.district_name)}${c.appointed_at ? ' <span class="pill">Mediator daerah lain</span>' : ''}</td>
+<div class="card"><h2>SU &amp; Penolong SU MBS Daerah yang boleh dilantik (${cands.length})</h2>
+<p class="hint" style="margin-top:0">Senarai ini daripada ahli yang mengisi jawatan <b>Setiausaha</b> atau <b>Penolong Setiausaha</b> bagi sebuah MBS Daerah dalam profil mereka.</p>
+${cands.length ? `<table><tr><th>Nama</th><th>Jawatan</th><th>MBS Daerah</th><th></th></tr>
+${cands.map((c) => `<tr><td>${esc(c.name)}<div class="muted small">${esc(c.email)}</div></td><td>${esc(c.su_title)}</td><td>${esc(c.district_name)}${c.appointed_at ? ' <span class="pill">Mediator daerah lain</span>' : ''}</td>
 <td><form method="post" action="/admin/mediator/lantik"><input type="hidden" name="member_id" value="${c.id}"><input type="hidden" name="district" value="${esc(c.district_code)}"><button style="padding:6px 14px;white-space:nowrap">Lantik Mediator</button></form></td></tr>`).join('')}</table>`
     : '<p class="muted" style="margin:0">Tiada Setiausaha MBS Daerah yang belum dilantik.</p>'}</div>`);
   });

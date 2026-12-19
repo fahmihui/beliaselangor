@@ -31,6 +31,13 @@ test('only the SU of that MBS Daerah can be appointed', () => {
   db.prepare("INSERT INTO member_positions (member_id, position, affiliate_id) VALUES (?, 'setiausaha', (SELECT id FROM affiliates LIMIT 1))").run(suBadan);
   assert.throws(() => mediators.appoint(db, suBadan, 'klang', admin), /Hanya Setiausaha/);
   assert.deepEqual(mediators.candidates(db).map((c) => c.id), [su]);
+  // Penolong Setiausaha of the MBS Daerah qualifies too.
+  const pen = auth.createMember(db, { name: 'Penolong SU', email: 'pen@contoh.com', password: 'ahli12345' });
+  giveSu(db, pen, 'klang', 'penolong-setiausaha');
+  assert.equal(mediators.candidates(db).find((c) => c.id === pen).su_title, 'Penolong Setiausaha');
+  mediators.appoint(db, pen, 'klang', admin);
+  assert.equal(mediators.districtFor(db, pen).code, 'klang');
+  mediators.remove(db, pen);
   mediators.appoint(db, su, 'klang', admin);
   assert.equal(mediators.districtFor(db, su).code, 'klang');
   // Dropping the SU jawatan suspends access, and the list says so.
