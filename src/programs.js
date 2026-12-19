@@ -28,7 +28,8 @@ function programFields(db, p) {
     allow_walk_in: p.allow_walk_in ? 1 : 0, status, district_id: districtId };
 }
 
-function createProgram(db, p) {
+// createdBy: the member who added it (kept for the record).
+function createProgram(db, p, createdBy = null) {
   const f = programFields(db, p);
   const title = f.title;
   let slug = slugify(title), n = 1;
@@ -36,10 +37,10 @@ function createProgram(db, p) {
 
   return tx(db, () => {
     const r = db.prepare(`INSERT INTO programs
-      (slug, title, description, location, starts_at, ends_at, capacity, points, allow_walk_in, status, checkin_secret, district_id)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      (slug, title, description, location, starts_at, ends_at, capacity, points, allow_walk_in, status, checkin_secret, district_id, created_by)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       slug, f.title, f.description, f.location, f.starts_at, f.ends_at, f.capacity, f.points,
-      f.allow_walk_in, f.status, crypto.randomBytes(32).toString('hex'), f.district_id);
+      f.allow_walk_in, f.status, crypto.randomBytes(32).toString('hex'), f.district_id, createdBy);
     const id = Number(r.lastInsertRowid);
     setProgramInterests(db, id, p.interests);
     return id;
