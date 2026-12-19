@@ -51,7 +51,7 @@ h2{font-size:21px;font-weight:800;letter-spacing:-.3px;margin:0}
 .grid2{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(0,1fr);gap:18px;align-items:start}
 .side{display:grid;gap:18px}.side .warm{background:var(--cream)}
 .btn{display:inline-flex;align-items:center;gap:8px;justify-content:center;min-height:46px;padding:0 22px;border-radius:999px;border:1.5px solid var(--red);background:var(--red);color:#fff;font:600 15px Poppins,sans-serif;text-decoration:none;cursor:pointer}
-.btn:hover{background:var(--red-d);border-color:var(--red-d)}
+.btn{text-align:center;line-height:1.25}.btn:hover{background:var(--red-d);border-color:var(--red-d)}
 .btn.out{background:#fff;color:var(--red-d);border-color:#f2a7a0;border-radius:14px}.btn.out:hover{background:#fff5f3}
 .btn.sm{min-height:38px;padding:0 14px;font-size:14px}.btn.block{width:100%}
 .pill{display:inline-block;white-space:nowrap;font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--chip);color:#8a4b00}
@@ -80,9 +80,15 @@ label{display:grid;gap:6px;font-size:14px;font-weight:600}
 .login .brand b{font-size:27px}.login .brand img{width:62px;height:62px}
 .note{background:var(--cream);border-radius:12px;padding:14px 16px;font-size:13.5px;color:var(--muted)}
 .foot{display:flex;justify-content:space-between;margin-top:22px;font-size:13.5px}
+/* eMesyuarat wordmark: red "e", never upper-cased (person 2026-12-19) */
+.em{text-transform:none;letter-spacing:-.2px;white-space:nowrap}.em i{font-style:normal;color:var(--red)}
+.kicker .em{color:var(--ink);font-size:14px;letter-spacing:0}
 footer{text-align:center;font-size:12.5px;color:var(--muted);padding:10px 20px 30px}
-@media(max-width:860px){.grid2{grid-template-columns:1fr}header .in{flex-wrap:wrap;gap:8px 12px}.brand{margin-right:auto}.brand small{display:none}nav.main{order:3;width:100%;margin:0 -6px;overflow-x:auto}.row{grid-template-columns:1fr}.me span{display:none}}
+@media(max-width:860px){.grid2{grid-template-columns:1fr}header .in{flex-wrap:wrap;gap:8px 12px}.brand{margin-right:auto}.brand small{display:none}nav.main{order:3;width:100%;margin:0 -6px;overflow-x:auto}.row{grid-template-columns:1fr}.me span{display:none}.login .brand small{display:block}.login{padding:26px 22px}}
 `;
+
+// Every "eMesyuarat" in page text gets the wordmark style (not in <title>).
+const brandify = (html) => html.replace(/eMesyuarat/g, '<span class="em"><i>e</i>Mesyuarat</span>');
 
 const NAV = [['/', 'Mesyuarat'], ['/minit', 'Minit'], ['/tindakan', 'Tindakan'], ['/arkib', 'Arkib']];
 
@@ -104,8 +110,8 @@ function page({ title, user, current, body, flash }) {
   return `<!doctype html><html lang="ms"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)} · eMesyuarat MBS</title><link rel="icon" href="/favicon.png"><style>${CSS}</style></head>
 <body><a class="skip" href="#isi">Langkau ke kandungan</a>${user ? header(user, current) : ''}
-<main id="isi">${f}${body}</main>
-<footer>eMesyuarat · Majlis Belia Negeri Selangor · Log masuk melalui Portal Ahli MBS</footer></body></html>`;
+${brandify(`<main id="isi">${f}${body}</main>
+<footer>eMesyuarat · Majlis Belia Negeri Selangor · Log masuk melalui Portal Ahli MBS</footer>`)}</body></html>`;
 }
 
 function loginPage({ ahliUrl, flash, next }) {
@@ -115,7 +121,7 @@ function loginPage({ ahliUrl, flash, next }) {
 <title>Log masuk · eMesyuarat MBS</title><link rel="icon" href="/favicon.png"><style>${CSS}</style></head>
 <body><main class="login-wrap" id="isi"><div class="card login">
 <div class="brand"><img src="/logo-mbs.png" alt="Logo Majlis Belia Negeri Selangor"><span><b><i>e</i>Mesyuarat</b><small>Majlis Belia Negeri Selangor</small></span></div>
-<h1>Log masuk ke eMesyuarat</h1>
+<h1>Log masuk ke ${brandify('eMesyuarat')}</h1>
 <p style="margin:0 0 22px">Gunakan akaun Portal Ahli MBS untuk mengakses mesyuarat yang anda dijemput hadir.</p>
 <a class="btn block" href="/log-masuk${next ? `?next=${encodeURIComponent(next)}` : ''}" style="min-height:52px;font-size:16px">Log masuk di Portal Ahli MBS</a>
 <p class="small muted" style="text-align:center;margin:12px 0 0">${esc(ahliHost)}</p>${f}
