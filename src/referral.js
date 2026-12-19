@@ -6,14 +6,13 @@
 // 2026-12-19) once the new member completes the profile (IC valid and unique),
 // up to RATES.signupMonthlyCap new members a month.
 //
-// Rules against gaming: no self-referral, no pair referring each other, the
-// introducer must have joined before the new member, and an existing member
-// can name an introducer only within WINDOW_DAYS of creating their account.
-// Once an introducer is saved it can't be changed by the member.
+// Rules against gaming: no self-referral, no pair referring each other, and
+// the introducer must have joined before the member. Members who joined
+// before this question existed answer it on their profile (person's ask,
+// 2026-12-19). Once an introducer is saved it can't be changed by the member.
 const { UserError } = require('./errors');
 
 const RATES = { signup: 2, signupMonthlyCap: 10 };
-const WINDOW_DAYS = 30;
 
 const SOURCES = [
   ['ahli', 'Ahli MBS (nama pengguna)'],
@@ -36,19 +35,12 @@ const DETAIL_PROMPT = {
 const sourceName = (c) => SOURCES.find(([k]) => k === c)?.[1] || '';
 const clip = (v, n = 120) => String(v ?? '').trim().slice(0, n) || null;
 
-// Within the window for naming an introducer? createdAt is SQLite datetime (UTC).
-function inWindow(createdAt, nowMs = Date.now()) {
-  if (!createdAt) return true;
-  const t = Date.parse(String(createdAt).replace(' ', 'T') + (String(createdAt).includes('Z') ? '' : 'Z'));
-  return Number.isNaN(t) || nowMs - t <= WINDOW_DAYS * 864e5;
-}
-
 // Form fields -> { referral_source, referral_detail, referrer_id }.
 // Fields: referral_source, referral_username, referral_detail.
 // opts.member: the stored row when editing ({ id, created_at, referrer_id }),
 // null at sign-up. Returns {} when the form has no such section (older forms)
 // or the introducer is already locked in.
-function parseReferral(db, body, { member = null, nowMs = Date.now() } = {}) {
+function parseReferral(db, body, { member = null } = {}) {
   if (member?.referrer_id) return {};
   const src = String(body.referral_source ?? '');
   if (body.referral_source === undefined) return {};
@@ -61,9 +53,6 @@ function parseReferral(db, body, { member = null, nowMs = Date.now() } = {}) {
     const detail = clip(body.referral_detail);
     if (src === 'lain' && !detail) throw new UserError('Sila nyatakan siapa atau apa yang memperkenalkan MBS kepada anda.');
     return { referral_source: src, referral_detail: detail, referrer_id: null };
-  }
-  if (member && !inWindow(member.created_at, nowMs)) {
-    throw new UserError(`Pengenal ahli hanya boleh diisi dalam ${WINDOW_DAYS} hari selepas akaun dibuat. Sila pilih sumber lain.`);
   }
   const u = String(body.referral_username ?? '').trim().replace(/^@/, '').toLowerCase();
   if (!u) throw new UserError('Sila isi nama pengguna ahli yang memperkenalkan MBS kepada anda.');
@@ -119,4 +108,4 @@ function stats(db) {
   };
 }
 
-module.exports = { RATES, WINDOW_DAYS, SOURCES, DETAIL_PROMPT, sourceName, inWindow, parseReferral, onProfileSaved, introducedBy, myReferrals, stats };
+module.exports = { RATES, SOURCES, DETAIL_PROMPT, sourceName, parseReferral, onProfileSaved, introducedBy, myReferrals, stats };

@@ -60,7 +60,7 @@ test('introducer by username earns 2 points per new member, once; attendance pay
   assert.equal(referral.stats(db).top[0].joined, 1);
 });
 
-test('introducer is locked once saved; self, mutual and late referrals refused', () => {
+test('introducer is locked once saved; self, mutual and newer-member referrals refused', () => {
   const db = openDb(':memory:');
   const a = introducer(db);
   const c = signup(db, 'c@x.my', { referral_source: 'keluarga' });
@@ -75,10 +75,10 @@ test('introducer is locked once saved; self, mutual and late referrals refused',
   assert.equal(members.getProfile(db, c).referrer_id, a);
   // Mutual: A can't name C (C named A), and C joined after A anyway.
   assert.throws(() => members.updateProfile(db, a, { ...base, username: 'aiman.mbs', referral_source: 'ahli', referral_username: 'cikgu' }), /menamakan anda/);
-  // Window: an account older than WINDOW_DAYS can still pick a source, not a member.
+  // Members who joined long before the question can still name an introducer who joined earlier.
   const d = signup(db, 'd@x.my', { referral_source: 'universiti' });
-  db.prepare("UPDATE members SET created_at = datetime('now','-31 days') WHERE id = ?").run(d);
-  assert.throws(() => members.updateProfile(db, d, { ...base, referral_source: 'ahli', referral_username: 'aiman.mbs' }), /30 hari/);
+  db.prepare("UPDATE members SET referral_source = NULL, created_at = datetime('now','-90 days') WHERE id = ?").run(d);
+  assert.throws(() => members.updateProfile(db, d, { ...base, referral_source: 'ahli', referral_username: 'aiman.mbs' }), /lebih awal/);
   members.updateProfile(db, d, { ...base, referral_source: 'media-sosial', referral_detail: 'Instagram' });
   assert.equal(members.getProfile(db, d).referral_detail, 'Instagram');
   // Blank on edit leaves the stored answer alone.

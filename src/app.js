@@ -76,6 +76,9 @@ function createApp(db, {
     let f = flash || (FLASH[req.query.m] && { type: FLASH[req.query.m][0], msg: FLASH[req.query.m][1] });
     if (!f && req.member && !members.isProfileComplete(req.member) && !req.path.startsWith('/profil')) {
       body = `<div class="flash ok">Profil anda belum lengkap. <a href="/profil">Lengkapkan profil</a> untuk mendaftar program.</div>${body}`;
+    } else if (!f && req.member && req.member.role === 'member' && !req.member.referral_source && !req.path.startsWith('/profil')) {
+      // Members who joined before the question existed: ask them once.
+      body = `<div class="flash ok">Soalan baru dalam profil: <b>Siapa perkenalkan MBS kepada anda?</b> <a href="/profil#perkenalan">Jawab sekarang</a></div>${body}`;
     }
     res.status(status).type('html').send(layout({ title, member: req.member, flash: f, body }));
   };
@@ -149,8 +152,9 @@ var upd=function(){var v=rs.value;ru.hidden=v!=='ahli';ru.querySelector('input')
 <p class="hint" style="margin:4px 0 0">Pengenal tidak boleh diubah. Hubungi urus setia MBS jika tersilap.</p></fieldset>`;
     }
     const src = v.referral_source ?? '';
-    return `<fieldset><legend>Siapa perkenalkan MBS kepada anda?</legend>
-<label>Saya mengenali MBS melalui<select name="referral_source" id="ref-src"${signup ? ' required' : ''}>${opt('', 'Pilih', src)}${ref.referralSources.map(([c, n]) => opt(c, n, src)).join('')}</select></label>
+    return `<fieldset id="perkenalan"><legend>Siapa perkenalkan MBS kepada anda?</legend>
+${signup || src ? '' : '<p class="hint" style="margin:0 0 8px"><b>Soalan baru.</b> Sila jawab sekali sahaja. Jika seorang ahli MBS memperkenalkan anda, mereka akan menerima mata.</p>'}
+<label>Saya mengenali MBS melalui<select name="referral_source" id="ref-src" required>${opt('', 'Pilih', src)}${ref.referralSources.map(([c, n]) => opt(c, n, src)).join('')}</select></label>
 <label id="ref-user"${src === 'ahli' ? '' : ' hidden'}>Nama pengguna ahli yang memperkenalkan anda<input name="referral_username" maxlength="31" placeholder="contoh: aiman.selangor" value="${esc(v.referral_username)}" autocapitalize="none" spellcheck="false">
 <span class="hint">Pengenal anda akan menerima ${R.signup} Mata Belia apabila anda mendaftar. Tidak boleh diubah selepas disimpan.</span></label>
 <label id="ref-detail"${referral.DETAIL_PROMPT[src] ? '' : ' hidden'}><span id="ref-detail-label">${esc(referral.DETAIL_PROMPT[src] || '')}</span><input name="referral_detail" maxlength="120" value="${esc(v.referral_detail)}"></label>
