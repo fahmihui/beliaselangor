@@ -26,6 +26,10 @@ test('only the SU of that MBS Daerah can be appointed', () => {
   assert.throws(() => mediators.appoint(db, ajk, 'klang', admin), /Hanya Setiausaha/);
   assert.throws(() => mediators.appoint(db, su, 'petaling', admin), /Hanya Setiausaha/);
   assert.throws(() => mediators.appoint(db, admin, 'klang', admin), /Superadmin/);
+  // Setiausaha of a badan gabungan (not an MBS Daerah) is not eligible either.
+  const suBadan = auth.createMember(db, { name: 'SU Badan', email: 'sub@contoh.com', password: 'ahli12345' });
+  db.prepare("INSERT INTO member_positions (member_id, position, affiliate_id) VALUES (?, 'setiausaha', (SELECT id FROM affiliates LIMIT 1))").run(suBadan);
+  assert.throws(() => mediators.appoint(db, suBadan, 'klang', admin), /Hanya Setiausaha/);
   assert.deepEqual(mediators.candidates(db).map((c) => c.id), [su]);
   mediators.appoint(db, su, 'klang', admin);
   assert.equal(mediators.districtFor(db, su).code, 'klang');
