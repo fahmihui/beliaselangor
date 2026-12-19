@@ -138,6 +138,7 @@ function homePage(user) {
     admin: 'Anda Admin eMesyuarat. Anda boleh menetapkan peranan pengguna dan mengurus semua mesyuarat.',
     urusetia: 'Anda Urus Setia. Anda boleh mencipta mesyuarat, menjemput ahli dan menyediakan minit.',
     pengesah: 'Anda Pengesah. Anda boleh melihat semua mesyuarat dan mengesahkan minit.',
+    pemantau: 'Anda Pemantau. Anda boleh melihat semua mesyuarat dan memantau tindakan susulan setiap biro.',
     ahli: 'Mesyuarat yang anda dijemput hadir akan dipaparkan di sini.',
   }[role];
   return `<div class="crumb">MBS <span aria-hidden="true">›</span> Mesyuarat</div>
@@ -195,6 +196,7 @@ ${roleSelect('role', r)}<input name="jawatan" value="${esc(u.jawatan)}" placehol
 <li><b>Admin</b>: semua Admin Portal Ahli. Tetapkan peranan dan urus semua mesyuarat.</li>
 <li><b>Urus Setia</b>: cipta dan sunting mesyuarat, dokumen, kehadiran, draf minit dan tindakan.</li>
 <li><b>Pengesah</b>: lihat semua mesyuarat dan sahkan minit (cth. Presiden).</li>
+<li><b>Pemantau</b>: lihat semua mesyuarat dan pantau tindakan susulan semua biro (cth. Pengerusi Majlis Eksekutif).</li>
 <li><b>Ahli Mesyuarat</b>: lihat mesyuarat yang dijemput, imbas QR kehadiran dan lihat tindakan sendiri.</li></ul></div></section>`;
 }
 

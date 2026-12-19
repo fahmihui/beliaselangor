@@ -28,7 +28,7 @@ const MIGRATIONS = [
       email VARCHAR(190) NOT NULL,
       ahli_id INT UNSIGNED NULL,
       name VARCHAR(120) NOT NULL DEFAULT '',
-      role ENUM('urusetia','pengesah','ahli') NOT NULL DEFAULT 'ahli',
+      role ENUM('urusetia','pengesah','pemantau','ahli') NOT NULL DEFAULT 'ahli',
       jawatan VARCHAR(80) NOT NULL DEFAULT '',
       ahli_admin TINYINT(1) NOT NULL DEFAULT 0,
       active TINYINT(1) NOT NULL DEFAULT 1,

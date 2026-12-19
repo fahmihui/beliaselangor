@@ -150,7 +150,7 @@ function createApp(pool, env = process.env) {
 
   // ---------- admin: users and roles ----------
   const listUsers = () => q(`SELECT * FROM users ORDER BY ahli_admin DESC,
-    FIELD(role,'urusetia','pengesah','ahli'), name = '', name, email`);
+    FIELD(role,'urusetia','pengesah','pemantau','ahli'), name = '', name, email`);
   app.get('/admin/pengguna', signedIn, allow('roles.manage'), async (req, res) =>
     render(req, res, 'Pengguna', v.usersPage(await listUsers(), req.user), '/admin/pengguna'));
 

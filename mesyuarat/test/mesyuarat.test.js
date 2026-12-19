@@ -13,6 +13,8 @@ test('roles: Portal Ahli admin is always Admin; default is Ahli Mesyuarat', () =
   assert.ok(!can(ahli, 'meeting.create') && can(ahli, 'meeting.view_invited'));
   assert.ok(can(su, 'meeting.create') && !can(su, 'minutes.approve') && !can(su, 'roles.manage'));
   assert.ok(can(pres, 'minutes.approve') && !can(pres, 'meeting.edit'));
+  const pem = { role: 'pemantau', active: 1 };
+  assert.ok(can(pem, 'actions.view_all') && can(pem, 'meeting.view_all') && !can(pem, 'minutes.approve') && !can(pem, 'actions.manage'));
   assert.ok(!can({ role: 'urusetia', active: 0 }, 'meeting.create'));
   assert.throws(() => can(su, 'nope'));
 });
