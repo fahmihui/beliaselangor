@@ -228,12 +228,7 @@ ${profileFields(values, { signup: true })}
 <div class="card soft" style="margin:16px 0 0;text-align:center"><p style="margin:0 0 10px;font-weight:600">Sudah ada akaun?</p>
 <a class="btn dark" href="/log-masuk?next=${encodeURIComponent(next)}">Log Masuk</a></div></div></div>`;
 
-  // A member's share link: /daftar-akaun?pengenal=<username> fills the introducer in.
-  app.get('/daftar-akaun', (req, res) => {
-    const u = String(req.query.pengenal || '').trim().toLowerCase().slice(0, 30);
-    const values = u ? { referral_source: 'ahli', referral_username: u } : {};
-    render(req, res, 'Daftar ahli', signupForm(safeNext(req.query.next), values));
-  });
+  app.get('/daftar-akaun', (req, res) => render(req, res, 'Daftar ahli', signupForm(safeNext(req.query.next))));
   app.post('/daftar-akaun', (req, res) => {
     const next = safeNext(req.body.next);
     try {
@@ -339,21 +334,6 @@ ${profileFields(values, { icMasked: p.ic_last4 ? pii.maskIc(p.ic_last4) : null, 
   const genderName = (g) => ref.genders.find(([c]) => c === g)?.[1] || '';
   const eduName = (c) => ref.educationLevels.find(([k]) => k === c)?.[1] || '';
 
-  // "Perkenalkan MBS": the member's share link and how many joined through them.
-  const referralCard = (req, p) => {
-    const R = referral.RATES, mine = referral.myReferrals(db, p.id);
-    const base = (process.env.BASE_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
-    const link = p.username ? `${base}/daftar-akaun?pengenal=${encodeURIComponent(p.username)}` : null;
-    return `<div class="card" style="margin-top:14px"><h2 style="margin-top:0">Perkenalkan MBS kepada rakan</h2>
-<p class="muted small" style="margin-top:-6px">Dapat <b>${R.signup} mata</b> bagi setiap rakan yang mendaftar dengan nama pengguna anda (maks. ${R.signupMonthlyCap} rakan sebulan).</p>
-${link ? `<p style="margin:0 0 6px">Nama pengguna anda: <b>${esc(p.username)}</b></p>
-<div class="row"><input id="ref-link" readonly value="${esc(link)}" style="flex:1;min-width:220px" onclick="this.select()">
-<button type="button" class="secondary" onclick="var i=document.getElementById('ref-link');i.select();navigator.clipboard&&navigator.clipboard.writeText(i.value);this.textContent='Disalin'">Salin pautan</button>
-<a class="btn secondary" href="https://wa.me/?text=${encodeURIComponent(`Jom sertai Majlis Belia Negeri Selangor! Daftar di sini: ${link}`)}" target="_blank" rel="noopener">Kongsi di WhatsApp</a></div>`
-    : '<p style="margin:0"><a href="/profil">Tetapkan nama pengguna</a> dahulu supaya rakan boleh menamakan anda sebagai pengenal.</p>'}
-<p class="small" style="margin:10px 0 0"><b>${mine.joined || 0}</b> rakan mendaftar · <b>${mine.points}</b> mata diperoleh</p></div>`;
-  };
-
   app.get('/akaun', requireMember, (req, res) => {
     const regs = svc.myRegistrations(db, req.member.id);
     const ledger = svc.pointsHistory(db, req.member.id);
@@ -376,7 +356,6 @@ ${row('Jawatan', p.positions.length ? p.positions.map((r) => `${esc(r.title)} <s
 ${row('Pendidikan', esc([eduName(p.education_level), p.field_of_study, p.institution].filter(Boolean).join(', ')))}
 ${row('Minat', p.interests.map((i) => `<span class="pill">${esc(i.name)}</span>`).join(' '))}</table>`
     : '<p>Profil anda belum lengkap. <a href="/profil">Lengkapkan sekarang</a> untuk mendaftar program.</p>'}</div></div>
-${referralCard(req, p)}
 ${recs.length ? `<h2 style="margin-top:24px">Program untuk anda</h2><div class="grid">${recs.map(programCard).join('')}</div>` : ''}
 <div class="card" style="margin-top:14px"><h2>Program saya</h2>${regs.length ? `<table><tr><th>Program</th><th>Tarikh</th><th>Status</th></tr>
 ${regs.map((r) => `<tr><td><a href="/program/${esc(r.slug)}">${esc(r.title)}</a></td><td>${esc(fmtDate(r.starts_at))}</td>
