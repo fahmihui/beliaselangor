@@ -1,0 +1,23 @@
+{
+  "name": "mbs-mesyuarat",
+  "version": "0.1.0",
+  "private": true,
+  "description": "eMesyuarat Majlis Belia Negeri Selangor (mesyuarat.beliaselangor.com)",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "migrate": "node src/migrate.js",
+    "test": "node --test test/*.test.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fahmihui/beliaselangor.git"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "mysql2": "^3.15.0"
+  }
+}
