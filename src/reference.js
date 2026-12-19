@@ -92,7 +92,9 @@ const FORUM_CATEGORIES = [
 // Jawatan a member can hold in a badan or MBS Daerah. A guess at the usual
 // committee posts; 'lain' lets them type their own.
 const POSITIONS = [
-  ['presiden', 'Presiden / Pengerusi'],
+  ['presiden', 'Pengerusi / Presiden / YDP'],
+  ['pengerusi-tetap', 'Pengerusi Tetap'],
+  ['timbalan-pengerusi-tetap', 'Timbalan Pengerusi Tetap'],
   ['timbalan-presiden', 'Timbalan Presiden / Timbalan Pengerusi'],
   ['naib-presiden', 'Naib Presiden / Naib Pengerusi'],
   ['setiausaha', 'Setiausaha'],
