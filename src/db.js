@@ -211,7 +211,7 @@ CREATE INDEX IF NOT EXISTS idx_mpos_member ON member_positions(member_id);
 -- the superadmin to manage that daerah's programs. One daerah per mediator.
 CREATE TABLE IF NOT EXISTS district_mediators (
   member_id    INTEGER PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
-  district_id  INTEGER NOT NULL REFERENCES districts(id),
+  district_id  INTEGER REFERENCES districts(id),          -- NULL = peringkat negeri
   appointed_by INTEGER REFERENCES members(id),
   appointed_at TEXT NOT NULL DEFAULT (datetime('now'))
 );

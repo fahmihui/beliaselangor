@@ -105,3 +105,40 @@ test('a mediator runs programs for their own daerah only', async () => {
     assert.equal((await fetch(`${base}/admin`, { headers: { cookie: med } })).status, 403);
   } finally { server.close(); }
 });
+
+test('MBS Pen SU Agung and Ketua Penerangan run peringkat negeri programs only', async () => {
+  const { db, admin } = setup();
+  const mbs = (name, email, position, org = 'Majlis Belia Negeri Selangor') => {
+    const id = auth.createMember(db, { name, email, password: 'ahli12345' });
+    db.prepare('INSERT INTO member_positions (member_id, position, org_other) VALUES (?,?,?)').run(id, position, org);
+    return id;
+  };
+  const pen = mbs('Pen SU Agung', 'psua@contoh.com', 'penolong-setiausaha-agung');
+  const kp = mbs('Ketua Penerangan', 'kp@contoh.com', 'ketua-penerangan');
+  const other = mbs('KP Persatuan Lain', 'kpl@contoh.com', 'ketua-penerangan', 'Persatuan Lain');
+  const names = mediators.candidates(db).filter((c) => c.scope === 'negeri').map((c) => c.name).sort();
+  assert.deepEqual(names, ['Ketua Penerangan', 'Pen SU Agung']);
+  assert.throws(() => mediators.appoint(db, other, 'negeri', admin), /Penolong Setiausaha Agung atau Ketua Penerangan/);
+  assert.throws(() => mediators.appoint(db, kp, 'klang', admin), /Hanya Setiausaha/);
+  mediators.appoint(db, pen, 'negeri', admin);
+  mediators.appoint(db, kp, 'negeri', admin);
+  assert.equal(mediators.districtFor(db, kp).id, null);
+
+  const negeri = svc.createProgram(db, { title: 'Konvensyen Belia', starts_at: '2026-12-27T01:00:00Z', ends_at: '2026-12-27T09:00:00Z' });
+  const klang = svc.createProgram(db, { title: 'Karnival Klang', starts_at: '2026-12-27T01:00:00Z', ends_at: '2026-12-27T09:00:00Z', district: 'klang' });
+  const server = createApp(db).listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const cookie = `mbs_sid=${auth.createSession(db, kp)}`;
+  try {
+    const html = await (await fetch(`${base}/admin`, { headers: { cookie } })).text();
+    assert.match(html, /Konvensyen Belia/);
+    assert.doesNotMatch(html, /Karnival Klang/);
+    assert.equal((await fetch(`${base}/admin/program/${negeri}/kemaskini`, { headers: { cookie } })).status, 200);
+    assert.equal((await fetch(`${base}/admin/program/${klang}`, { headers: { cookie } })).status, 403);
+    assert.equal((await fetch(`${base}/admin/ahli`, { headers: { cookie } })).status, 403);
+    const r = await fetch(`${base}/admin/program/baru`, form(cookie, { title: 'Hari Belia Negeri', starts_at: '2026-12-28T08:00', ends_at: '2026-12-28T12:00', points: '10', status: 'published', district: 'klang' }));
+    assert.equal(r.status, 302);
+    const id = Number(r.headers.get('location').match(/\/admin\/program\/(\d+)/)[1]);
+    assert.equal(svc.getProgram(db, id).district_id, null);
+  } finally { server.close(); }
+});

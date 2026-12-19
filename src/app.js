@@ -720,7 +720,7 @@ ${action}<p class="small muted">Ahli pasukan mendapat +${R.approvedTeam} mata bi
     if (!/^\d+$/.test(req.params.id) || isSuper(req)) return next();
     const p = svc.getProgram(db, req.params.id);
     if (p && canManage(req, p)) return next();
-    render(req, res, 'Tiada akses', `<p>Anda hanya boleh mengurus program MBS Daerah ${esc(req.member.mediator.name)}.</p>`, null, 403);
+    render(req, res, 'Tiada akses', `<p>Anda hanya boleh mengurus program ${esc(req.member.mediator.label)}.</p>`, null, 403);
   });
 
   app.get('/admin', (req, res) => {
@@ -735,9 +735,9 @@ ${rows.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}<
 <td>${p.registered}${p.capacity != null ? `/${p.capacity}` : ''}</td><td><a href="/admin/program/${p.id}">Urus</a> · <a href="/admin/program/${p.id}/kemaskini">Kemaskini</a></td></tr>`).join('')}</table></div>`
       : `<div class="card"><p class="muted" style="margin:0">${empty}</p></div>`;
     const buttons = med ? '<a class="btn" href="/admin/program/baru">+ Program baru</a>'
-      : `<a class="btn" href="/admin/program/baru">+ Program baru</a><a class="btn secondary" href="/admin/ahli">Senarai ahli</a><a class="btn secondary" href="/admin/moderasi">Moderasi forum (${forum.pendingCount(db)})</a><a class="btn secondary" href="/admin/inisiatif">Inisiatif</a><a class="btn secondary" href="/admin/mediator">Mediator MBS Daerah</a>`;
-    render(req, res, 'Admin', `<p class="eyebrow">${med ? `Mediator · MBS Daerah ${esc(med.name)}` : 'Papan pentadbir'}</p><h1>${med ? `Program MBS Daerah ${esc(med.name)}` : 'Urus program'}</h1>
-${med ? `<p class="muted">Anda dilantik oleh Admin sebagai Mediator. Anda boleh menambah dan mengurus program peringkat MBS Daerah ${esc(med.name)} sahaja.</p>` : ''}<p class="row">${buttons}</p>
+      : `<a class="btn" href="/admin/program/baru">+ Program baru</a><a class="btn secondary" href="/admin/ahli">Senarai ahli</a><a class="btn secondary" href="/admin/moderasi">Moderasi forum (${forum.pendingCount(db)})</a><a class="btn secondary" href="/admin/inisiatif">Inisiatif</a><a class="btn secondary" href="/admin/mediator">Mediator</a>`;
+    render(req, res, 'Admin', `<p class="eyebrow">${med ? `Mediator · ${esc(med.label)}` : 'Papan pentadbir'}</p><h1>${med ? `Program ${esc(med.label)}` : 'Urus program'}</h1>
+${med ? `<p class="muted">Anda dilantik oleh Admin sebagai Mediator. Anda boleh menambah dan mengurus program ${med.id ? `peringkat ${esc(med.label)}` : 'peringkat negeri (tanpa daerah)'} sahaja.</p>` : ''}<p class="row">${buttons}</p>
 <h2 id="aktif">Program Aktif &amp; Akan Datang (${active.length})</h2>
 ${table(active, 'Tiada program aktif atau akan datang.')}
 <h2 id="berlangsung">Program Telah Berlangsung (${past.length})</h2>
@@ -754,7 +754,7 @@ ${v.poster_at ? `<p style="margin:0 0 8px"><img src="/program/${v.id}/poster?v=$
 <label style="display:flex;gap:8px;font-weight:400"><input type="checkbox" name="remove_poster" value="1"> Buang poster ini</label>` : ''}
 <label>${v.poster_at ? 'Tukar poster' : 'Muat naik poster'}<input type="file" name="poster" accept="image/jpeg,image/png,image/webp"></label>
 <span class="hint">JPG, PNG atau WebP, maksimum 5 MB. Dipaparkan di halaman program dan senarai program.${v.id ? '' : ' Jika ada ralat pada borang, sila pilih fail semula.'}</span></fieldset>
-${med ? `<label>Peringkat<select name="district" disabled>${opt(med.code, `Daerah ${med.name}`, med.code)}</select></label><span class="hint">Sebagai Mediator, program anda sentiasa peringkat MBS Daerah ${esc(med.name)}.</span>`
+${med ? `<label>Peringkat<select name="district" disabled>${opt(med.code, med.option, med.code)}</select></label><span class="hint">Sebagai Mediator, program anda sentiasa ${med.id ? `peringkat ${esc(med.label)}` : 'peringkat negeri'}.</span>`
   : `<label>Peringkat<select name="district">${opt('', 'Negeri (semua daerah)', v.district)}${ref.districts.map((d) => opt(d.code, `Daerah ${d.name}`, v.district)).join('')}</select></label>`}
 <fieldset><legend>Minat berkaitan</legend><p class="hint" style="margin:0 0 8px">Program ini akan dicadangkan kepada ahli yang memilih minat ini.</p>
 <div class="chips">${ref.interests.map((i) => `<label class="chip"><input type="checkbox" name="interests" value="${esc(i.code)}"${[].concat(v.interests ?? []).includes(i.code) ? ' checked' : ''}><span>${esc(i.name)}</span></label>`).join('')}</div></fieldset>
@@ -964,23 +964,27 @@ ${done.length ? `<div class="card"><h2>Selesai</h2><table>${done.map((i) => `<tr
     res.redirect('/admin/inisiatif?m=moderated');
   }));
 
-  // Superadmin appoints Mediators from the Setiausaha of each MBS Daerah.
+  // Admin appoints Mediators: SU / Penolong SU of an MBS Daerah for that daerah,
+  // or the MBS Penolong Setiausaha Agung / Ketua Penerangan for peringkat negeri.
   app.get('/admin/mediator', (req, res) => {
     const current = mediators.list(db);
-    const cands = mediators.candidates(db).filter((c) => c.appointed_district_id !== c.district_id);
-    render(req, res, 'Mediator MBS Daerah', `<p class="eyebrow">Papan pentadbir</p><h1>Mediator MBS Daerah</h1>
-<p class="muted">Mediator ialah Setiausaha atau Penolong Setiausaha MBS Daerah yang dilantik untuk menambah dan mengurus program daerahnya sendiri: borang program, poster, senarai peserta, skrin QR dan tanda hadir. Mediator tidak boleh melihat senarai ahli, moderasi forum, inisiatif atau program daerah lain. Lantikan tamat sendiri jika jawatan itu dibuang daripada profil ahli itu.</p>
-<div class="card"><h2>Mediator semasa (${current.length})</h2>${current.length ? `<table><tr><th>Nama</th><th>MBS Daerah</th><th>Dilantik</th><th></th></tr>
-${current.map((m) => `<tr><td>${esc(m.name)}<div class="muted small">${esc(m.email)}</div></td><td>${esc(m.district_name)}${m.still_su ? '' : ' <span class="pill warn">Bukan lagi SU/Penolong SU: akses digantung</span>'}</td>
+    const cands = mediators.candidates(db).filter((c) => !c.current);
+    render(req, res, 'Mediator', `<p class="eyebrow">Papan pentadbir</p><h1>Mediator</h1>
+<p class="muted">Mediator boleh menambah dan mengurus program dalam skopnya sahaja: borang program, poster, senarai peserta, skrin QR dan tanda hadir. Mediator tidak boleh melihat senarai ahli, moderasi forum, inisiatif atau program di luar skopnya. Lantikan tamat sendiri jika jawatan itu dibuang daripada profil ahli.</p>
+<div class="card"><table><tr><th>Skop</th><th>Siapa layak (jawatan dalam profil)</th></tr>
+<tr><td>MBS Daerah</td><td>Setiausaha atau Penolong Setiausaha, kategori MBS Daerah. Urus program daerah itu sahaja.</td></tr>
+<tr><td>Peringkat negeri</td><td>Penolong Setiausaha Agung atau Ketua Penerangan, kategori Majlis Belia Negeri Selangor. Urus program peringkat negeri.</td></tr></table></div>
+<div class="card"><h2>Mediator semasa (${current.length})</h2>${current.length ? `<table><tr><th>Nama</th><th>Skop</th><th>Dilantik</th><th></th></tr>
+${current.map((m) => `<tr><td>${esc(m.name)}<div class="muted small">${esc(m.email)}</div></td><td>${esc(m.scope_name)}${m.still_su ? '' : ' <span class="pill warn">Jawatan sudah tiada: akses digantung</span>'}</td>
 <td class="small">${esc(fmtDb(m.appointed_at))}${m.appointed_by_name ? `<div class="muted">oleh ${esc(m.appointed_by_name)}</div>` : ''}</td>
 <td><form method="post" action="/admin/mediator/${m.member_id}/tarik" onsubmit="return confirm('Tarik balik lantikan Mediator ini?')"><button class="secondary" style="padding:4px 10px;white-space:nowrap">Tarik balik</button></form></td></tr>`).join('')}</table>`
     : '<p class="muted" style="margin:0">Belum ada Mediator dilantik.</p>'}</div>
-<div class="card"><h2>SU &amp; Penolong SU MBS Daerah yang boleh dilantik (${cands.length})</h2>
-<p class="hint" style="margin-top:0">Senarai ini daripada ahli yang mengisi jawatan <b>Setiausaha</b> atau <b>Penolong Setiausaha</b> bagi sebuah MBS Daerah dalam profil mereka.</p>
-${cands.length ? `<table><tr><th>Nama</th><th>Jawatan</th><th>MBS Daerah</th><th></th></tr>
-${cands.map((c) => `<tr><td>${esc(c.name)}<div class="muted small">${esc(c.email)}</div></td><td>${esc(c.su_title)}</td><td>${esc(c.district_name)}${c.appointed_at ? ' <span class="pill">Mediator daerah lain</span>' : ''}</td>
-<td><form method="post" action="/admin/mediator/lantik"><input type="hidden" name="member_id" value="${c.id}"><input type="hidden" name="district" value="${esc(c.district_code)}"><button style="padding:6px 14px;white-space:nowrap">Lantik Mediator</button></form></td></tr>`).join('')}</table>`
-    : '<p class="muted" style="margin:0">Tiada Setiausaha MBS Daerah yang belum dilantik.</p>'}</div>`);
+<div class="card"><h2>Boleh dilantik (${cands.length})</h2>
+<p class="hint" style="margin-top:0">Senarai ini daripada jawatan yang diisi ahli dalam profil mereka.</p>
+${cands.length ? `<table><tr><th>Nama</th><th>Jawatan</th><th>Skop</th><th></th></tr>
+${cands.map((c) => `<tr><td>${esc(c.name)}<div class="muted small">${esc(c.email)}</div></td><td>${esc(c.su_title)}</td><td>${esc(c.scope_name)}${c.appointed ? ' <span class="pill">Mediator skop lain</span>' : ''}</td>
+<td><form method="post" action="/admin/mediator/lantik"><input type="hidden" name="member_id" value="${c.id}"><input type="hidden" name="district" value="${esc(c.scope)}"><button style="padding:6px 14px;white-space:nowrap">Lantik Mediator</button></form></td></tr>`).join('')}</table>`
+    : '<p class="muted" style="margin:0">Tiada ahli layak yang belum dilantik.</p>'}</div>`);
   });
 
   app.post('/admin/mediator/lantik', handle((req, res) => {
