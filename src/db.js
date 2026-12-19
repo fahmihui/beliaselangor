@@ -207,6 +207,15 @@ CREATE TABLE IF NOT EXISTS member_positions (
 );
 CREATE INDEX IF NOT EXISTS idx_mpos_member ON member_positions(member_id);
 
+-- Mediator MBS Daerah (src/mediators.js): an SU of an MBS Daerah appointed by
+-- the superadmin to manage that daerah's programs. One daerah per mediator.
+CREATE TABLE IF NOT EXISTS district_mediators (
+  member_id    INTEGER PRIMARY KEY REFERENCES members(id) ON DELETE CASCADE,
+  district_id  INTEGER NOT NULL REFERENCES districts(id),
+  appointed_by INTEGER REFERENCES members(id),
+  appointed_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX IF NOT EXISTS idx_fp_thread ON forum_posts(thread_id, id);
 CREATE INDEX IF NOT EXISTS idx_fp_status ON forum_posts(status);
 CREATE INDEX IF NOT EXISTS idx_fp_member ON forum_posts(member_id, created_at);
@@ -238,6 +247,7 @@ const ADDED_COLUMNS = {
   ],
   programs: [
     ['district_id', 'INTEGER REFERENCES districts(id)'],   // NULL = peringkat negeri
+    ['created_by', 'INTEGER REFERENCES members(id)'],      // superadmin or mediator who added it
   ],
 };
 

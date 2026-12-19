@@ -14,6 +14,7 @@ const { currentToken, issueTicket, verifyToken, WINDOW_SECONDS } = require('./ch
 const { esc, linkify, fmtDate, layout, programCard, initials } = require('./views');
 const avatars = require('./avatars');
 const sso = require('./sso');
+const mediators = require('./mediators');
 
 // Fixed flash messages, picked by code in the query string, so the URL can't
 // be used to put arbitrary text on our page.
@@ -36,6 +37,8 @@ const FLASH = {
   proposed: ['ok', 'Cadangan inisiatif dihantar. Urus setia MBS akan menilainya.'],
   joined: ['ok', 'Anda kini ahli pasukan inisiatif ini.'],
   password: ['ok', 'Kata laluan anda telah ditukar. Peranti lain telah dilog keluar.'],
+  appointed: ['ok', 'Mediator telah dilantik.'],
+  unappointed: ['ok', 'Lantikan Mediator telah ditarik balik.'],
 };
 
 function safeNext(n) {
@@ -70,6 +73,11 @@ function createApp(db, {
   app.use(express.static(require('node:path').join(__dirname, '..', 'public'), { maxAge: '7d' }));
   app.use(express.urlencoded({ extended: false }));
   app.use(auth.sessionMiddleware(db));
+  // member.mediator = the MBS Daerah a non-admin may run programs for, or null.
+  app.use((req, res, next) => {
+    if (req.member) req.member.mediator = req.member.role === 'admin' ? null : mediators.districtFor(db, req.member.id);
+    next();
+  });
 
   const render = (req, res, title, body, flash, status = 200) => {
     let f = flash || (FLASH[req.query.m] && { type: FLASH[req.query.m][0], msg: FLASH[req.query.m][1] });
@@ -87,8 +95,14 @@ function createApp(db, {
   };
   const requireMember = (req, res, next) =>
     req.member ? next() : res.redirect(`/log-masuk?next=${encodeURIComponent(req.originalUrl)}`);
-  const requireAdmin = (req, res, next) =>
-    req.member?.role === 'admin' ? next() : render(req, res, 'Tiada akses', '<p>Halaman ini untuk pentadbir sahaja.</p>', null, 403);
+  // Superadmin = role 'admin' (Urus Setia MBS). Staff = superadmin or a Mediator MBS Daerah.
+  const isSuper = (req) => req.member?.role === 'admin';
+  const requireStaff = (req, res, next) =>
+    isSuper(req) || req.member?.mediator ? next() : render(req, res, 'Tiada akses', '<p>Halaman ini untuk pentadbir sahaja.</p>', null, 403);
+  const requireSuper = (req, res, next) =>
+    isSuper(req) ? next() : render(req, res, 'Tiada akses', '<p>Halaman ini untuk Superadmin sahaja.</p>', null, 403);
+  // A mediator manages only programs of their own daerah.
+  const canManage = (req, p) => isSuper(req) || (!!req.member?.mediator && p.district_id === req.member.mediator.id);
   const origin = (req) => baseUrl || `${req.protocol}://${req.get('host')}`;
 
   app.get('/', (req, res) => res.redirect('/program'));
@@ -417,7 +431,7 @@ ${list.length ? `<div class="grid">${list.map(programCard).join('')}</div>` : '<
   // Poster image by program id. Drafts only for admins.
   app.get('/program/:id/poster', (req, res) => {
     const p = /^\d+$/.test(req.params.id) ? svc.getProgram(db, req.params.id) : null;
-    const img = p && (p.status !== 'draft' || req.member?.role === 'admin') ? svc.getPoster(db, p.id) : null;
+    const img = p && (p.status !== 'draft' || canManage(req, p)) ? svc.getPoster(db, p.id) : null;
     if (!img) return res.sendStatus(404);
     res.set({ 'Content-Type': img.mime, 'Cache-Control': req.query.v ? 'public, max-age=31536000, immutable' : 'no-cache', 'X-Content-Type-Options': 'nosniff' }).send(Buffer.from(img.data));
   });
@@ -699,11 +713,20 @@ ${action}<p class="small muted">Ahli pasukan mendapat +${R.approvedTeam} mata bi
   }));
 
   // ---------- Admin ----------
-  app.use('/admin', requireMember, requireAdmin);
+  app.use('/admin', requireMember, requireStaff);
+  app.use(['/admin/ahli', '/admin/ahli.csv', '/admin/moderasi', '/admin/inisiatif', '/admin/mediator'], requireSuper);
+  // Every /admin/program/:id/... page: the program must be one this person may manage.
+  app.use('/admin/program/:id', (req, res, next) => {
+    if (!/^\d+$/.test(req.params.id) || isSuper(req)) return next();
+    const p = svc.getProgram(db, req.params.id);
+    if (p && canManage(req, p)) return next();
+    render(req, res, 'Tiada akses', `<p>Anda hanya boleh mengurus program MBS Daerah ${esc(req.member.mediator.name)}.</p>`, null, 403);
+  });
 
   app.get('/admin', (req, res) => {
+    const med = isSuper(req) ? null : req.member.mediator;
     // Active/upcoming first (soonest start on top); finished (end time passed) go to a separate list, latest first.
-    const list = svc.listPrograms(db, { includeAll: true });
+    const list = svc.listPrograms(db, { includeAll: true }).filter((p) => !med || p.district_id === med.id);
     const now = Date.now();
     const active = list.filter((p) => Date.parse(p.ends_at) >= now);
     const past = list.filter((p) => Date.parse(p.ends_at) < now).reverse();
@@ -711,7 +734,10 @@ ${action}<p class="small muted">Ahli pasukan mendapat +${R.approvedTeam} mata bi
 ${rows.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}</td><td>${esc(p.status)}</td>
 <td>${p.registered}${p.capacity != null ? `/${p.capacity}` : ''}</td><td><a href="/admin/program/${p.id}">Urus</a> · <a href="/admin/program/${p.id}/kemaskini">Kemaskini</a></td></tr>`).join('')}</table></div>`
       : `<div class="card"><p class="muted" style="margin:0">${empty}</p></div>`;
-    render(req, res, 'Admin', `<p class="eyebrow">Papan pentadbir</p><h1>Urus program</h1><p class="row"><a class="btn" href="/admin/program/baru">+ Program baru</a><a class="btn secondary" href="/admin/ahli">Senarai ahli</a><a class="btn secondary" href="/admin/moderasi">Moderasi forum (${forum.pendingCount(db)})</a><a class="btn secondary" href="/admin/inisiatif">Inisiatif</a></p>
+    const buttons = med ? '<a class="btn" href="/admin/program/baru">+ Program baru</a>'
+      : `<a class="btn" href="/admin/program/baru">+ Program baru</a><a class="btn secondary" href="/admin/ahli">Senarai ahli</a><a class="btn secondary" href="/admin/moderasi">Moderasi forum (${forum.pendingCount(db)})</a><a class="btn secondary" href="/admin/inisiatif">Inisiatif</a><a class="btn secondary" href="/admin/mediator">Mediator MBS Daerah</a>`;
+    render(req, res, 'Admin', `<p class="eyebrow">${med ? `Mediator · MBS Daerah ${esc(med.name)}` : 'Superadmin'}</p><h1>${med ? `Program MBS Daerah ${esc(med.name)}` : 'Urus program'}</h1>
+${med ? `<p class="muted">Anda dilantik oleh Superadmin sebagai Mediator. Anda boleh menambah dan mengurus program peringkat MBS Daerah ${esc(med.name)} sahaja.</p>` : ''}<p class="row">${buttons}</p>
 <h2 id="aktif">Program Aktif &amp; Akan Datang (${active.length})</h2>
 ${table(active, 'Tiada program aktif atau akan datang.')}
 <h2 id="berlangsung">Program Telah Berlangsung (${past.length})</h2>
@@ -719,7 +745,7 @@ ${table(past, 'Belum ada program yang telah berlangsung.')}`);
   });
 
   // v.id set = editing an existing program.
-  const programForm = (v = {}) => `<div class="card"><h2>${v.id ? 'Kemaskini program' : 'Program baru'}</h2><form class="stack" method="post" enctype="multipart/form-data" action="${v.id ? `/admin/program/${v.id}/kemaskini` : '/admin/program/baru'}">
+  const programForm = (v = {}, med = null) => `<div class="card"><h2>${v.id ? 'Kemaskini program' : 'Program baru'}</h2><form class="stack" method="post" enctype="multipart/form-data" action="${v.id ? `/admin/program/${v.id}/kemaskini` : '/admin/program/baru'}">
 <label>Tajuk<input name="title" required value="${esc(v.title)}"></label>
 <label>Penerangan<textarea name="description" rows="5">${esc(v.description)}</textarea></label>
 <label>Lokasi<input name="location" value="${esc(v.location)}"></label>
@@ -728,7 +754,8 @@ ${v.poster_at ? `<p style="margin:0 0 8px"><img src="/program/${v.id}/poster?v=$
 <label style="display:flex;gap:8px;font-weight:400"><input type="checkbox" name="remove_poster" value="1"> Buang poster ini</label>` : ''}
 <label>${v.poster_at ? 'Tukar poster' : 'Muat naik poster'}<input type="file" name="poster" accept="image/jpeg,image/png,image/webp"></label>
 <span class="hint">JPG, PNG atau WebP, maksimum 5 MB. Dipaparkan di halaman program dan senarai program.${v.id ? '' : ' Jika ada ralat pada borang, sila pilih fail semula.'}</span></fieldset>
-<label>Peringkat<select name="district">${opt('', 'Negeri (semua daerah)', v.district)}${ref.districts.map((d) => opt(d.code, `Daerah ${d.name}`, v.district)).join('')}</select></label>
+${med ? `<label>Peringkat<select name="district" disabled>${opt(med.code, `Daerah ${med.name}`, med.code)}</select></label><span class="hint">Sebagai Mediator, program anda sentiasa peringkat MBS Daerah ${esc(med.name)}.</span>`
+  : `<label>Peringkat<select name="district">${opt('', 'Negeri (semua daerah)', v.district)}${ref.districts.map((d) => opt(d.code, `Daerah ${d.name}`, v.district)).join('')}</select></label>`}
 <fieldset><legend>Minat berkaitan</legend><p class="hint" style="margin:0 0 8px">Program ini akan dicadangkan kepada ahli yang memilih minat ini.</p>
 <div class="chips">${ref.interests.map((i) => `<label class="chip"><input type="checkbox" name="interests" value="${esc(i.code)}"${[].concat(v.interests ?? []).includes(i.code) ? ' checked' : ''}><span>${esc(i.name)}</span></label>`).join('')}</div></fieldset>
 <label>Mula (waktu Malaysia)<input type="datetime-local" name="starts_at" required value="${esc(v.starts_at)}"></label>
@@ -764,24 +791,30 @@ ${v.id ? '<p class="hint" style="margin:0">Pautan program dan kod QR kekal sama.
     else if (req.body.remove_poster) svc.removePoster(db, id);
   };
 
-  app.get('/admin/program/baru', (req, res) => render(req, res, 'Program baru', programForm()));
+  // The daerah a mediator's form is locked to (null for the superadmin).
+  const medOf = (req) => (isSuper(req) ? null : req.member.mediator);
+  // A mediator can't move a program out of their daerah, whatever the form sends.
+  const scoped = (req) => (medOf(req) ? { ...req.body, district: medOf(req).code } : req.body);
+
+  app.get('/admin/program/baru', (req, res) => render(req, res, 'Program baru', programForm({}, medOf(req))));
   app.post('/admin/program/baru', withPoster((req, res) => {
     try {
       if (req.posterError) throw new auth.UserError(req.posterError);
       if (req.file?.size && !svc.posterOk(req.file.buffer)) throw new auth.UserError('Poster mesti gambar JPG, PNG atau WebP.');
-      const id = svc.createProgram(db, { ...req.body, starts_at: myt(req.body.starts_at), ends_at: myt(req.body.ends_at) });
+      const body = scoped(req);
+      const id = svc.createProgram(db, { ...body, starts_at: myt(body.starts_at), ends_at: myt(body.ends_at) }, req.member.id);
       savePoster(req, id);
       res.redirect(`/admin/program/${id}?m=created`);
     } catch (e) {
       if (!(e instanceof auth.UserError)) throw e;
-      render(req, res, 'Program baru', programForm(req.body), err(e.message), 400);
+      render(req, res, 'Program baru', programForm(req.body, medOf(req)), err(e.message), 400);
     }
   }));
 
   app.get('/admin/program/:id/kemaskini', (req, res) => {
     const p = svc.getProgram(db, req.params.id);
     if (!p) return render(req, res, 'Tidak dijumpai', '<p>Program tidak dijumpai.</p>', null, 404);
-    render(req, res, 'Kemaskini program', programForm(programValues(p)));
+    render(req, res, 'Kemaskini program', programForm(programValues(p), medOf(req)));
   });
   app.post('/admin/program/:id/kemaskini', withPoster((req, res) => {
     const p = svc.getProgram(db, req.params.id);
@@ -789,12 +822,13 @@ ${v.id ? '<p class="hint" style="margin:0">Pautan program dan kod QR kekal sama.
     try {
       if (req.posterError) throw new auth.UserError(req.posterError);
       if (req.file?.size && !svc.posterOk(req.file.buffer)) throw new auth.UserError('Poster mesti gambar JPG, PNG atau WebP.');
-      svc.updateProgram(db, p.id, { ...req.body, starts_at: myt(req.body.starts_at), ends_at: myt(req.body.ends_at) });
+      const body = scoped(req);
+      svc.updateProgram(db, p.id, { ...body, starts_at: myt(body.starts_at), ends_at: myt(body.ends_at) });
       savePoster(req, p.id);
       res.redirect(`/admin/program/${p.id}?m=updated`);
     } catch (e) {
       if (!(e instanceof auth.UserError)) throw e;
-      render(req, res, 'Kemaskini program', programForm({ ...req.body, id: p.id, poster_at: p.poster_at }), err(e.message), 400);
+      render(req, res, 'Kemaskini program', programForm({ ...req.body, id: p.id, poster_at: p.poster_at }, medOf(req)), err(e.message), 400);
     }
   }));
 
@@ -928,6 +962,37 @@ ${done.length ? `<div class="card"><h2>Selesai</h2><table>${done.map((i) => `<tr
   app.post('/admin/inisiatif/:id', handle((req, res) => {
     rewards.advance(db, Number(req.params.id), req.member.id, req.body.action, { programId: req.body.program_id, note: req.body.note });
     res.redirect('/admin/inisiatif?m=moderated');
+  }));
+
+  // Superadmin appoints Mediators from the Setiausaha of each MBS Daerah.
+  app.get('/admin/mediator', (req, res) => {
+    const current = mediators.list(db);
+    const cands = mediators.candidates(db).filter((c) => c.appointed_district_id !== c.district_id);
+    render(req, res, 'Mediator MBS Daerah', `<p class="eyebrow">Superadmin</p><h1>Mediator MBS Daerah</h1>
+<p class="muted">Mediator ialah Setiausaha MBS Daerah yang dilantik untuk menambah dan mengurus program daerahnya sendiri: borang program, poster, senarai peserta, skrin QR dan tanda hadir. Mediator tidak boleh melihat senarai ahli, moderasi forum, inisiatif atau program daerah lain. Lantikan tamat sendiri jika jawatan Setiausaha dibuang daripada profil ahli itu.</p>
+<div class="card"><h2>Mediator semasa (${current.length})</h2>${current.length ? `<table><tr><th>Nama</th><th>MBS Daerah</th><th>Dilantik</th><th></th></tr>
+${current.map((m) => `<tr><td>${esc(m.name)}<div class="muted small">${esc(m.email)}</div></td><td>${esc(m.district_name)}${m.still_su ? '' : ' <span class="pill warn">Bukan lagi SU: akses digantung</span>'}</td>
+<td class="small">${esc(fmtDb(m.appointed_at))}${m.appointed_by_name ? `<div class="muted">oleh ${esc(m.appointed_by_name)}</div>` : ''}</td>
+<td><form method="post" action="/admin/mediator/${m.member_id}/tarik" onsubmit="return confirm('Tarik balik lantikan Mediator ini?')"><button class="secondary" style="padding:4px 10px;white-space:nowrap">Tarik balik</button></form></td></tr>`).join('')}</table>`
+    : '<p class="muted" style="margin:0">Belum ada Mediator dilantik.</p>'}</div>
+<div class="card"><h2>Setiausaha MBS Daerah yang boleh dilantik (${cands.length})</h2>
+<p class="hint" style="margin-top:0">Senarai ini daripada ahli yang mengisi jawatan <b>Setiausaha</b> bagi sebuah MBS Daerah dalam profil mereka.</p>
+${cands.length ? `<table><tr><th>Nama</th><th>MBS Daerah</th><th></th></tr>
+${cands.map((c) => `<tr><td>${esc(c.name)}<div class="muted small">${esc(c.email)}</div></td><td>${esc(c.district_name)}${c.appointed_at ? ' <span class="pill">Mediator daerah lain</span>' : ''}</td>
+<td><form method="post" action="/admin/mediator/lantik"><input type="hidden" name="member_id" value="${c.id}"><input type="hidden" name="district" value="${esc(c.district_code)}"><button style="padding:6px 14px;white-space:nowrap">Lantik Mediator</button></form></td></tr>`).join('')}</table>`
+    : '<p class="muted" style="margin:0">Tiada Setiausaha MBS Daerah yang belum dilantik.</p>'}</div>`);
+  });
+
+  app.post('/admin/mediator/lantik', handle((req, res) => {
+    mediators.appoint(db, req.body.member_id, req.body.district, req.member.id);
+    console.log(`[admin] ${req.member.email} appointed member ${Number(req.body.member_id)} as mediator for ${req.body.district}`);
+    res.redirect('/admin/mediator?m=appointed');
+  }));
+
+  app.post('/admin/mediator/:id/tarik', handle((req, res) => {
+    mediators.remove(db, req.params.id);
+    console.log(`[admin] ${req.member.email} removed mediator ${Number(req.params.id)}`);
+    res.redirect('/admin/mediator?m=unappointed');
   }));
 
   // Venue screen: big QR that refreshes itself.
