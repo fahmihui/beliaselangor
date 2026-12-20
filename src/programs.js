@@ -1,8 +1,60 @@
 const crypto = require('node:crypto');
 const { tx } = require('./db');
 const { UserError } = require('./errors');
-const { setProgramInterests } = require('./members');
+const { setProgramInterests, MBS_POSITION_SQL, VISIBLE_SQL } = require('./members');
 const { verifyToken, verifyTicket, checkinOpen } = require('./checkin');
+
+// ---------- Kategori Program (who may see and register) ----------
+// umum: everyone, signed in or not. berjawatan: members whose profile lists a
+// jawatan in MBS (MBS negeri or an MBS Daerah). jemputan: only the members
+// invited by name on the program's admin page.
+const AUDIENCES = [
+  ['umum', 'Umum', 'Semua orang boleh lihat dan daftar.'],
+  ['berjawatan', 'Pimpinan Sahaja', 'Hanya ahli yang ada jawatan dalam MBS (negeri atau MBS Daerah) dalam profil.'],
+  ['jemputan', 'Jemputan Khusus', 'Hanya ahli yang dijemput (dipilih nama oleh Admin/Mediator).'],
+];
+const audienceLabel = (code) => AUDIENCES.find(([c]) => c === code)?.[1] || 'Umum';
+
+const visibleArgs = (memberId) => [memberId ?? null, memberId ?? null];
+
+function hasMbsPosition(db, memberId) {
+  return !!memberId && !!db.prepare(`SELECT ${MBS_POSITION_SQL('?')} AS ok`).get(memberId).ok;
+}
+// May this member (null = signed out) see and register for the program?
+function canView(db, program, memberId) {
+  const a = program.audience || 'umum';
+  if (a === 'umum') return true;
+  if (!memberId) return false;
+  if (a === 'berjawatan') return hasMbsPosition(db, memberId);
+  return !!db.prepare('SELECT 1 FROM program_invites WHERE program_id = ? AND member_id = ?').get(program.id, memberId);
+}
+
+function invitees(db, programId) {
+  return db.prepare(`SELECT m.id, m.name, d.name AS district_name, i.invited_at,
+      (SELECT r.status FROM registrations r WHERE r.program_id = i.program_id AND r.member_id = m.id AND r.status != 'cancelled') AS reg_status
+    FROM program_invites i JOIN members m ON m.id = i.member_id LEFT JOIN districts d ON d.id = m.district_id
+    WHERE i.program_id = ? AND m.deleted_at IS NULL ORDER BY m.name`).all(programId);
+}
+function invite(db, programId, memberIds, invitedBy = null) {
+  const ok = db.prepare('SELECT 1 FROM members WHERE id = ? AND deleted_at IS NULL');
+  const ins = db.prepare('INSERT OR IGNORE INTO program_invites (program_id, member_id, invited_by) VALUES (?,?,?)');
+  let n = 0;
+  tx(db, () => { for (const id of [].concat(memberIds ?? [])) if (ok.get(Number(id))) n += ins.run(programId, Number(id), invitedBy).changes; });
+  return n;
+}
+const uninvite = (db, programId, memberId) => db.prepare('DELETE FROM program_invites WHERE program_id = ? AND member_id = ?').run(programId, memberId);
+
+// Members to pick from when inviting: name search, MBS jawatan holders first.
+// Shows name, daerah and jawatan only (no e-mail, phone or IC), so a Mediator can use it too.
+function inviteCandidates(db, programId, q, { limit = 30 } = {}) {
+  const term = String(q || '').trim();
+  if (term.length < 2) return [];
+  return db.prepare(`SELECT m.id, m.name, d.name AS district_name, ${MBS_POSITION_SQL('m.id')} AS mbs_position
+    FROM members m LEFT JOIN districts d ON d.id = m.district_id
+    WHERE m.deleted_at IS NULL AND m.name LIKE ? ESCAPE '\\'
+      AND NOT EXISTS (SELECT 1 FROM program_invites i WHERE i.program_id = ? AND i.member_id = m.id)
+    ORDER BY mbs_position DESC, m.name LIMIT ?`).all(`%${term.replace(/[\\%_]/g, (c) => '\\' + c)}%`, programId, limit);
+}
 
 function slugify(s) {
   return String(s).toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '')
@@ -22,10 +74,11 @@ function programFields(db, p) {
   if (!(points >= 0)) throw new UserError('Mata mesti 0 atau lebih.');
   const status = ['draft', 'published', 'closed', 'cancelled'].includes(p.status) ? p.status : 'published';
   // Optional: a district program (only that daerah's members see it recommended).
+  const audience = AUDIENCES.some(([c]) => c === p.audience) ? p.audience : 'umum';
   const districtId = p.district ? db.prepare('SELECT id FROM districts WHERE code = ?').get(String(p.district))?.id ?? null : null;
   return { title, description: String(p.description || ''), location: String(p.location || ''),
     starts_at: starts.toISOString(), ends_at: ends.toISOString(), capacity, points,
-    allow_walk_in: p.allow_walk_in ? 1 : 0, status, district_id: districtId };
+    allow_walk_in: p.allow_walk_in ? 1 : 0, status, district_id: districtId, audience };
 }
 
 // createdBy: the member who added it (kept for the record).
@@ -37,10 +90,10 @@ function createProgram(db, p, createdBy = null) {
 
   return tx(db, () => {
     const r = db.prepare(`INSERT INTO programs
-      (slug, title, description, location, starts_at, ends_at, capacity, points, allow_walk_in, status, checkin_secret, district_id, created_by)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      (slug, title, description, location, starts_at, ends_at, capacity, points, allow_walk_in, status, checkin_secret, district_id, created_by, audience)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       slug, f.title, f.description, f.location, f.starts_at, f.ends_at, f.capacity, f.points,
-      f.allow_walk_in, f.status, crypto.randomBytes(32).toString('hex'), f.district_id, createdBy);
+      f.allow_walk_in, f.status, crypto.randomBytes(32).toString('hex'), f.district_id, createdBy, f.audience);
     const id = Number(r.lastInsertRowid);
     setProgramInterests(db, id, p.interests);
     return id;
@@ -54,8 +107,8 @@ function updateProgram(db, id, p) {
   if (!db.prepare('SELECT 1 FROM programs WHERE id = ?').get(id)) throw new UserError('Program tidak dijumpai.');
   tx(db, () => {
     db.prepare(`UPDATE programs SET title = ?, description = ?, location = ?, starts_at = ?, ends_at = ?, capacity = ?,
-      points = ?, allow_walk_in = ?, status = ?, district_id = ? WHERE id = ?`).run(
-      f.title, f.description, f.location, f.starts_at, f.ends_at, f.capacity, f.points, f.allow_walk_in, f.status, f.district_id, id);
+      points = ?, allow_walk_in = ?, status = ?, district_id = ?, audience = ? WHERE id = ?`).run(
+      f.title, f.description, f.location, f.starts_at, f.ends_at, f.capacity, f.points, f.allow_walk_in, f.status, f.district_id, f.audience, id);
     setProgramInterests(db, id, p.interests);
   });
 }
@@ -84,10 +137,12 @@ const getPoster = (db, programId) => db.prepare('SELECT mime, data, updated_at F
 const POSTER_SQL = `(SELECT updated_at FROM program_posters pp WHERE pp.program_id = p.id) AS poster_at`;
 const COUNT_SQL = `(SELECT COUNT(*) FROM registrations r WHERE r.program_id = p.id AND r.status != 'cancelled')`;
 
-function listPrograms(db, { includeAll = false, nowIso = new Date().toISOString() } = {}) {
-  const where = includeAll ? '1=1' : `p.status = 'published' AND p.ends_at >= ?`;
-  const stmt = db.prepare(`SELECT p.*, ${COUNT_SQL} AS registered, ${POSTER_SQL} FROM programs p WHERE ${where} ORDER BY p.starts_at`);
-  return includeAll ? stmt.all() : stmt.all(nowIso);
+// includeAll: staff view, every program. Otherwise only open programs that
+// memberId (null = signed out) may see under its Kategori Program.
+function listPrograms(db, { includeAll = false, memberId = null, nowIso = new Date().toISOString() } = {}) {
+  if (includeAll) return db.prepare(`SELECT p.*, ${COUNT_SQL} AS registered, ${POSTER_SQL} FROM programs p ORDER BY p.starts_at`).all();
+  return db.prepare(`SELECT p.*, ${COUNT_SQL} AS registered, ${POSTER_SQL} FROM programs p
+    WHERE p.status = 'published' AND p.ends_at >= ? AND ${VISIBLE_SQL} ORDER BY p.starts_at`).all(nowIso, ...visibleArgs(memberId));
 }
 
 function getProgram(db, idOrSlug) {
@@ -111,6 +166,7 @@ function register(db, programId, memberId, { walkIn = false } = {}) {
     if (Date.parse(p.ends_at) < Date.now()) throw new UserError('Program ini telah tamat.');
     const existing = getRegistration(db, programId, memberId);
     if (existing && existing.status !== 'cancelled') return existing.id;
+    if (!canView(db, p, memberId)) throw new UserError(NOT_FOR_YOU[p.audience] || 'Program tidak dibuka untuk pendaftaran.');
     if (isFull(p)) throw new UserError('Maaf, program ini sudah penuh.');
     if (existing) {
       db.prepare(`UPDATE registrations SET status='registered', walk_in=?, registered_at=datetime('now') WHERE id=?`)
@@ -122,6 +178,11 @@ function register(db, programId, memberId, { walkIn = false } = {}) {
     return Number(r.lastInsertRowid);
   });
 }
+
+const NOT_FOR_YOU = {
+  berjawatan: 'Program ini khas untuk pimpinan MBS (ahli yang berjawatan dalam MBS).',
+  jemputan: 'Program ini untuk jemputan khusus sahaja.',
+};
 
 function cancelRegistration(db, programId, memberId) {
   const r = db.prepare(`UPDATE registrations SET status='cancelled'
@@ -142,6 +203,7 @@ function checkIn(db, programId, memberId, proof, nowMs = Date.now()) {
     if (reg && reg.status === 'attended') return { status: 'already', points: 0, program: p };
     if (!reg || reg.status === 'cancelled') {
       if (!p.allow_walk_in) throw new UserError('Anda tidak berdaftar untuk program ini. Sila hubungi urus setia.');
+      if (!canView(db, p, memberId)) throw new UserError(`${NOT_FOR_YOU[p.audience]} Sila hubungi urus setia.`);
       // Walk-ins skip the capacity check: they are physically there already.
       if (reg) db.prepare(`UPDATE registrations SET status='registered', walk_in=1 WHERE id=?`).run(reg.id);
       else db.prepare('INSERT INTO registrations (program_id, member_id, walk_in) VALUES (?,?,1)').run(programId, memberId);
@@ -197,6 +259,7 @@ function attendees(db, programId) {
 }
 
 module.exports = {
+  AUDIENCES, audienceLabel, VISIBLE_SQL, visibleArgs, hasMbsPosition, canView, invitees, invite, uninvite, inviteCandidates,
   createProgram, updateProgram, setPoster, removePoster, posterOk, getPoster, POSTER_MAX, listPrograms, getProgram, getRegistration, isFull, register, cancelRegistration,
   checkIn, manualCheckIn, awardPoints, pointsBalance, pointsHistory, myRegistrations, attendees,
 };

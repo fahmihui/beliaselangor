@@ -11,7 +11,7 @@ const moderation = require('./moderation');
 const rewards = require('./rewards');
 const board = require('./leaderboard');
 const { currentToken, issueTicket, verifyToken, WINDOW_SECONDS } = require('./checkin');
-const { esc, linkify, fmtDate, layout, programCard, initials } = require('./views');
+const { esc, linkify, fmtDate, layout, programCard, audiencePill, initials } = require('./views');
 const avatars = require('./avatars');
 const sso = require('./sso');
 const mediators = require('./mediators');
@@ -26,6 +26,8 @@ const FLASH = {
   created: ['ok', 'Program telah dicipta.'],
   updated: ['ok', 'Program telah dikemas kini.'],
   marked: ['ok', 'Kehadiran direkodkan.'],
+  invited: ['ok', 'Jemputan disimpan. Ahli yang dijemput kini boleh melihat dan mendaftar program ini.'],
+  uninvited: ['ok', 'Jemputan dibatalkan.'],
   profile: ['ok', 'Profil anda telah dikemas kini.'],
   deleted: ['ok', 'Akaun anda telah dipadam.'],
   needprofile: ['err', 'Sila lengkapkan profil anda sebelum mendaftar program.'],
@@ -447,7 +449,7 @@ ${bodies.length ? `<div class="card"><h2>Badan Gabungan paling aktif</h2><p clas
 
   // ---------- Program listing and registration ----------
   app.get('/program', (req, res) => {
-    const list = svc.listPrograms(db);
+    const list = svc.listPrograms(db, { memberId: req.member?.id });
     const recs = req.member && members.isProfileComplete(req.member) ? members.recommendedPrograms(db, req.member.id) : [];
     render(req, res, 'Program', `<p class="eyebrow">Program &amp; acara</p><h1>Program MBS</h1>
 <p class="lead">Sertai program belia, imbas QR semasa hadir, kumpul mata ganjaran.</p>
@@ -459,7 +461,7 @@ ${list.length ? `<div class="grid">${list.map(programCard).join('')}</div>` : '<
   // Poster image by program id. Drafts only for admins.
   app.get('/program/:id/poster', (req, res) => {
     const p = /^\d+$/.test(req.params.id) ? svc.getProgram(db, req.params.id) : null;
-    const img = p && (p.status !== 'draft' || canManage(req, p)) ? svc.getPoster(db, p.id) : null;
+    const img = p && ((p.status !== 'draft' && svc.canView(db, p, req.member?.id)) || canManage(req, p)) ? svc.getPoster(db, p.id) : null;
     if (!img) return res.sendStatus(404);
     res.set({ 'Content-Type': img.mime, 'Cache-Control': req.query.v ? 'public, max-age=31536000, immutable' : 'no-cache', 'X-Content-Type-Options': 'nosniff' }).send(Buffer.from(img.data));
   });
@@ -468,6 +470,12 @@ ${list.length ? `<div class="grid">${list.map(programCard).join('')}</div>` : '<
     const p = svc.getProgram(db, req.params.slug);
     if (!p || p.status === 'draft') return render(req, res, 'Tidak dijumpai', '<p>Program tidak dijumpai.</p>', null, 404);
     const reg = req.member && svc.getRegistration(db, p.id, req.member.id);
+    // Berjawatan MBS / Jemputan programs don't exist for anyone else (staff who run it still see it).
+    const allowed = svc.canView(db, p, req.member?.id) || (reg && reg.status !== 'cancelled');
+    if (!allowed && !canManage(req, p)) {
+      if (!req.member) return res.redirect(`/log-masuk?next=${encodeURIComponent(`/program/${p.slug}`)}`);
+      return render(req, res, 'Tidak dijumpai', '<p>Program tidak dijumpai.</p>', null, 404);
+    }
     const active = reg && reg.status !== 'cancelled';
     const ended = Date.parse(p.ends_at) < Date.now();
     let action;
@@ -476,13 +484,14 @@ ${list.length ? `<div class="grid">${list.map(programCard).join('')}</div>` : '<
     else if (active) action = `<p><span class="pill ok">Anda telah berdaftar</span></p>
 <form method="post" action="/program/${esc(p.slug)}/batal"><button class="secondary">Batal pendaftaran</button></form>`;
     else if (svc.isFull(p)) action = '<p class="muted">Maaf, program ini sudah penuh.</p>';
+    else if (!allowed) action = `<p class="muted">Anda boleh melihat program ini sebagai pengurus. Pendaftaran hanya untuk ${p.audience === 'jemputan' ? 'ahli yang dijemput' : 'pimpinan MBS'}.</p>`;
     else if (!req.member) action = `<a class="btn" href="/log-masuk?next=${encodeURIComponent(`/program/${p.slug}`)}">Log masuk untuk daftar</a>`;
     else action = `<form method="post" action="/program/${esc(p.slug)}/daftar"><button>Daftar program ini</button></form>`;
     render(req, res, p.title, `<div class="card">${p.poster_at ? `<img src="/program/${p.id}/poster?v=${encodeURIComponent(p.poster_at)}" alt="Poster ${esc(p.title)}" style="display:block;width:100%;max-width:560px;margin:0 auto 16px;border-radius:12px">` : ''}<p class="eyebrow">Program MBS</p><h1 style="text-transform:none">${esc(p.title)}</h1>
 <p><strong>Bila:</strong> ${esc(fmtDate(p.starts_at))} hingga ${esc(fmtDate(p.ends_at))}<br>
 <strong>Di mana:</strong> ${esc(p.location)}${p.district_name ? ` · Daerah ${esc(p.district_name)}` : ''}</p>
 ${members.programInterests(db, p.id).map((i) => `<span class="pill">${esc(i.name)}</span>`).join(' ')}
-<p>${p.points ? `<span class="pill pts">+${p.points} mata bila hadir</span> ` : ''}
+<p>${audiencePill(p.audience)}${p.points ? `<span class="pill pts">+${p.points} mata bila hadir</span> ` : ''}
 ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat</span>` : ''}</p>
 <div style="white-space:pre-wrap;overflow-wrap:anywhere">${linkify(p.description)}</div><hr>${action}
 <p class="muted">Pada hari program, imbas kod QR di kaunter pendaftaran untuk merekod kehadiran dan dapatkan mata.</p></div>`);
@@ -760,8 +769,8 @@ ${action}<p class="small muted">Ahli pasukan mendapat +${R.approvedTeam} mata bi
     const now = Date.now();
     const active = list.filter((p) => Date.parse(p.ends_at) >= now);
     const past = list.filter((p) => Date.parse(p.ends_at) < now).reverse();
-    const table = (rows, empty) => rows.length ? `<div class="card"><table><tr><th>Program</th><th>Tarikh</th><th>Status</th><th>Daftar</th><th></th></tr>
-${rows.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}</td><td>${esc(p.status)}</td>
+    const table = (rows, empty) => rows.length ? `<div class="card"><table><tr><th>Program</th><th>Tarikh</th><th>Kategori</th><th>Status</th><th>Daftar</th><th></th></tr>
+${rows.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}</td><td>${esc(svc.audienceLabel(p.audience))}</td><td>${esc(p.status)}</td>
 <td>${p.registered}${p.capacity != null ? `/${p.capacity}` : ''}</td><td><a href="/admin/program/${p.id}">Urus</a> · <a href="/admin/program/${p.id}/kemaskini">Kemaskini</a></td></tr>`).join('')}</table></div>`
       : `<div class="card"><p class="muted" style="margin:0">${empty}</p></div>`;
     const buttons = med ? `<a class="btn" href="/admin/program/baru">+ Program baru</a>`
@@ -786,6 +795,9 @@ ${v.poster_at ? `<p style="margin:0 0 8px"><img src="/program/${v.id}/poster?v=$
 <span class="hint">JPG, PNG atau WebP, maksimum 5 MB. Dipaparkan di halaman program dan senarai program.${v.id ? '' : ' Jika ada ralat pada borang, sila pilih fail semula.'}</span></fieldset>
 ${med ? `<label>Peringkat<select name="district" disabled>${opt(med.code, med.option, med.code)}</select></label><span class="hint">Sebagai Mediator, program anda sentiasa ${med.id ? `peringkat ${esc(med.label)}` : 'peringkat negeri'}.</span>`
   : `<label>Peringkat<select name="district">${opt('', 'Negeri (semua daerah)', v.district)}${ref.districts.map((d) => opt(d.code, `Daerah ${d.name}`, v.district)).join('')}</select></label>`}
+<fieldset><legend>Kategori Program</legend>
+${svc.AUDIENCES.map(([c, label, hint]) => `<label style="display:flex;gap:8px;font-weight:400;align-items:flex-start;margin:0 0 6px"><input type="radio" name="audience" value="${c}"${(v.audience || 'umum') === c ? ' checked' : ''} style="margin-top:4px"><span><b>${esc(label)}</b><br><span class="hint">${esc(hint)}</span></span></label>`).join('')}
+<p class="hint" style="margin:4px 0 0">Program Pimpinan Sahaja dan Jemputan Khusus tidak dipaparkan kepada orang awam atau ahli lain.${v.id ? '' : ' Untuk Jemputan Khusus, pilih nama ahli di halaman Urus program selepas simpan.'}</p></fieldset>
 <fieldset><legend>Minat berkaitan</legend><p class="hint" style="margin:0 0 8px">Program ini akan dicadangkan kepada ahli yang memilih minat ini.</p>
 <div class="chips">${ref.interests.map((i) => `<label class="chip"><input type="checkbox" name="interests" value="${esc(i.code)}"${[].concat(v.interests ?? []).includes(i.code) ? ' checked' : ''}><span>${esc(i.name)}</span></label>`).join('')}</div></fieldset>
 <label>Mula (waktu Malaysia)<input type="datetime-local" name="starts_at" required value="${esc(v.starts_at)}"></label>
@@ -800,7 +812,7 @@ ${v.id ? '<p class="hint" style="margin:0">Pautan program dan kod QR kekal sama.
   // Stored program -> form values (Malaysia time for the datetime-local inputs).
   const toMyt = (iso) => new Date(new Date(iso).getTime() + 8 * 3600e3).toISOString().slice(0, 16);
   const programValues = (p) => ({
-    id: p.id, title: p.title, description: p.description, location: p.location, status: p.status,
+    id: p.id, title: p.title, description: p.description, location: p.location, status: p.status, audience: p.audience,
     district: p.district_id ? db.prepare('SELECT code FROM districts WHERE id = ?').get(p.district_id)?.code : '',
     interests: members.programInterests(db, p.id).map((i) => i.code),
     starts_at: toMyt(p.starts_at), ends_at: toMyt(p.ends_at), capacity: p.capacity ?? '', points: p.points, allow_walk_in: p.allow_walk_in,
@@ -868,6 +880,7 @@ ${v.id ? '<p class="hint" style="margin:0">Pautan program dan kod QR kekal sama.
     const people = svc.attendees(db, p.id);
     const attended = people.filter((a) => a.status === 'attended').length;
     render(req, res, p.title, `<h1>${esc(p.title)}</h1>
+<p>${audiencePill(p.audience) || '<span class="pill">Umum</span>'}</p>
 <p><a class="btn" href="/admin/program/${p.id}/qr" target="_blank">Buka skrin QR daftar masuk</a>
 <a class="btn secondary" href="/admin/program/${p.id}/kemaskini">Kemaskini program</a>
 <a class="btn secondary" href="/admin/program/${p.id}/peserta.csv">Muat turun senarai (CSV)</a>
@@ -878,7 +891,33 @@ ${v.id ? '<p class="hint" style="margin:0">Pautan program dan kod QR kekal sama.
 ${people.map((a) => `<tr><td>${esc(a.name)}${a.walk_in ? ' <span class="pill">walk-in</span>' : ''}<div class="muted small">${esc(a.email)}</div></td><td>${esc(a.district_name)}</td><td class="small">${esc(a.affiliate_name)}</td><td>${esc(a.phone)}</td>
 <td>${a.status === 'attended' ? '<span class="pill ok">Hadir</span>' : 'Berdaftar'}</td>
 <td>${a.status === 'attended' ? '' : `<form method="post" action="/admin/program/${p.id}/hadir/${a.member_id}"><button class="secondary" style="padding:4px 10px">Tanda hadir</button></form>`}</td></tr>`).join('')}
-</table></div>`);
+</table></div>${p.audience === 'jemputan' ? inviteCard(p, req.query.cari) : ''}`);
+  });
+
+  // Kategori Jemputan Khusus: pick members by name. Shows name, daerah and jawatan only.
+  const inviteCard = (p, q) => {
+    const list = svc.invitees(db, p.id);
+    const found = svc.inviteCandidates(db, p.id, q);
+    const jaw = (id) => members.positionsText(members.memberPositions(db, id));
+    return `<div class="card" id="jemputan"><h2>Senarai jemputan (${list.length})</h2>
+<p class="muted small" style="margin-top:0">Hanya ahli dalam senarai ini boleh melihat dan mendaftar program ini. Mereka akan nampak program ini di halaman Program dan Akaun mereka.</p>
+<form class="row" method="get" action="/admin/program/${p.id}#jemputan"><input name="cari" placeholder="Cari nama ahli (sekurang-kurangnya 2 huruf)" value="${esc(q)}" style="flex:1;min-width:220px"><button class="secondary">Cari</button></form>
+${q ? (found.length ? `<form method="post" action="/admin/program/${p.id}/jemput"><table><tr><th></th><th>Nama</th><th>Daerah</th><th>Jawatan</th></tr>
+${found.map((m) => `<tr><td><input type="checkbox" name="member_id" value="${m.id}"></td><td>${esc(m.name)}${m.mbs_position ? ' <span class="pill kat">Pimpinan MBS</span>' : ''}</td><td>${esc(m.district_name)}</td><td class="small">${esc(jaw(m.id))}</td></tr>`).join('')}
+</table><p><button>Jemput ahli dipilih</button></p></form>` : '<p class="muted">Tiada ahli dijumpai dengan nama itu (atau mereka sudah dijemput).</p>') : ''}
+${list.length ? `<table><tr><th>Nama</th><th>Daerah</th><th>Jawatan</th><th>Status</th><th></th></tr>
+${list.map((m) => `<tr><td>${esc(m.name)}</td><td>${esc(m.district_name)}</td><td class="small">${esc(jaw(m.id))}</td>
+<td>${m.reg_status === 'attended' ? '<span class="pill ok">Hadir</span>' : m.reg_status ? 'Berdaftar' : '<span class="muted">Belum daftar</span>'}</td>
+<td><form method="post" action="/admin/program/${p.id}/jemput/${m.id}/batal"><button class="secondary" style="padding:4px 10px">Buang</button></form></td></tr>`).join('')}</table>`
+    : '<p class="muted">Belum ada ahli dijemput.</p>'}</div>`;
+  };
+  app.post('/admin/program/:id/jemput', (req, res) => {
+    svc.invite(db, Number(req.params.id), req.body.member_id, req.member.id);
+    res.redirect(`/admin/program/${req.params.id}?m=invited#jemputan`);
+  });
+  app.post('/admin/program/:id/jemput/:memberId/batal', (req, res) => {
+    svc.uninvite(db, Number(req.params.id), Number(req.params.memberId));
+    res.redirect(`/admin/program/${req.params.id}?m=uninvited#jemputan`);
   });
 
   app.post('/admin/program/:id/hadir/:memberId', handle((req, res) => {
