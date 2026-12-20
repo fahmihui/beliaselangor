@@ -262,7 +262,8 @@ const ADDED_COLUMNS = {
   programs: [
     ['district_id', 'INTEGER REFERENCES districts(id)'],   // NULL = peringkat negeri
     ['created_by', 'INTEGER REFERENCES members(id)'],      // superadmin or mediator who added it
-    ['audience', "TEXT NOT NULL DEFAULT 'umum'"],          // Kategori Program: umum | berjawatan | jemputan (src/programs.js)
+    ['audience', "TEXT NOT NULL DEFAULT 'umum'"],
+    ['short_code', 'TEXT'],                                // pautan pendek /p/CODE (src/programs.js)          // Kategori Program: umum | berjawatan | jemputan (src/programs.js)
   ],
 };
 
@@ -275,7 +276,12 @@ function migrate(db) {
     CREATE INDEX IF NOT EXISTS idx_members_district ON members(district_id);
     CREATE INDEX IF NOT EXISTS idx_members_affiliate ON members(affiliate_id);
     CREATE INDEX IF NOT EXISTS idx_members_referrer ON members(referrer_id);
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_members_username ON members(username COLLATE NOCASE) WHERE username IS NOT NULL;`);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_members_username ON members(username COLLATE NOCASE) WHERE username IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_programs_short ON programs(short_code) WHERE short_code IS NOT NULL;`);
+  // Programs made before short links existed get one now.
+  const { newShortCode } = require('./shortcode');
+  const set = db.prepare('UPDATE programs SET short_code = ? WHERE id = ?');
+  for (const { id } of db.prepare('SELECT id FROM programs WHERE short_code IS NULL').all()) set.run(newShortCode(db), id);
 }
 
 function seedReference(db) {

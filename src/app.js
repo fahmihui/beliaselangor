@@ -3,6 +3,7 @@ const multer = require('multer');
 const QRCode = require('qrcode');
 const auth = require('./auth');
 const svc = require('./programs');
+const shortcode = require('./shortcode');
 const members = require('./members');
 const pii = require('./pii');
 const PRIVACY_NOTICE = require('./privacy');
@@ -466,6 +467,18 @@ ${list.length ? `<div class="grid">${list.map(programCard).join('')}</div>` : '<
     res.set({ 'Content-Type': img.mime, 'Cache-Control': req.query.v ? 'public, max-age=31536000, immutable' : 'no-cache', 'X-Content-Type-Options': 'nosniff' }).send(Buffer.from(img.data));
   });
 
+  // Pautan pendek: /p/K7M2Q -> the program page (which applies Kategori Program).
+  app.get('/p/:code', (req, res) => {
+    const code = shortcode.normalise(req.params.code);
+    const p = shortcode.valid(code) && db.prepare('SELECT slug FROM programs WHERE short_code = ?').get(code);
+    if (!p) return render(req, res, 'Tidak dijumpai', '<p>Pautan program tidak dijumpai.</p>', null, 404);
+    res.redirect(`/program/${p.slug}`);
+  });
+  const shortUrl = (req, p) => (p.short_code ? `${origin(req)}/p/${p.short_code}` : null);
+  // Link box with a copy button (falls back to selecting the text).
+  const shareBox = (url) => `<div class="row" style="align-items:center;gap:8px;flex-wrap:wrap"><input readonly value="${esc(url)}" onclick="this.select()" style="flex:1;min-width:220px;font-weight:700">
+<button type="button" class="secondary" onclick="var b=this,i=b.previousElementSibling;i.select();(navigator.clipboard?navigator.clipboard.writeText(i.value):Promise.reject()).then(function(){b.textContent='Disalin ✓'},function(){document.execCommand('copy');b.textContent='Disalin ✓'})">Salin pautan</button></div>`;
+
   app.get('/program/:slug', (req, res) => {
     const p = svc.getProgram(db, req.params.slug);
     if (!p || p.status === 'draft') return render(req, res, 'Tidak dijumpai', '<p>Program tidak dijumpai.</p>', null, 404);
@@ -494,6 +507,7 @@ ${members.programInterests(db, p.id).map((i) => `<span class="pill">${esc(i.name
 <p>${audiencePill(p.audience)}${p.points ? `<span class="pill pts">+${p.points} mata bila hadir</span> ` : ''}
 ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat</span>` : ''}</p>
 <div style="white-space:pre-wrap;overflow-wrap:anywhere">${linkify(p.description)}</div><hr>${action}
+${shortUrl(req, p) ? `<p class="small muted" style="margin:14px 0 6px">${p.audience && p.audience !== 'umum' ? 'Pautan program (hanya ahli yang layak boleh buka)' : 'Kongsi program ini'}</p>${shareBox(shortUrl(req, p))}` : ''}
 <p class="muted">Pada hari program, imbas kod QR di kaunter pendaftaran untuk merekod kehadiran dan dapatkan mata.</p></div>`);
   });
 
@@ -881,6 +895,7 @@ ${v.id ? '<p class="hint" style="margin:0">Pautan program dan kod QR kekal sama.
     const attended = people.filter((a) => a.status === 'attended').length;
     render(req, res, p.title, `<h1>${esc(p.title)}</h1>
 <p>${audiencePill(p.audience) || '<span class="pill">Umum</span>'}</p>
+${shortUrl(req, p) ? `<div class="card"><h3 style="margin:0 0 8px">Pautan pendek program</h3>${shareBox(shortUrl(req, p))}<p class="hint" style="margin:8px 0 0">Kongsi pautan ini di WhatsApp, poster atau media sosial.${p.audience && p.audience !== 'umum' ? ' Program ini terhad: hanya ahli yang layak boleh membukanya.' : ''}</p></div>` : ''}
 <p><a class="btn" href="/admin/program/${p.id}/qr" target="_blank">Buka skrin QR daftar masuk</a>
 <a class="btn secondary" href="/admin/program/${p.id}/kemaskini">Kemaskini program</a>
 <a class="btn secondary" href="/admin/program/${p.id}/peserta.csv">Muat turun senarai (CSV)</a>
