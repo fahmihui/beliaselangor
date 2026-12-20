@@ -1,4 +1,4 @@
-// Single sign-on for the other MBS portals (laporan.beliaselangor.com).
+// Single sign-on for the other MBS portals (laporan. and mesyuarat.beliaselangor.com).
 // A signed-in member visiting /sso?return=<url> is sent back to <url> with a
 // ticket signed with SSO_SECRET (the same secret is set on the other site).
 // The ticket is valid for 2 minutes, can be used once, and carries only the
@@ -8,7 +8,7 @@
 const crypto = require('node:crypto');
 
 const TICKET_SECONDS = 120;
-const DEFAULT_ORIGINS = 'https://laporan.beliaselangor.com';
+const DEFAULT_ORIGINS = 'https://laporan.beliaselangor.com,https://mesyuarat.beliaselangor.com';
 
 function allowedOrigins(env = process.env) {
   return String(env.SSO_RETURN_ORIGINS || DEFAULT_ORIGINS).split(',').map((s) => s.trim()).filter(Boolean);
