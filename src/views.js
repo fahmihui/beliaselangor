@@ -61,6 +61,7 @@ h3{font-weight:800}
 .muted{color:var(--muted)}.small{font-size:13px}
 .pill{display:inline-block;padding:3px 10px;border-radius:99px;background:#eef1f4;font-size:12px;font-weight:700}
 .pill.ok{background:var(--yellow);color:var(--ink)}.pill.pts{background:#fde7c4;color:#8a4b00}
+.pill.kat{background:#ffe1e2;color:#9b0f15}
 button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:var(--red);color:#fff;border:0;border-radius:24px;
   padding:12px 22px;font:600 15px Figtree,system-ui,sans-serif;cursor:pointer;text-decoration:none}
 button:hover,.btn:hover{background:var(--deep)}
@@ -68,7 +69,7 @@ button:hover,.btn:hover{background:var(--deep)}
 button.secondary,.btn.secondary{background:transparent;color:var(--redorange);border:1px solid var(--redorange);border-radius:16px}
 button.secondary:hover,.btn.secondary:hover{background:#fff0ea}
 button.block,.btn.block{width:100%;font-size:17px;padding:14px}
-form.stack{display:grid;gap:12px;min-width:0}form.stack input:not([type=checkbox]),form.stack select,form.stack textarea{width:100%;max-width:100%;min-width:0}label{display:grid;gap:6px;font-weight:600;font-size:14px}
+form.stack{display:grid;gap:12px;min-width:0}form.stack input:not([type=checkbox]):not([type=radio]),form.stack select,form.stack textarea{width:100%;max-width:100%;min-width:0}label{display:grid;gap:6px;font-weight:600;font-size:14px}
 input,textarea,select{font:16px Figtree,system-ui,sans-serif;padding:14px 18px;border:1px solid rgba(226,232,240,.9);background:var(--field);border-radius:24px;color:#0f172a}
 textarea{border-radius:16px}input:focus,textarea:focus,select:focus{outline:2px solid var(--orange);border-color:transparent}
 .flash{padding:12px 16px;border-radius:16px;margin-bottom:14px;font-weight:600}.flash.err{background:#fde8e4;color:#8a1c06}.flash.ok{background:#fff6b8;color:var(--ink)}
@@ -151,13 +152,17 @@ function layout({ title, member, flash, body }) {
 <main>${flash ? `<div class="flash ${flash.type}">${esc(flash.msg)}</div>` : ''}${body}</main></body></html>`;
 }
 
+// Kategori Program badge; nothing for Umum.
+const AUDIENCE_PILL = { berjawatan: 'Pimpinan Sahaja', jemputan: 'Jemputan Khusus' };
+const audiencePill = (a) => (AUDIENCE_PILL[a] ? `<span class="pill kat">${AUDIENCE_PILL[a]}</span> ` : '');
+
 function programCard(p) {
   const full = p.capacity != null && p.registered >= p.capacity;
   return `<div class="card pcard">${p.poster_at ? `<a href="/program/${esc(p.slug)}" tabindex="-1" aria-hidden="true"><img class="poster" src="/program/${p.id}/poster?v=${encodeURIComponent(p.poster_at)}" alt="" loading="lazy"></a>` : ''}<div class="date">${esc(fmtDate(p.starts_at))}</div>
 <h3><a href="/program/${esc(p.slug)}">${esc(p.title)}</a></h3><div class="muted small">${esc(p.location)}</div>
-<p>${p.points ? `<span class="pill pts">+${p.points} mata</span> ` : ''}
+<p>${audiencePill(p.audience)}${p.points ? `<span class="pill pts">+${p.points} mata</span> ` : ''}
 ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat</span>` : ''}
 ${full ? ' <span class="pill">Penuh</span>' : ''}</p></div>`;
 }
 
-module.exports = { esc, linkify, fmtDate, layout, programCard, initials, TZ };
+module.exports = { esc, linkify, fmtDate, layout, programCard, audiencePill, initials, TZ };

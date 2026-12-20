@@ -292,6 +292,14 @@ function matchingMemberCount(db, programId) {
     WHERE m.deleted_at IS NULL AND (p.district_id IS NULL OR p.district_id = m.district_id)`).get(programId).n;
 }
 
+// SQL true when member :col holds a jawatan in MBS itself (not a badan gabungan).
+const MBS_POSITION_SQL = (col) => `EXISTS (SELECT 1 FROM member_positions mp WHERE mp.member_id = ${col}
+  AND mp.affiliate_id IS NULL AND (mp.district_id IS NOT NULL OR mp.org_other = '${MBS_NAME}'))`;
+// SQL true when program p is visible to member :col (NULL = signed out). Uses the parameter twice.
+const VISIBLE_SQL = `(COALESCE(p.audience, 'umum') = 'umum'
+  OR (p.audience = 'berjawatan' AND ${MBS_POSITION_SQL('?')})
+  OR (p.audience = 'jemputan' AND EXISTS (SELECT 1 FROM program_invites pi2 WHERE pi2.program_id = p.id AND pi2.member_id = ?)))`;
+
 // Upcoming programs ranked for a member: shared interests first, then a
 // program in their own district. Programs with neither are left out.
 function recommendedPrograms(db, memberId, { limit = 6, nowIso = new Date().toISOString() } = {}) {
@@ -304,13 +312,14 @@ function recommendedPrograms(db, memberId, { limit = 6, nowIso = new Date().toIS
     WHERE p.status = 'published' AND p.ends_at >= ?
       AND NOT EXISTS (SELECT 1 FROM registrations r WHERE r.program_id = p.id AND r.member_id = ? AND r.status != 'cancelled')
       AND (p.district_id IS NULL OR p.district_id = (SELECT district_id FROM members WHERE id = ?))
+      AND ${VISIBLE_SQL}
     ORDER BY shared DESC, same_district DESC, p.starts_at LIMIT ?`)
-    .all(memberId, memberId, nowIso, memberId, memberId, limit * 3)
+    .all(memberId, memberId, nowIso, memberId, memberId, memberId, memberId, limit * 3)
     .filter((p) => p.shared > 0 || p.same_district)
     .slice(0, limit);
 }
 
 module.exports = {
   CONSENT_VERSION, MBS_NAME, referenceData, parseProfile, parsePositions, parseUsername, memberPositions, positionsText, writeProfile, updateProfile, getProfile, isProfileComplete,
-  exportData, deleteAccount, listMembers, programInterests, setProgramInterests, matchingMemberCount, recommendedPrograms,
+  MBS_POSITION_SQL, VISIBLE_SQL, exportData, deleteAccount, listMembers, programInterests, setProgramInterests, matchingMemberCount, recommendedPrograms,
 };
