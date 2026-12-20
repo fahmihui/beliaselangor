@@ -88,3 +88,33 @@ test('restricted program pages are hidden; admin sets Kategori and invites by na
     assert.equal(svc.invitees(db, jemp).length, 0);
   } finally { server.close(); }
 });
+
+test('every program gets a short link /p/CODE that opens it', async () => {
+  const { db, umum, khas } = setup();
+  const code = svc.getProgram(db, umum).short_code;
+  assert.match(code, /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{5}$/);
+  assert.notEqual(code, svc.getProgram(db, khas).short_code);
+  const server = createApp(db).listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    let r = await fetch(`${base}/p/${code.toLowerCase()}`, { redirect: 'manual' });
+    assert.equal(r.status, 302);
+    assert.equal(r.headers.get('location'), `/program/${svc.getProgram(db, umum).slug}`);
+    r = await fetch(`${base}/program/${svc.getProgram(db, umum).slug}`);
+    assert.match(await r.text(), new RegExp(`/p/${code}`));
+    r = await fetch(`${base}/p/ZZZZ9`, { redirect: 'manual' });
+    assert.equal(r.status, 404);
+  } finally { server.close(); }
+});
+
+test('programs made before short links get one when the database opens', () => {
+  const file = require('node:path').join(require('node:os').tmpdir(), `mbs-short-${process.pid}.db`);
+  let db = openDb(file);
+  const id = svc.createProgram(db, { title: 'Lama', starts_at: soon(1), ends_at: soon(2) });
+  db.prepare('UPDATE programs SET short_code = NULL WHERE id = ?').run(id);
+  db.close();
+  db = openDb(file);
+  assert.match(svc.getProgram(db, id).short_code, /^[2-9A-Z]{5}$/);
+  db.close();
+  require('node:fs').rmSync(file);
+});

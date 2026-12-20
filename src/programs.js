@@ -3,6 +3,7 @@ const { tx } = require('./db');
 const { UserError } = require('./errors');
 const { setProgramInterests, MBS_POSITION_SQL, VISIBLE_SQL } = require('./members');
 const { verifyToken, verifyTicket, checkinOpen } = require('./checkin');
+const { newShortCode } = require('./shortcode');
 
 // ---------- Kategori Program (who may see and register) ----------
 // umum: everyone, signed in or not. berjawatan: members whose profile lists a
@@ -90,10 +91,10 @@ function createProgram(db, p, createdBy = null) {
 
   return tx(db, () => {
     const r = db.prepare(`INSERT INTO programs
-      (slug, title, description, location, starts_at, ends_at, capacity, points, allow_walk_in, status, checkin_secret, district_id, created_by, audience)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      (slug, title, description, location, starts_at, ends_at, capacity, points, allow_walk_in, status, checkin_secret, district_id, created_by, audience, short_code)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       slug, f.title, f.description, f.location, f.starts_at, f.ends_at, f.capacity, f.points,
-      f.allow_walk_in, f.status, crypto.randomBytes(32).toString('hex'), f.district_id, createdBy, f.audience);
+      f.allow_walk_in, f.status, crypto.randomBytes(32).toString('hex'), f.district_id, createdBy, f.audience, newShortCode(db));
     const id = Number(r.lastInsertRowid);
     setProgramInterests(db, id, p.interests);
     return id;
