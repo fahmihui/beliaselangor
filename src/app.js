@@ -318,7 +318,11 @@ ${urusSetiaHelp}
     if (!(channel === 'email' && notifier.email) && !(channel === 'whatsapp' && notifier.whatsapp)) {
       return render(req, res, 'Lupa kata laluan', forgotPage(req.body), err('Pilih cara penghantaran.'), 400);
     }
-    const { handle, send } = pwreset.request(db, { identifier: req.body.identifier, channel, ip: req.ip });
+    // Behind Hostinger's CDN req.ip can be a shared proxy address, so the
+    // per-IP limit keys on the first X-Forwarded-For hop when there is one.
+    const ip = String(req.get('x-forwarded-for') || '').split(',')[0].trim() || req.ip;
+    const { handle, send, why } = pwreset.request(db, { identifier: req.body.identifier, channel, ip });
+    console.log(`[reset] ${channel} request: ${why}${send ? ` (member ${send.member.id})` : ''}`);
     if (send?.channel === 'email') {
       const link = `${(baseUrl || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '')}/set-semula-kata-laluan?t=${send.token}`;
       const hi = `Salam ${send.member.name},`;
@@ -328,9 +332,11 @@ ${urusSetiaHelp}
 <p style="color:#555;font-size:14px">Pautan ini sah selama ${pwreset.EMAIL_MINUTES} minit dan boleh digunakan sekali sahaja. Jika butang tidak berfungsi, salin pautan ini:<br>${esc(link)}</p>
 <p style="color:#555;font-size:14px">Jika anda tidak membuat permintaan ini, abaikan e-mel ini. Kata laluan anda tidak berubah.</p><p>Majlis Belia Negeri Selangor</p>`;
       notifier.sendEmail({ to: send.to, subject: 'Set semula kata laluan Portal Ahli MBS', text, html })
-        .catch((e) => console.error('[reset] e-mail failed', e.message));
+        .then(() => console.log(`[reset] e-mail sent (member ${send.member.id})`))
+        .catch((e) => console.error('[reset] e-mail failed', e.code || '', e.message));
     } else if (send?.channel === 'whatsapp') {
       notifier.sendWhatsAppCode({ to: send.to, code: send.code })
+        .then(() => console.log(`[reset] WhatsApp sent (member ${send.member.id})`))
         .catch((e) => console.error('[reset] WhatsApp failed', e.message));
     }
     if (channel === 'whatsapp') return res.redirect(303, `/lupa-kata-laluan/kod?h=${handle}`);
