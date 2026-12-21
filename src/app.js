@@ -1000,6 +1000,10 @@ ${st.top.map((r) => `<tr><td>${esc(r.name)} <span class="muted small">@${esc(r.u
 <p><a class="btn secondary" href="/admin/ahli">Kembali ke senarai ahli</a></p>`);
   });
 
+  // members.created_at is SQLite UTC ('YYYY-MM-DD HH:MM:SS'); show the Malaysian date, e.g. "21 Dis 2026".
+  const joinedDate = (s) => (s ? new Date(String(s).replace(' ', 'T') + (String(s).includes('Z') ? '' : 'Z'))
+    .toLocaleDateString('ms-MY', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', year: 'numeric' }) : '');
+
   app.get('/admin/ahli', (req, res) => {
     const f = memberFilters(req.query);
     const list = members.listMembers(db, f);
@@ -1014,11 +1018,12 @@ ${st.top.map((r) => `<tr><td>${esc(r.name)} <span class="muted small">@${esc(r.u
 <select name="position">${opt('', 'Semua ahli', f.position)}${opt('ya', 'Ada jawatan', f.position)}</select>
 <button>Tapis</button></form>
 <p class="row"><strong>${list.length}</strong> ahli <a class="btn secondary" style="padding:6px 14px" href="/admin/ahli.csv${qs ? `?${qs}` : ''}">Muat turun CSV</a> <a class="btn secondary" style="padding:6px 14px" href="/admin/perkenalan">Siapa perkenalkan MBS</a></p>
-<div class="card" style="overflow-x:auto"><table><tr><th>Nama</th><th>MyKad</th><th>Umur</th><th>Jantina</th><th>Daerah</th><th>Badan</th><th>Jawatan</th><th>Minat</th><th>Diperkenalkan</th><th></th></tr>
+<div class="card" style="overflow-x:auto"><table><tr><th>Nama</th><th>MyKad</th><th>Umur</th><th>Jantina</th><th>Daerah</th><th>Badan</th><th>Jawatan</th><th>Minat</th><th>Diperkenalkan</th><th>Daftar sejak</th><th></th></tr>
 ${list.map((m) => `<tr><td>${esc(m.name)}<div class="muted small">${esc(m.email)}</div></td><td class="small" style="white-space:nowrap">${esc(pii.maskIc(m.ic_last4))}</td>
 <td>${m.birth_date ? pii.ageOn(m.birth_date) : ''}</td><td>${esc(m.gender || '')}</td><td>${esc(m.district_name)}</td>
 <td class="small">${esc(m.affiliate_name || m.affiliate_other || (m.district_name ? 'Individu' : ''))}</td><td class="small">${esc(m.positions)}</td><td class="small">${esc(m.interests)}</td>
 <td class="small">${esc(referralText(m))}${m.referred_count ? `<div class="muted">Perkenal ${m.referred_count} ahli</div>` : ''}</td>
+<td class="small" style="white-space:nowrap">${esc(joinedDate(m.created_at))}</td>
 <td><form method="post" action="/admin/ahli/${m.id}/kata-laluan" onsubmit="return confirm('Set semula kata laluan ahli ini? Kata laluan lama tidak akan berfungsi lagi.')"><button class="secondary" style="padding:4px 10px;white-space:nowrap">Set semula kata laluan</button></form></td></tr>`).join('')}</table></div>`);
   });
 

@@ -175,6 +175,10 @@ test('HTTP: admin member list filters and never exposes full IC', async () => {
     assert.match(html, /klang@x\.my/);
     assert.ok(!html.includes('gombak@x.my'));
     assert.ok(!html.includes('000822106335') && !html.includes('000822-10'));
+    db.prepare("UPDATE members SET created_at = '2026-12-20 18:30:00' WHERE email = 'klang@x.my'").run();
+    html = await (await fetch(`${base}/admin/ahli?district=klang`, { headers: { cookie } })).text();
+    assert.match(html, /<th>Daftar sejak<\/th>/);
+    assert.match(html, /21 Dis 2026/); // UTC evening = next day in Malaysia
     r = await fetch(`${base}/admin/ahli.csv?interest=digital`, { headers: { cookie } });
     const csv = await r.text();
     assert.match(csv, /gombak@x\.my/);
