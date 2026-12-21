@@ -169,6 +169,9 @@ const MIGRATIONS = [
       CONSTRAINT fk_mf_meeting FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   ]],
+  [4, 'minutes file Google Drive link', [
+    "ALTER TABLE minutes_files ADD COLUMN source_url VARCHAR(500) NULL AFTER size",
+  ]],
 ];
 
 async function migrate(pool, log = () => {}) {

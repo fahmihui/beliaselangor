@@ -292,7 +292,7 @@ function register(app, { q, render, signedIn, allow, audit, baseUrl, secure }) {
   app.get('/m/:id/minit', signedIn, meeting, async (req, res) => {
     const d = await minutesData(req.meeting);
     if (!canReadMinutes(req.user, d.min)) return render(req, res, 'Minit', v.errorPage('Minit belum disahkan', 'Minit mesyuarat ini akan dipaparkan selepas disahkan oleh Presiden.'), '/minit');
-    const [file] = await q('SELECT id, filename, mime, size, created_at FROM minutes_files WHERE meeting_id = ?', [req.meeting.id]);
+    const [file] = await q('SELECT id, filename, mime, size, source_url, created_at FROM minutes_files WHERE meeting_id = ?', [req.meeting.id]);
     render(req, res, 'Minit', mv.minutesPage(req.user, req.meeting, { ...d, file, history: await history(req.meeting.id) }), '/minit');
   });
 
@@ -354,25 +354,30 @@ function register(app, { q, render, signedIn, allow, audit, baseUrl, secure }) {
   const receive = (req, res) => new Promise((resolve) => uploadOne(req, res, (err) => resolve(err)));
   const fileName = (s) => clean(String(s || '').normalize('NFC').replace(/[\\/:*?"<>|\x00-\x1f]+/g, '-'), 200) || 'minit';
   const pending = async (req) => {
-    const [f] = await q('SELECT id, filename, mime, size, parsed, target_meeting_id, uploaded_by, created_at FROM minutes_files WHERE id = ? AND meeting_id IS NULL', [Number(req.params.fid) || 0]);
+    const [f] = await q('SELECT id, filename, mime, size, source_url, parsed, target_meeting_id, uploaded_by, created_at FROM minutes_files WHERE id = ? AND meeting_id IS NULL', [Number(req.params.fid) || 0]);
     return f && (f.uploaded_by === req.user.id || can(req.user, 'roles.manage')) ? f : null;
   };
   const uploadForm = (req, res, err, status = 200) => render(req, res, 'Muat naik minit', mv.uploadStart(err), '/minit', status);
 
-  // Saves the upload as pending, reads it, and opens the review page.
+  // Saves the upload (a chosen file or a Google Drive link) as pending,
+  // reads it, and opens the review page.
   async function takeUpload(req, res, target) {
     const err = await receive(req, res);
     const fail = (msg) => (target ? back(res, target, '/minit', msg) : uploadForm(req, res, mv.UPLOAD_ERR[msg], 400));
     if (err) return fail(err.code === 'LIMIT_FILE_SIZE' ? 'filebesar' : 'filebad');
-    const f = req.file;
-    const kind = f && mf.kindOf(f.buffer);
+    let got;
+    if (req.file?.size) got = { buffer: req.file.buffer, name: req.file.originalname, url: null };
+    else if (String(req.body?.pautan || '').trim()) {
+      try { got = await mf.fetchDrive(req.body.pautan); } catch (e) { return fail(mv.UPLOAD_ERR[e.message] ? e.message : 'drivefail'); }
+    } else return fail('filebad');
+    const kind = mf.kindOf(got.buffer);
     if (!kind) return fail('filebad');
-    const parsed = await mf.read(f.buffer, kind);
+    const parsed = await mf.read(got.buffer, kind);
     await q('DELETE FROM minutes_files WHERE meeting_id IS NULL AND created_at < UTC_TIMESTAMP() - INTERVAL 1 DAY');
     let r;
     try {
-      r = await q('INSERT INTO minutes_files (meeting_id, target_meeting_id, filename, mime, size, data, parsed, uploaded_by) VALUES (NULL,?,?,?,?,?,?,?)',
-        [target ? target.id : null, fileName(f.originalname), mf.mimeOf(kind), f.size, f.buffer, JSON.stringify(parsed), req.user.id]);
+      r = await q('INSERT INTO minutes_files (meeting_id, target_meeting_id, filename, mime, size, source_url, data, parsed, uploaded_by) VALUES (NULL,?,?,?,?,?,?,?,?)',
+        [target ? target.id : null, fileName(got.name), mf.mimeOf(kind), got.buffer.length, got.url, got.buffer, JSON.stringify(parsed), req.user.id]);
     } catch (e) {
       if (e.code === 'ER_NET_PACKET_TOO_LARGE') return fail('filebesar');
       throw e;
