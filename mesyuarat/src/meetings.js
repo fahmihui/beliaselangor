@@ -7,6 +7,8 @@ const mv = require('./mviews');
 const v = require('./views');
 const { fromLocal, ymd, todayYmd } = require('./time');
 const minutes = require('./minutes');
+const multer = require('multer');
+const mf = require('./minitfile');
 
 const PASS_COOKIE = 'ms_hadir';
 const MODES = ['fizikal', 'dalam_talian', 'hibrid'];
@@ -45,7 +47,7 @@ function register(app, { q, render, signedIn, allow, audit, baseUrl, secure }) {
 
   const listMeetings = async (user, where, order, limit = 100) => {
     const all = can(user, 'meeting.view_all');
-    return q(`SELECT m.*, mi.status AS min_status FROM meetings m LEFT JOIN minutes mi ON mi.meeting_id = m.id
+    return q(`SELECT m.*, mi.status AS min_status, mi.source AS min_source FROM meetings m LEFT JOIN minutes mi ON mi.meeting_id = m.id
       ${all ? '' : 'JOIN meeting_invitees iv ON iv.meeting_id = m.id AND iv.user_id = ?'}
       WHERE ${where} ORDER BY m.starts_at ${order} LIMIT ${limit}`, all ? [] : [user.id]);
   };
@@ -72,7 +74,7 @@ function register(app, { q, render, signedIn, allow, audit, baseUrl, secure }) {
     render(req, res, 'Arkib', mv.archivePage(await listMeetings(req.user, 'm.archived_at IS NOT NULL', 'DESC', 200)), '/arkib'));
   app.get('/minit', signedIn, async (req, res) => {
     const rows = await listMeetings(req.user, '1 = 1', 'DESC', 200);
-    render(req, res, 'Minit', mv.minitIndex(rows.map((r) => ({ ...r, status: r.min_status }))), '/minit');
+    render(req, res, 'Minit', mv.minitIndex(req.user, rows.map((r) => ({ ...r, status: r.min_status, source: r.min_source }))), '/minit');
   });
 
   // ---------- create / edit / archive ----------
@@ -129,7 +131,7 @@ function register(app, { q, render, signedIn, allow, audit, baseUrl, secure }) {
     const m = req.meeting;
     const docs = await q('SELECT * FROM meeting_documents WHERE meeting_id = ? ORDER BY sort_order, id', [m.id]);
     const [min] = await q('SELECT * FROM minutes WHERE meeting_id = ?', [m.id]);
-    if (min) min.has_text = minutes.parseItems(min.items).some((x) => x.points.length);
+    if (min) min.has_text = min.source === 'muat_naik' || minutes.parseItems(min.items).some((x) => x.points.length);
     const actions = await q('SELECT status FROM actions WHERE meeting_id = ?', [m.id]);
     const [[att]] = [await q('SELECT COUNT(*) n FROM attendance WHERE meeting_id = ?', [m.id])];
     const [[inv]] = [await q('SELECT COUNT(*) n FROM meeting_invitees WHERE meeting_id = ?', [m.id])];
@@ -290,13 +292,14 @@ function register(app, { q, render, signedIn, allow, audit, baseUrl, secure }) {
   app.get('/m/:id/minit', signedIn, meeting, async (req, res) => {
     const d = await minutesData(req.meeting);
     if (!canReadMinutes(req.user, d.min)) return render(req, res, 'Minit', v.errorPage('Minit belum disahkan', 'Minit mesyuarat ini akan dipaparkan selepas disahkan oleh Presiden.'), '/minit');
-    render(req, res, 'Minit', mv.minutesPage(req.user, req.meeting, { ...d, history: await history(req.meeting.id) }), '/minit');
+    const [file] = await q('SELECT id, filename, mime, size, created_at FROM minutes_files WHERE meeting_id = ?', [req.meeting.id]);
+    render(req, res, 'Minit', mv.minutesPage(req.user, req.meeting, { ...d, file, history: await history(req.meeting.id) }), '/minit');
   });
 
   app.post('/m/:id/minit', signedIn, allow('minutes.draft'), meeting, async (req, res) => {
     const m = req.meeting;
     const [min] = await q('SELECT status FROM minutes WHERE meeting_id = ?', [m.id]);
-    if (min && min.status !== 'draf') return back(res, m, '/minit', 'locked');
+    if (min && (min.status !== 'draf' || min.source === 'muat_naik')) return back(res, m, '/minit', 'locked');
     const n = Math.min(40, parseInt(req.body.count, 10) || 0);
     const items = [];
     for (let i = 0; i < n; i++) {
@@ -330,6 +333,7 @@ function register(app, { q, render, signedIn, allow, audit, baseUrl, secure }) {
   async function exportData(req, res) {
     const d = await minutesData(req.meeting);
     if (!d.min || !canReadMinutes(req.user, d.min)) { notFound(req, res); return null; }
+    if (d.min.source === 'muat_naik') { res.redirect(`/m/${req.meeting.id}/minit/fail`); return null; }
     return { ...d, attendance: await attendanceList(req.meeting.id) };
   }
   app.get('/m/:id/minit.docx', signedIn, meeting, async (req, res) => {
@@ -343,6 +347,118 @@ function register(app, { q, render, signedIn, allow, audit, baseUrl, secure }) {
     const d = await exportData(req, res);
     if (!d) return;
     res.send(mv.minutesPrint(req.meeting, { ...d, status: d.min.status, approvedAt: d.min.approved_at }));
+  });
+
+  // ---------- existing minutes uploaded as PDF / Word ----------
+  const uploadOne = multer({ storage: multer.memoryStorage(), limits: { fileSize: mf.MAX_BYTES, files: 1, fields: 10 } }).single('fail');
+  const receive = (req, res) => new Promise((resolve) => uploadOne(req, res, (err) => resolve(err)));
+  const fileName = (s) => clean(String(s || '').normalize('NFC').replace(/[\\/:*?"<>|\x00-\x1f]+/g, '-'), 200) || 'minit';
+  const pending = async (req) => {
+    const [f] = await q('SELECT id, filename, mime, size, parsed, target_meeting_id, uploaded_by, created_at FROM minutes_files WHERE id = ? AND meeting_id IS NULL', [Number(req.params.fid) || 0]);
+    return f && (f.uploaded_by === req.user.id || can(req.user, 'roles.manage')) ? f : null;
+  };
+  const uploadForm = (req, res, err, status = 200) => render(req, res, 'Muat naik minit', mv.uploadStart(err), '/minit', status);
+
+  // Saves the upload as pending, reads it, and opens the review page.
+  async function takeUpload(req, res, target) {
+    const err = await receive(req, res);
+    const fail = (msg) => (target ? back(res, target, '/minit', msg) : uploadForm(req, res, mv.UPLOAD_ERR[msg], 400));
+    if (err) return fail(err.code === 'LIMIT_FILE_SIZE' ? 'filebesar' : 'filebad');
+    const f = req.file;
+    const kind = f && mf.kindOf(f.buffer);
+    if (!kind) return fail('filebad');
+    const parsed = await mf.read(f.buffer, kind);
+    await q('DELETE FROM minutes_files WHERE meeting_id IS NULL AND created_at < UTC_TIMESTAMP() - INTERVAL 1 DAY');
+    let r;
+    try {
+      r = await q('INSERT INTO minutes_files (meeting_id, target_meeting_id, filename, mime, size, data, parsed, uploaded_by) VALUES (NULL,?,?,?,?,?,?,?)',
+        [target ? target.id : null, fileName(f.originalname), mf.mimeOf(kind), f.size, f.buffer, JSON.stringify(parsed), req.user.id]);
+    } catch (e) {
+      if (e.code === 'ER_NET_PACKET_TOO_LARGE') return fail('filebesar');
+      throw e;
+    }
+    res.redirect(`/minit/fail/${r.insertId}`);
+  }
+
+  const mayUpload = allow('minutes.draft');
+  app.get('/minit/muat-naik', signedIn, mayUpload, allow('meeting.create'), (req, res) => uploadForm(req, res));
+  app.post('/minit/muat-naik', signedIn, mayUpload, allow('meeting.create'), (req, res) => takeUpload(req, res, null));
+  app.post('/m/:id/minit/fail', signedIn, mayUpload, meeting, async (req, res) => {
+    const [min] = await q('SELECT status, source FROM minutes WHERE meeting_id = ?', [req.meeting.id]);
+    if (min && min.source !== 'muat_naik' && min.status !== 'draf') return back(res, req.meeting, '/minit', 'locked');
+    return takeUpload(req, res, req.meeting);
+  });
+
+  const reviewData = async (f) => {
+    const target = f.target_meeting_id ? await getMeeting(f.target_meeting_id) : null;
+    let parsed = {};
+    try { parsed = JSON.parse(f.parsed || '{}'); } catch { /* keep empty */ }
+    return { target, details: parsed.details || {}, actions: parsed.actions || [] };
+  };
+  app.get('/minit/fail/:fid', signedIn, mayUpload, async (req, res) => {
+    const f = await pending(req);
+    if (!f) return uploadForm(req, res, 'Muat naik ini telah tamat atau sudah disimpan. Sila muat naik semula.', 404);
+    render(req, res, 'Semak minit', mv.uploadReview(f, await reviewData(f)), '/minit');
+  });
+  app.post('/minit/fail/:fid/batal', signedIn, mayUpload, async (req, res) => {
+    const f = await pending(req);
+    if (f) await q('DELETE FROM minutes_files WHERE id = ? AND meeting_id IS NULL', [f.id]);
+    res.redirect(f?.target_meeting_id ? `/m/${f.target_meeting_id}/minit` : '/minit');
+  });
+  app.post('/minit/fail/:fid', signedIn, mayUpload, async (req, res) => {
+    const f = await pending(req);
+    if (!f) return uploadForm(req, res, 'Muat naik ini telah tamat atau sudah disimpan. Sila muat naik semula.', 404);
+    const data = await reviewData(f);
+    let m = data.target;
+    const n = Math.min(80, parseInt(req.body.count, 10) || 0);
+    const acts = [];
+    for (let i = 0; i < n; i++) {
+      if (req.body[`ambil_${i}`] !== '1') continue;
+      const task = clean(req.body[`task_${i}`], 500);
+      if (!task) continue;
+      acts.push([clean(req.body[`ref_${i}`], 20), task, clean(req.body[`owner_${i}`], 120),
+        /^\d{4}-\d{2}-\d{2}$/.test(req.body[`due_${i}`] || '') ? req.body[`due_${i}`] : null, req.body[`selesai_${i}`] === '1' ? 'selesai' : 'belum']);
+    }
+    const approved = /^\d{4}-\d{2}-\d{2}$/.test(req.body.approved_on || '') ? fromLocal(`${req.body.approved_on}T12:00`) : null;
+    if (!m) {
+      if (!can(req.user, 'meeting.create')) return allow('meeting.create')(req, res);
+      const { f: form, err } = readForm(req.body);
+      if (err) return render(req, res, 'Semak minit', mv.uploadReview(f, { ...data, form, err, body: req.body }), '/minit', 400);
+      const r = await q(`INSERT INTO meetings (ref, title, starts_at, ends_at, venue, mode, meet_url, agenda, quorum, qr_secret, created_by)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)`, [form.ref, form.title, form.starts_at, form.ends_at, form.venue, form.mode, form.meet_url, form.agenda, form.quorum, qr.newSecret(), req.user.id]);
+      m = await getMeeting(r.insertId);
+      audit(req.user.id, 'meeting.create', m.ref, { id: m.id, from: 'muat_naik' });
+    } else {
+      const [min] = await q('SELECT status, source FROM minutes WHERE meeting_id = ?', [m.id]);
+      if (min && min.source !== 'muat_naik' && min.status !== 'draf') return back(res, m, '/minit', 'locked');
+    }
+    await q('DELETE FROM minutes_files WHERE meeting_id = ?', [m.id]);
+    await q('UPDATE minutes_files SET meeting_id = ?, target_meeting_id = NULL, parsed = NULL WHERE id = ?', [m.id, f.id]);
+    await q(`INSERT INTO minutes (meeting_id, status, items, source, prepared_by, approved_at) VALUES (?, 'disahkan', '[]', 'muat_naik', ?, COALESCE(?, UTC_TIMESTAMP()))
+      ON DUPLICATE KEY UPDATE status = 'disahkan', items = '[]', source = 'muat_naik', approved_by = NULL, approved_at = COALESCE(?, UTC_TIMESTAMP())`, [m.id, req.user.id, approved, approved]);
+    await q('INSERT INTO minutes_history (meeting_id, user_id, action) VALUES (?,?,?)', [m.id, req.user.id, 'muat_naik']);
+    for (const a of acts) await q('INSERT INTO actions (meeting_id, minit_ref, task, owner, due_date, status, updated_by) VALUES (?,?,?,?,?,?,?)', [m.id, ...a, req.user.id]);
+    audit(req.user.id, 'minutes.upload', m.ref, { file: f.filename, actions: acts.length });
+    back(res, m, '/minit', 'dimuatnaik');
+  });
+
+  app.get('/m/:id/minit/fail', signedIn, meeting, async (req, res) => {
+    const [min] = await q('SELECT status FROM minutes WHERE meeting_id = ?', [req.meeting.id]);
+    const [f] = await q('SELECT filename, mime, size, data FROM minutes_files WHERE meeting_id = ?', [req.meeting.id]);
+    if (!f || !canReadMinutes(req.user, min)) return notFound(req, res);
+    const inline = f.mime === 'application/pdf' && req.query.muat !== '1';
+    res.set({
+      'Content-Type': f.mime, 'Content-Length': String(f.data.length), 'Cache-Control': 'private, no-store',
+      'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${f.filename.replace(/[^\x20-\x7e]|"/g, '_')}"; filename*=UTF-8''${encodeURIComponent(f.filename)}`,
+    }).send(f.data);
+  });
+  app.post('/m/:id/minit/fail/padam', signedIn, mayUpload, meeting, async (req, res) => {
+    const m = req.meeting;
+    await q('DELETE FROM minutes_files WHERE meeting_id = ?', [m.id]);
+    await q("DELETE FROM minutes WHERE meeting_id = ? AND source = 'muat_naik'", [m.id]);
+    await q('INSERT INTO minutes_history (meeting_id, user_id, action) VALUES (?,?,?)', [m.id, req.user.id, 'buang_fail']);
+    audit(req.user.id, 'minutes.file_delete', m.ref);
+    back(res, m, '/minit', 'deleted');
   });
 
   // ---------- actions ----------
