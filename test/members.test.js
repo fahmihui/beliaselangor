@@ -179,6 +179,11 @@ test('HTTP: admin member list filters and never exposes full IC', async () => {
     html = await (await fetch(`${base}/admin/ahli?district=klang`, { headers: { cookie } })).text();
     assert.match(html, /<th>Daftar sejak<\/th>/);
     assert.match(html, /21 Dis 2026/); // UTC evening = next day in Malaysia
+    assert.match(html, /2:30 PG/);
+    const klang = await loginAs(base, 'klang@x.my');
+    const akaun = await (await fetch(`${base}/akaun`, { headers: { cookie: klang } })).text();
+    assert.match(akaun, /Daftar Portal Ahli<\/th><td>Isn, 21 Dis 2026, 2:30 PG/);
+    assert.match(await (await fetch(`${base}/profil`, { headers: { cookie: klang } })).text(), /Daftar Portal Ahli sejak Isn, 21 Dis 2026, 2:30 PG/);
     r = await fetch(`${base}/admin/ahli.csv?interest=digital`, { headers: { cookie } });
     const csv = await r.text();
     assert.match(csv, /gombak@x\.my/);
@@ -220,6 +225,7 @@ test('HTTP: admin member list shows the 10 newest by default, search shows all, 
     assert.ok(html.indexOf('ahli12@x.my') < html.indexOf('ahli11@x.my'), 'newest first');
     assert.match(html, /Jumlah ahli<\/span><b>13</);
     assert.match(html, /12 profil lengkap/);
+    assert.match(html, /31 dan ke atas/);
     html = await (await fetch(`${base}/admin/ahli?q=ahli`, { headers: { cookie } })).text();
     assert.match(html, /12<\/strong> ahli sepadan/);
     assert.ok(html.includes('ahli1@x.my'));
