@@ -344,6 +344,7 @@ ${profileFields(values, { signup: true })}
 
   const profilePage = (p, next, values) => `<p class="eyebrow">Akaun ahli</p><h1>Profil saya</h1>
 ${members.isProfileComplete(p) ? '' : '<p class="lead">Lengkapkan profil anda untuk mendaftar program MBS.</p>'}
+<p class="small muted">Daftar Portal Ahli sejak ${esc(fmtDb(p.created_at))}</p>
 <div class="card" style="max-width:720px"><form class="stack" method="post" action="/profil"><input type="hidden" name="next" value="${esc(next)}">
 ${accountFields(values)}
 ${profileFields(values, { icMasked: p.ic_last4 ? pii.maskIc(p.ic_last4) : null, needConsent: !p.consent_at })}
@@ -388,8 +389,10 @@ ${members.isProfileComplete(p) ? `<table class="kv">${p.username ? row('Nama pen
 ${row('Daerah', esc(p.district_name))}${row('Badan', esc(p.affiliate_name || p.affiliate_other || 'Ahli individu'))}
 ${row('Jawatan', p.positions.length ? p.positions.map((r) => `${esc(r.title)} <span class="muted">· ${esc(r.org)}</span>`).join('<br>') : p.has_position === 0 ? 'Tiada' : '')}
 ${row('Pendidikan', esc([eduName(p.education_level), p.field_of_study, p.institution].filter(Boolean).join(', ')))}
-${row('Minat', p.interests.map((i) => `<span class="pill">${esc(i.name)}</span>`).join(' '))}</table>`
-    : '<p>Profil anda belum lengkap. <a href="/profil">Lengkapkan sekarang</a> untuk mendaftar program.</p>'}</div></div>
+${row('Minat', p.interests.map((i) => `<span class="pill">${esc(i.name)}</span>`).join(' '))}
+${row('Daftar Portal Ahli', esc(fmtDb(p.created_at)))}</table>`
+    : `<p>Profil anda belum lengkap. <a href="/profil">Lengkapkan sekarang</a> untuk mendaftar program.</p>
+<p class="small muted">Daftar Portal Ahli: ${esc(fmtDb(p.created_at))}</p>`}</div></div>
 ${recs.length ? `<h2 style="margin-top:24px">Program untuk anda</h2><div class="grid">${recs.map(programCard).join('')}</div>` : ''}
 <div class="card" style="margin-top:14px"><h2>Program saya</h2>${regs.length ? `<table><tr><th>Program</th><th>Tarikh</th><th>Status</th></tr>
 ${regs.map((r) => `<tr><td><a href="/program/${esc(r.slug)}">${esc(r.title)}</a></td><td>${esc(fmtDate(r.starts_at))}</td>
@@ -1000,11 +1003,48 @@ ${st.top.map((r) => `<tr><td>${esc(r.name)} <span class="muted small">@${esc(r.u
 <p><a class="btn secondary" href="/admin/ahli">Kembali ke senarai ahli</a></p>`);
   });
 
+  // members.created_at is SQLite UTC ('YYYY-MM-DD HH:MM:SS'); show the Malaysian date, e.g. "21 Dis 2026".
+  const joinedTime = (s) => (s ? new Date(String(s).replace(' ', 'T') + (String(s).includes('Z') ? '' : 'Z'))
+    .toLocaleTimeString('ms-MY', { timeZone: 'Asia/Kuala_Lumpur', hour: 'numeric', minute: '2-digit' }) : '');
+  const joinedDate = (s) => (s ? new Date(String(s).replace(' ', 'T') + (String(s).includes('Z') ? '' : 'Z'))
+    .toLocaleDateString('ms-MY', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', year: 'numeric' }) : '');
+
+  const pct = (n, d) => (d ? Math.round((100 * n) / d) : 0);
+  const membershipDashboard = (st) => {
+    const now = new Date();
+    const ageBands = [['15 - 17', 15, 17], ['18 - 24', 18, 24], ['25 - 30', 25, 30], ['31 dan ke atas', 31, 999]]
+      .map(([label, lo, hi]) => [label, st.birthDates.filter((b) => { const a = pii.ageOn(b, now); return a >= lo && a <= hi; }).length]);
+    const aged = st.birthDates.length;
+    const maxMonth = Math.max(1, ...st.monthly.map((m) => m.n));
+    const monthName = (ym) => new Date(`${ym}-15T00:00:00Z`).toLocaleDateString('ms-MY', { month: 'short', year: '2-digit', timeZone: 'UTC' });
+    const bars = (rows, total) => rows.map(([label, n]) => `<div class="bar"><span>${esc(label)}</span><i><b style="width:${pct(n, total)}%"></b></i><em>${n}</em></div>`).join('');
+    const maxDistrict = Math.max(1, ...st.districts.map((d) => d.n));
+    const delta = st.month - st.last_month;
+    return `<section class="mstats">
+<div class="kpis">
+<div class="kpi"><span>Jumlah ahli</span><b>${st.total.toLocaleString('en-US')}</b><small>${st.complete} profil lengkap (${pct(st.complete, st.total)}%)</small></div>
+<div class="kpi"><span>Baru bulan ini</span><b>${st.month}</b><small>${delta === 0 ? 'Sama seperti' : delta > 0 ? `+${delta} berbanding` : `${delta} berbanding`} bulan lepas (${st.last_month})</small></div>
+<div class="kpi"><span>7 hari lepas</span><b>${st.week}</b><small>${st.today} mendaftar hari ini</small></div>
+<div class="kpi"><span>Ada jawatan</span><b>${st.with_position}</b><small>${pct(st.with_position, st.total)}% daripada ahli</small></div>
+</div>
+<div class="mgrid">
+<div class="card"><h3>Pendaftaran 6 bulan</h3><div class="cols">${st.monthly.map((m) => `<div><em>${m.n}</em><i style="height:${Math.round((100 * m.n) / maxMonth)}%"></i><span>${esc(monthName(m.ym))}</span></div>`).join('')}</div></div>
+<div class="card"><h3>Ikut daerah</h3>${st.districts.map((d) => `<div class="bar"><span>${esc(d.name)}</span><i><b style="width:${Math.round((100 * d.n) / maxDistrict)}%"></b></i><em>${d.n}</em></div>`).join('')}</div>
+<div class="card"><h3>Jantina dan umur</h3>${bars([['Lelaki', st.male], ['Perempuan', st.female]], st.male + st.female)}
+<div style="height:10px"></div>${bars(ageBands, aged)}</div>
+<div class="card"><h3>Badan teratas</h3>${st.affiliates.length ? bars(st.affiliates.map((a) => [a.name, a.n]), st.affiliates[0].n) : '<p class="muted small">Belum ada.</p>'}
+<p class="small muted" style="margin:10px 0 0">${st.individu} ahli individu (tiada badan)</p></div>
+</div></section>`;
+  };
+
   app.get('/admin/ahli', (req, res) => {
     const f = memberFilters(req.query);
-    const list = members.listMembers(db, f);
     const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v)).toString();
+    // No search or filter: only the 10 newest sign-ups. A search shows every match, newest first.
+    const list = members.listMembers(db, qs ? f : { limit: 10 });
+    const st = members.membershipStats(db);
     render(req, res, 'Senarai ahli', `<p class="eyebrow">Papan pentadbir</p><h1>Senarai ahli</h1>
+${membershipDashboard(st)}
 <form class="card filters" method="get" action="/admin/ahli">
 <input name="q" placeholder="Cari nama, e-mel atau nama pengguna" value="${esc(f.q)}">
 <select name="district">${opt('', 'Semua daerah', f.district)}${ref.districts.map((d) => opt(d.code, d.name, f.district)).join('')}</select>
@@ -1013,12 +1053,13 @@ ${st.top.map((r) => `<tr><td>${esc(r.name)} <span class="muted small">@${esc(r.u
 <select name="gender">${opt('', 'Semua jantina', f.gender)}${ref.genders.map(([c, n]) => opt(c, n, f.gender)).join('')}</select>
 <select name="position">${opt('', 'Semua ahli', f.position)}${opt('ya', 'Ada jawatan', f.position)}</select>
 <button>Tapis</button></form>
-<p class="row"><strong>${list.length}</strong> ahli <a class="btn secondary" style="padding:6px 14px" href="/admin/ahli.csv${qs ? `?${qs}` : ''}">Muat turun CSV</a> <a class="btn secondary" style="padding:6px 14px" href="/admin/perkenalan">Siapa perkenalkan MBS</a></p>
-<div class="card" style="overflow-x:auto"><table><tr><th>Nama</th><th>MyKad</th><th>Umur</th><th>Jantina</th><th>Daerah</th><th>Badan</th><th>Jawatan</th><th>Minat</th><th>Diperkenalkan</th><th></th></tr>
+<p class="row">${qs ? `<strong>${list.length}</strong> ahli sepadan` : `<span><strong>${list.length}</strong> ahli paling baru mendaftar <span class="muted">(daripada ${st.total})</span></span>`} <a class="btn secondary" style="padding:6px 14px" href="/admin/ahli.csv${qs ? `?${qs}` : ''}">Muat turun CSV</a> <a class="btn secondary" style="padding:6px 14px" href="/admin/perkenalan">Siapa perkenalkan MBS</a></p>
+<div class="card" style="overflow-x:auto"><table><tr><th>Nama</th><th>MyKad</th><th>Umur</th><th>Jantina</th><th>Daerah</th><th>Badan</th><th>Jawatan</th><th>Minat</th><th>Diperkenalkan</th><th>Daftar sejak</th><th></th></tr>
 ${list.map((m) => `<tr><td>${esc(m.name)}<div class="muted small">${esc(m.email)}</div></td><td class="small" style="white-space:nowrap">${esc(pii.maskIc(m.ic_last4))}</td>
 <td>${m.birth_date ? pii.ageOn(m.birth_date) : ''}</td><td>${esc(m.gender || '')}</td><td>${esc(m.district_name)}</td>
 <td class="small">${esc(m.affiliate_name || m.affiliate_other || (m.district_name ? 'Individu' : ''))}</td><td class="small">${esc(m.positions)}</td><td class="small">${esc(m.interests)}</td>
 <td class="small">${esc(referralText(m))}${m.referred_count ? `<div class="muted">Perkenal ${m.referred_count} ahli</div>` : ''}</td>
+<td class="small" style="white-space:nowrap">${esc(joinedDate(m.created_at))}<div class="muted">${esc(joinedTime(m.created_at))}</div></td>
 <td><form method="post" action="/admin/ahli/${m.id}/kata-laluan" onsubmit="return confirm('Set semula kata laluan ahli ini? Kata laluan lama tidak akan berfungsi lagi.')"><button class="secondary" style="padding:4px 10px;white-space:nowrap">Set semula kata laluan</button></form></td></tr>`).join('')}</table></div>`);
   });
 

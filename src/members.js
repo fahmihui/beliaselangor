@@ -264,8 +264,41 @@ function listMembers(db, f = {}) {
       d.name AS district_name, a.name AS affiliate_name, a.kind AS affiliate_kind,
       (SELECT group_concat(i.name, ', ') FROM member_interests mi JOIN interests i ON i.id = mi.interest_id WHERE mi.member_id = m.id) AS interests
     FROM members m LEFT JOIN districts d ON d.id = m.district_id LEFT JOIN affiliates a ON a.id = m.affiliate_id
-    WHERE ${where.join(' AND ')} ORDER BY m.name LIMIT 2000`).all(...args)
+    WHERE ${where.join(' AND ')} ORDER BY m.created_at DESC, m.id DESC LIMIT ?`).all(...args, f.limit || 2000)
     .map((m) => ({ ...m, positions: positionsText(memberPositions(db, m.id)) }));
+}
+
+// Membership dashboard for Admin > Senarai ahli. members.created_at is UTC;
+// every day/month boundary here is Malaysian time (UTC+8).
+function membershipStats(db) {
+  const MYT = "datetime(m.created_at, '+8 hours')", TODAY = "date('now', '+8 hours')";
+  const live = 'FROM members m WHERE m.deleted_at IS NULL';
+  const one = (sql) => db.prepare(sql).get();
+  const t = one(`SELECT COUNT(*) AS total,
+      SUM(m.ic_hash IS NOT NULL AND m.gender IS NOT NULL AND m.district_id IS NOT NULL AND m.consent_at IS NOT NULL) AS complete,
+      SUM(date(${MYT}) = ${TODAY}) AS today,
+      SUM(date(${MYT}) > date(${TODAY}, '-7 days')) AS week,
+      SUM(strftime('%Y-%m', ${MYT}) = strftime('%Y-%m', ${TODAY})) AS month,
+      SUM(strftime('%Y-%m', ${MYT}) = strftime('%Y-%m', ${TODAY}, 'start of month', '-1 month')) AS last_month,
+      SUM(m.gender = 'L') AS male, SUM(m.gender = 'P') AS female,
+      SUM(EXISTS (SELECT 1 FROM member_positions mp WHERE mp.member_id = m.id)) AS with_position,
+      SUM(m.district_id IS NOT NULL AND m.affiliate_id IS NULL) AS individu
+    ${live}`);
+  for (const k of Object.keys(t)) t[k] = t[k] || 0;
+  // Last 6 months, oldest first, months with no sign-ups included.
+  const counts = Object.fromEntries(db.prepare(`SELECT strftime('%Y-%m', ${MYT}) AS ym, COUNT(*) AS n ${live}
+    AND date(${MYT}) >= date(${TODAY}, 'start of month', '-5 months') GROUP BY ym`).all().map((r) => [r.ym, r.n]));
+  const monthly = [];
+  for (let i = 5; i >= 0; i--) {
+    const ym = one(`SELECT strftime('%Y-%m', ${TODAY}, 'start of month', '-${i} months') AS ym`).ym;
+    monthly.push({ ym, n: counts[ym] || 0 });
+  }
+  const districts = db.prepare(`SELECT d.name, COUNT(m.id) AS n FROM districts d
+    LEFT JOIN members m ON m.district_id = d.id AND m.deleted_at IS NULL GROUP BY d.id ORDER BY n DESC, d.name`).all();
+  const affiliates = db.prepare(`SELECT a.name, COUNT(*) AS n FROM members m JOIN affiliates a ON a.id = m.affiliate_id
+    WHERE m.deleted_at IS NULL GROUP BY a.id ORDER BY n DESC, a.name LIMIT 5`).all();
+  const ages = db.prepare(`SELECT m.birth_date FROM members m WHERE m.deleted_at IS NULL AND m.birth_date IS NOT NULL`).all();
+  return { ...t, monthly, districts, affiliates, birthDates: ages.map((r) => r.birth_date) };
 }
 
 // ---------- Matching members and programs ----------
@@ -321,5 +354,5 @@ function recommendedPrograms(db, memberId, { limit = 6, nowIso = new Date().toIS
 
 module.exports = {
   CONSENT_VERSION, MBS_NAME, referenceData, parseProfile, parsePositions, parseUsername, memberPositions, positionsText, writeProfile, updateProfile, getProfile, isProfileComplete,
-  MBS_POSITION_SQL, VISIBLE_SQL, exportData, deleteAccount, listMembers, programInterests, setProgramInterests, matchingMemberCount, recommendedPrograms,
+  MBS_POSITION_SQL, VISIBLE_SQL, exportData, deleteAccount, listMembers, membershipStats, programInterests, setProgramInterests, matchingMemberCount, recommendedPrograms,
 };

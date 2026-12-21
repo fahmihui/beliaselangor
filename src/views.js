@@ -79,6 +79,16 @@ table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:10px 8px;
 .pcard .poster{display:block;width:calc(100% + 0px);aspect-ratio:4/5;object-fit:cover;border-radius:12px;margin:0 0 10px;background:var(--soft)}
 .pcard .date{color:var(--redorange);font-weight:700;font-size:13px}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.mstats{margin:0 0 18px}.mstats h3{margin:0 0 12px;font-size:15px}
+.kpis{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:14px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;border-top:4px solid var(--red)}
+.kpi:nth-child(2){border-top-color:var(--redorange)}.kpi:nth-child(3){border-top-color:var(--orange)}.kpi:nth-child(4){border-top-color:var(--yellow)}
+.kpi span{display:block;font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--muted)}.kpi b{display:block;font-size:34px;line-height:1.15;margin:4px 0}.kpi small{color:var(--muted);font-size:13px}
+.mgrid{display:grid;gap:14px;grid-template-columns:1fr 1fr}@media(max-width:760px){.mgrid{grid-template-columns:1fr}}.mgrid .card{margin:0}
+.bar{display:grid;grid-template-columns:minmax(90px,38%) 1fr 34px;gap:8px;align-items:center;font-size:13px;margin:5px 0}
+.bar span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.bar i{height:10px;background:#f6ece6;border-radius:99px;overflow:hidden}.bar b{display:block;height:100%;background:var(--red);border-radius:99px}.bar em{font-style:normal;text-align:right;font-weight:700}
+.cols{display:flex;gap:8px;align-items:flex-end;height:170px}.cols div{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;font-size:12px}
+.cols i{width:70%;max-width:44px;background:var(--orange);border-radius:8px 8px 0 0;min-height:2px}.cols div:last-child i{background:var(--red)}.cols em{font-style:normal;font-weight:700;margin-bottom:4px}.cols span{color:var(--muted);margin-top:6px;white-space:nowrap}
 fieldset{border:1px solid var(--line);border-radius:16px;padding:14px 16px 16px;margin:0;display:grid;gap:12px;min-width:0}
 legend{font-weight:800;font-size:12px;letter-spacing:1.6px;text-transform:uppercase;color:var(--red);padding:0 6px}
 .hint{font-weight:400;font-size:13px;color:var(--muted)}

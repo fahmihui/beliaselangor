@@ -175,6 +175,15 @@ test('HTTP: admin member list filters and never exposes full IC', async () => {
     assert.match(html, /klang@x\.my/);
     assert.ok(!html.includes('gombak@x.my'));
     assert.ok(!html.includes('000822106335') && !html.includes('000822-10'));
+    db.prepare("UPDATE members SET created_at = '2026-12-20 18:30:00' WHERE email = 'klang@x.my'").run();
+    html = await (await fetch(`${base}/admin/ahli?district=klang`, { headers: { cookie } })).text();
+    assert.match(html, /<th>Daftar sejak<\/th>/);
+    assert.match(html, /21 Dis 2026/); // UTC evening = next day in Malaysia
+    assert.match(html, /2:30 PG/);
+    const klang = await loginAs(base, 'klang@x.my');
+    const akaun = await (await fetch(`${base}/akaun`, { headers: { cookie: klang } })).text();
+    assert.match(akaun, /Daftar Portal Ahli<\/th><td>Isn, 21 Dis 2026, 2:30 PG/);
+    assert.match(await (await fetch(`${base}/profil`, { headers: { cookie: klang } })).text(), /Daftar Portal Ahli sejak Isn, 21 Dis 2026, 2:30 PG/);
     r = await fetch(`${base}/admin/ahli.csv?interest=digital`, { headers: { cookie } });
     const csv = await r.text();
     assert.match(csv, /gombak@x\.my/);
@@ -194,4 +203,38 @@ test('ensureAdmin creates the first admin once from env values', () => {
   assert.equal(auth.login(db, 'urusetia@x.my', 'rahsia-panjang-1').role, 'admin');
   assert.equal(auth.ensureAdmin(db, { email: 'urusetia@x.my', password: 'lain-lain-123' }), null);
   assert.ok(auth.login(db, 'urusetia@x.my', 'rahsia-panjang-1'));
+});
+
+test('HTTP: admin member list shows the 10 newest by default, search shows all, dashboard counts', async () => {
+  const db = openDb(':memory:');
+  auth.createMember(db, { name: 'Admin', email: 'admin@x.my', password: 'password1', role: 'admin' });
+  db.prepare("UPDATE members SET created_at = '2025-01-01 00:00:00'").run();
+  for (let i = 1; i <= 12; i++) {
+    const ic = `0203${String(i).padStart(2, '0')}-10-51${String(20 + i)}`;
+    newMember(db, `ahli${i}@x.my`, { ...PROFILE, ic, gender: i % 2 ? 'L' : 'P' });
+    // ahli1 is the oldest, ahli12 the newest.
+    db.prepare("UPDATE members SET created_at = datetime('now', ?) WHERE email = ?").run(`-${13 - i} hours`, `ahli${i}@x.my`);
+  }
+  await withServer(db, async (base) => {
+    const cookie = await loginAs(base, 'admin@x.my');
+    let html = await (await fetch(`${base}/admin/ahli`, { headers: { cookie } })).text();
+    assert.match(html, /10<\/strong> ahli paling baru mendaftar/);
+    assert.match(html, /daripada 13/);
+    assert.ok(html.includes('ahli12@x.my') && html.includes('ahli3@x.my'));
+    assert.ok(!html.includes('ahli2@x.my') && !html.includes('ahli1@x.my') && !html.includes('admin@x.my</div>'));
+    assert.ok(html.indexOf('ahli12@x.my') < html.indexOf('ahli11@x.my'), 'newest first');
+    assert.match(html, /Jumlah ahli<\/span><b>13</);
+    assert.match(html, /12 profil lengkap/);
+    assert.match(html, /31 dan ke atas/);
+    html = await (await fetch(`${base}/admin/ahli?q=ahli`, { headers: { cookie } })).text();
+    assert.match(html, /12<\/strong> ahli sepadan/);
+    assert.ok(html.includes('ahli1@x.my'));
+    const csv = await (await fetch(`${base}/admin/ahli.csv`, { headers: { cookie } })).text();
+    assert.equal(csv.trim().split('\n').length, 14); // header + every member
+  });
+  const st = members.membershipStats(db);
+  assert.equal(st.total, 13);
+  assert.equal(st.male + st.female, 12);
+  assert.equal(st.monthly.length, 6);
+  assert.ok(st.week >= 12);
 });
