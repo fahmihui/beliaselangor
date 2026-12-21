@@ -20,6 +20,7 @@
     "@anthropic-ai/sdk": "^1.19.0",
     "express": "^5.3.0",
     "multer": "^2.5.0",
+    "nodemailer": "^10.6.8",
     "qrcode": "^1.5.4"
   }
 }

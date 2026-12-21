@@ -17,6 +17,8 @@ const avatars = require('./avatars');
 const sso = require('./sso');
 const mediators = require('./mediators');
 const referral = require('./referral');
+const notify = require('./notify');
+const pwreset = require('./password-reset');
 
 // Fixed flash messages, picked by code in the query string, so the URL can't
 // be used to put arbitrary text on our page.
@@ -43,6 +45,7 @@ const FLASH = {
   proposed: ['ok', 'Cadangan inisiatif dihantar. Urus setia MBS akan menilainya.'],
   joined: ['ok', 'Anda kini ahli pasukan inisiatif ini.'],
   password: ['ok', 'Kata laluan anda telah ditukar. Peranti lain telah dilog keluar.'],
+  reset: ['ok', 'Kata laluan baru disimpan. Sila log masuk dengan kata laluan baru anda.'],
   appointed: ['ok', 'Mediator telah dilantik.'],
   unappointed: ['ok', 'Lantikan Mediator telah ditarik balik.'],
 };
@@ -66,9 +69,14 @@ function sendCsv(res, filename, rows) {
 
 // moderator: function that checks a post (src/moderation.js); tests pass a fake.
 // sweepMs: how often to retry posts whose AI check could not run (0 = off).
+// notifier: sends password-reset e-mails / WhatsApp codes (src/notify.js); tests pass a fake.
 function createApp(db, {
   adminEmail = process.env.ADMIN_EMAIL, baseUrl = process.env.BASE_URL,
   moderator = moderation.moderate, sweepMs = 0,
+  notifier = {
+    email: notify.emailConfigured(), whatsapp: notify.whatsappConfigured(),
+    sendEmail: notify.sendEmail, sendWhatsAppCode: notify.sendWhatsAppCode,
+  },
 } = {}) {
   if (sweepMs > 0) {
     setInterval(() => forum.sweepPending(db, moderator).catch((e) => console.error('[forum] sweep failed', e)), sweepMs).unref();
@@ -132,7 +140,7 @@ ${icMasked
     : `<label>No. MyKad<input name="ic" required inputmode="numeric" placeholder="010203-10-1234" pattern="[0-9\\- ]{12,14}" value="${esc(v.ic)}" autocomplete="off">
 <span class="hint">Untuk mengesahkan keahlian dan umur. Disimpan secara tersulit.</span></label>`}
 <div class="two"><label>Jantina<select name="gender" required>${opt('', 'Pilih', v.gender)}${ref.genders.map(([c, n]) => opt(c, n, v.gender)).join('')}</select></label>
-<label>No. telefon<input name="phone" inputmode="tel" maxlength="30" placeholder="012-345 6789" value="${esc(v.phone)}" autocomplete="tel"></label></div>
+<label>No. telefon (WhatsApp)<input name="phone" inputmode="tel" maxlength="30" placeholder="012-345 6789" value="${esc(v.phone)}" autocomplete="tel"><span class="muted small" style="font-weight:400">Untuk set semula kata laluan melalui WhatsApp jika anda terlupa.</span></label></div>
 </fieldset>
 <fieldset><legend>Keahlian MBS</legend>
 <label>Daerah<select name="district" required>${opt('', 'Pilih daerah', v.district)}${ref.districts.map((d) => opt(d.code, d.name, v.district)).join('')}</select></label>
@@ -276,13 +284,105 @@ ${profileFields(values, { signup: true })}
     res.redirect(next);
   });
 
-  // No e-mail is sent from this app yet, so a forgotten password is reset by
-  // the Urus Setia (Admin > Senarai ahli), who gives the member a temporary one.
-  app.get('/lupa-kata-laluan', (req, res) => render(req, res, 'Lupa kata laluan', `<div class="card" style="max-width:560px">
+  // Forgotten password (src/password-reset.js). The member gets a link by
+  // e-mail or a code by WhatsApp, whichever channels are configured. With
+  // neither, or when that fails, the Urus Setia still resets it by hand
+  // (Admin > Senarai ahli), giving a temporary password.
+  const urusSetiaHelp = `<p class="small muted">Tiada akses kepada e-mel atau WhatsApp akaun anda? Hubungi Urus Setia MBS dengan nama dan e-mel akaun anda. Urus Setia akan memberi kata laluan sementara.</p>`;
+  const forgotPage = (values = {}) => {
+    const ch = [notifier.email && 'email', notifier.whatsapp && 'whatsapp'].filter(Boolean);
+    if (!ch.length) {
+      return `<div class="card" style="max-width:560px">
 <h1 style="text-transform:none;font-size:28px">Lupa kata laluan?</h1>
 <p>Hubungi Urus Setia MBS dan berikan nama serta e-mel akaun anda. Urus Setia akan memberi anda kata laluan sementara.</p>
 <ol><li>Log masuk dengan kata laluan sementara itu.</li><li>Pergi ke <b>Akaun saya</b> &rarr; <b>Tukar kata laluan</b> dan pilih kata laluan baru.</li></ol>
-<p><a class="btn secondary" href="/log-masuk">Kembali ke Log Masuk</a></p></div>`));
+<p><a class="btn secondary" href="/log-masuk">Kembali ke Log Masuk</a></p></div>`;
+    }
+    const pick = values.channel && ch.includes(values.channel) ? values.channel : ch[0];
+    const label = { email: 'E-mel (pautan set semula)', whatsapp: 'WhatsApp (kod 6 digit ke no. telefon dalam profil)' };
+    const choice = ch.length === 1 ? `<input type="hidden" name="channel" value="${ch[0]}"><p class="muted small" style="margin:0">Kami akan menghantar ${ch[0] === 'email' ? 'pautan ke e-mel akaun anda' : 'kod melalui WhatsApp ke no. telefon dalam profil anda'}.</p>`
+      : `<fieldset><legend>Hantar melalui</legend>${ch.map((c) => `<label style="display:flex;gap:8px;align-items:center;font-weight:500"><input type="radio" name="channel" value="${c}"${c === pick ? ' checked' : ''} style="width:auto"> ${label[c]}</label>`).join('')}</fieldset>`;
+    return `<div class="card" style="max-width:560px">
+<h1 style="text-transform:none;font-size:28px">Lupa kata laluan?</h1>
+<p class="muted" style="margin-top:0">Set semula kata laluan anda sendiri dalam beberapa minit.</p>
+<form class="stack" method="post" action="/lupa-kata-laluan">
+<label>E-mel, nama pengguna atau no. telefon<input name="identifier" required value="${esc(values.identifier)}" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="cth. ali@contoh.com atau 012-345 6789"></label>
+${choice}
+<button class="block">Hantar</button></form>
+${urusSetiaHelp}
+<p><a href="/log-masuk">Kembali ke Log Masuk</a></p></div>`;
+  };
+  app.get('/lupa-kata-laluan', (req, res) => render(req, res, 'Lupa kata laluan', forgotPage()));
+  app.post('/lupa-kata-laluan', (req, res) => {
+    const channel = req.body.channel;
+    if (!(channel === 'email' && notifier.email) && !(channel === 'whatsapp' && notifier.whatsapp)) {
+      return render(req, res, 'Lupa kata laluan', forgotPage(req.body), err('Pilih cara penghantaran.'), 400);
+    }
+    const { handle, send } = pwreset.request(db, { identifier: req.body.identifier, channel, ip: req.ip });
+    if (send?.channel === 'email') {
+      const link = `${(baseUrl || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '')}/set-semula-kata-laluan?t=${send.token}`;
+      const hi = `Salam ${send.member.name},`;
+      const text = `${hi}\n\nKami menerima permintaan untuk set semula kata laluan akaun Portal Ahli MBS anda.\n\nBuka pautan ini untuk memilih kata laluan baru (sah selama ${pwreset.EMAIL_MINUTES} minit, sekali guna sahaja):\n${link}\n\nJika anda tidak membuat permintaan ini, abaikan e-mel ini. Kata laluan anda tidak berubah.\n\nMajlis Belia Negeri Selangor`;
+      const html = `<p>${esc(hi)}</p><p>Kami menerima permintaan untuk set semula kata laluan akaun Portal Ahli MBS anda.</p>
+<p><a href="${esc(link)}" style="display:inline-block;background:#ea272e;color:#fff;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:600">Set semula kata laluan</a></p>
+<p style="color:#555;font-size:14px">Pautan ini sah selama ${pwreset.EMAIL_MINUTES} minit dan boleh digunakan sekali sahaja. Jika butang tidak berfungsi, salin pautan ini:<br>${esc(link)}</p>
+<p style="color:#555;font-size:14px">Jika anda tidak membuat permintaan ini, abaikan e-mel ini. Kata laluan anda tidak berubah.</p><p>Majlis Belia Negeri Selangor</p>`;
+      notifier.sendEmail({ to: send.to, subject: 'Set semula kata laluan Portal Ahli MBS', text, html })
+        .catch((e) => console.error('[reset] e-mail failed', e.message));
+    } else if (send?.channel === 'whatsapp') {
+      notifier.sendWhatsAppCode({ to: send.to, code: send.code })
+        .catch((e) => console.error('[reset] WhatsApp failed', e.message));
+    }
+    if (channel === 'whatsapp') return res.redirect(303, `/lupa-kata-laluan/kod?h=${handle}`);
+    render(req, res, 'Semak e-mel anda', `<div class="card" style="max-width:560px">
+<h1 style="text-transform:none;font-size:28px">Semak e-mel anda</h1>
+<p>Jika maklumat itu sepadan dengan akaun ahli, kami telah menghantar pautan set semula kata laluan ke e-mel akaun tersebut. Pautan sah selama ${pwreset.EMAIL_MINUTES} minit.</p>
+<p class="small muted">Tiada e-mel selepas beberapa minit? Semak folder Spam atau Promosi, atau <a href="/lupa-kata-laluan">cuba lagi</a>.</p>
+${urusSetiaHelp}<p><a class="btn secondary" href="/log-masuk">Kembali ke Log Masuk</a></p></div>`);
+  });
+
+  const newPasswordFields = `<label>Kata laluan baru (min. 8 aksara)<input type="password" name="password" required minlength="8" autocomplete="new-password"></label>
+<label>Ulang kata laluan baru<input type="password" name="confirm" required minlength="8" autocomplete="new-password"></label>`;
+  const tokenPage = (token) => `<div class="card" style="max-width:560px"><h1 style="text-transform:none;font-size:28px">Pilih kata laluan baru</h1>
+<form class="stack" method="post" action="/set-semula-kata-laluan"><input type="hidden" name="t" value="${esc(token)}">
+${newPasswordFields}<button class="block">Simpan kata laluan baru</button></form>
+<p class="small muted">Selepas disimpan, anda akan dilog keluar daripada semua peranti dan perlu log masuk semula.</p></div>`;
+  const deadLink = `<div class="card" style="max-width:560px"><h1 style="text-transform:none;font-size:28px">Pautan tidak sah</h1>
+<p>Pautan set semula ini sudah digunakan atau tamat tempoh.</p><p><a class="btn" href="/lupa-kata-laluan">Minta pautan baru</a></p></div>`;
+  // The token is in the URL: keep it out of Referer headers.
+  app.use(['/set-semula-kata-laluan', '/lupa-kata-laluan'], (req, res, next) => { res.set('Referrer-Policy', 'no-referrer').set('Cache-Control', 'no-store'); next(); });
+  app.get('/set-semula-kata-laluan', (req, res) => {
+    if (!pwreset.findToken(db, req.query.t)) return render(req, res, 'Pautan tidak sah', deadLink, null, 410);
+    render(req, res, 'Kata laluan baru', tokenPage(req.query.t));
+  });
+  app.post('/set-semula-kata-laluan', (req, res) => {
+    try { pwreset.completeWithToken(db, { token: req.body.t, password: req.body.password, confirm: req.body.confirm }); } catch (e) {
+      if (!(e instanceof auth.UserError)) throw e;
+      if (!pwreset.findToken(db, req.body.t)) return render(req, res, 'Pautan tidak sah', deadLink, null, 410);
+      return render(req, res, 'Kata laluan baru', tokenPage(req.body.t), err(e.message), 400);
+    }
+    auth.clearSessionCookie(res);
+    res.redirect(303, '/log-masuk?m=reset');
+  });
+
+  const codePage = (handle) => `<div class="card" style="max-width:560px"><h1 style="text-transform:none;font-size:28px">Masukkan kod WhatsApp</h1>
+<p class="muted" style="margin-top:0">Jika maklumat itu sepadan dengan akaun ahli yang mempunyai no. telefon, kod 6 digit telah dihantar melalui WhatsApp ke nombor dalam profil. Kod sah selama ${pwreset.CODE_MINUTES} minit.</p>
+<form class="stack" method="post" action="/lupa-kata-laluan/kod"><input type="hidden" name="h" value="${esc(handle)}">
+<label>Kod 6 digit<input name="code" required inputmode="numeric" autocomplete="one-time-code" maxlength="7" pattern="[0-9 ]{6,7}" style="letter-spacing:4px;font-size:20px"></label>
+${newPasswordFields}<button class="block">Simpan kata laluan baru</button></form>
+<p class="small muted">Tiada kod? <a href="/lupa-kata-laluan">Minta kod baru</a> atau pilih e-mel.</p>${urusSetiaHelp}</div>`;
+  app.get('/lupa-kata-laluan/kod', (req, res) => {
+    if (typeof req.query.h !== 'string' || !req.query.h) return res.redirect('/lupa-kata-laluan');
+    render(req, res, 'Kod WhatsApp', codePage(req.query.h));
+  });
+  app.post('/lupa-kata-laluan/kod', (req, res) => {
+    try { pwreset.completeWithCode(db, { handle: req.body.h, code: req.body.code, password: req.body.password, confirm: req.body.confirm }); } catch (e) {
+      if (!(e instanceof auth.UserError)) throw e;
+      return render(req, res, 'Kod WhatsApp', codePage(String(req.body.h || '')), err(e.message), 400);
+    }
+    auth.clearSessionCookie(res);
+    res.redirect(303, '/log-masuk?m=reset');
+  });
 
   const passwordPage = `<div class="card" style="max-width:560px"><h1 style="text-transform:none;font-size:28px">Tukar kata laluan</h1>
 <form class="stack" method="post" action="/akaun/kata-laluan">
