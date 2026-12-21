@@ -29,15 +29,13 @@ $hab_login = add_query_arg('masuk', '1', $hab_page);
     <?php else : ?>
       <div>
         <p class="hab-who"><b>Anda belum log masuk.</b> Hanya pautan umum dipaparkan.</p>
-        <p class="hab-tier">Log masuk dengan akaun Portal Ahli untuk lihat pautan ahli, pimpinan dan pentadbir.</p>
+        <p class="hab-tier">Log masuk dengan akaun Portal Ahli untuk lihat pautan khas ahli.</p>
       </div>
       <a class="btn btn-y" href="<?php echo esc_url($hab_login); ?>">Log masuk akaun ahli</a>
     <?php endif; ?>
   </div>
   <?php if (isset($_GET['ralat'])) : ?>
     <div class="wrap"><p class="hab-note hab-note-err">Log masuk tidak berjaya. Sila cuba lagi.</p></div>
-  <?php elseif (isset($_GET['terhad'])) : ?>
-    <div class="wrap"><p class="hab-note hab-note-err">Fail itu terhad kepada tahap akses yang lebih tinggi.</p></div>
   <?php endif; ?>
 </section>
 
@@ -103,10 +101,8 @@ $hab_login = add_query_arg('masuk', '1', $hab_page);
     <ul class="hab-legend">
       <li><span class="tier tier-awam">Umum</span> semua orang</li>
       <li><span class="tier tier-ahli">Ahli</span> ahli yang log masuk</li>
-      <li><span class="tier tier-pimpinan">Pimpinan MBS</span> berjawatan dalam MBS negeri atau MBS Daerah</li>
-      <li><span class="tier tier-pentadbir">Mediator / Pentadbir</span> Mediator MBS Daerah dan Pentadbir Negeri</li>
       <li><span class="tier tier-admin">Admin</span> Urus Setia MBS</li>
     </ul>
-    <p class="hab-updated">Pautan dikemas kini <?php echo esc_html(MBS_HAB_UPDATED); ?>. Akses ditentukan oleh profil dan jawatan dalam Portal Ahli.</p>
+    <p class="hab-updated">Pautan dikemas kini <?php echo esc_html(MBS_HAB_UPDATED); ?>. Akses ditentukan oleh akaun Portal Ahli anda.</p>
   </div>
 </section>

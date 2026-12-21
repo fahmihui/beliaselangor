@@ -47,7 +47,7 @@ add_action('template_redirect', function () {
     }
     $GLOBALS['mbs_hub_is_preview'] = isset($_GET['mbs_preview']);
     if ($view === 'hab-digitalisasi') {
-        mbs_hab_handle_request(); // log masuk / keluar / fail dalaman; may exit
+        mbs_hab_handle_request(); // log masuk / keluar / may exit
     }
     status_header(200);
     nocache_headers();

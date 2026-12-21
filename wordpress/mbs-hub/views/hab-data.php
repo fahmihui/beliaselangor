@@ -31,23 +31,11 @@ function mbs_hab_tier_label($tier)
     return isset($labels[$tier]) ? $labels[$tier] : 'Umum';
 }
 
-/** Fail dalaman (disimpan di luar akses awam, dihantar oleh plugin selepas semakan tahap). [nama fail, jenis, tahap] */
-function mbs_hab_files()
-{
-    return array(
-        'aliran-kerja' => array('aliran-kerja-digitalisasi-mbs-v12.png', 'image/png', 'admin'),
-        'ciri-platform' => array('ciri-ciri-platform-digital-mbs.pdf', 'application/pdf', 'admin'),
-    );
-}
-
 function mbs_hab_sections()
 {
     $ahli = 'https://ahli.beliaselangor.com';
     $lap = 'https://laporan.beliaselangor.com';
     $mes = 'https://mesyuarat.beliaselangor.com';
-    $fail = function ($key) {
-        return add_query_arg('fail', $key, mbs_hab_url());
-    };
 
     return array(
         array(
@@ -83,7 +71,7 @@ function mbs_hab_sections()
         array(
             'id' => 'sokongan',
             'title' => 'Ciri sokongan',
-            'lead' => 'Profil, forum dan panel pentadbiran yang menyokong langkah di atas.',
+            'lead' => 'Profil dan forum yang menyokong langkah di atas.',
             'steps' => false,
             'cards' => array(
                 array('profil', 'Profil Keahlian', 'Menyokong langkah 2', 'No. IC, daerah, badan gabungan, jantina, pendidikan, minat, jawatan dan avatar.', array(
@@ -94,15 +82,6 @@ function mbs_hab_sections()
                     array('Forum Belia', $ahli . '/forum', 'awam'),
                     array('Hantar topik baharu', $ahli . '/forum/baru', 'ahli'),
                 ), 'awam', false),
-                array('admin', 'Panel Admin MBS', 'Menyokong langkah 3 & 4', 'Cipta program, papar QR lokasi, tanda hadir dan walk-in, eksport peserta.', array(
-                    array('Urus program', $ahli . '/admin', 'pentadbir'),
-                    array('Program baharu', $ahli . '/admin/program/baru', 'pentadbir'),
-                    array('Senarai ahli', $ahli . '/admin/ahli', 'admin'),
-                    array('Mediator daerah', $ahli . '/admin/mediator', 'admin'),
-                    array('Moderasi forum', $ahli . '/admin/moderasi', 'admin'),
-                    array('Inisiatif', $ahli . '/admin/inisiatif', 'admin'),
-                    array('Pengenal ahli baharu', $ahli . '/admin/perkenalan', 'admin'),
-                ), 'pentadbir', false),
             ),
         ),
         array(
@@ -129,24 +108,6 @@ function mbs_hab_sections()
                     array('Portal Pemilihan', 'https://pemilihan.beliaselangor.com/', 'admin'),
                     array('Panel JK Pemilihan', 'https://pemilihan.beliaselangor.com/admin', 'admin'),
                 ), 'admin', true),
-            ),
-        ),
-        array(
-            'id' => 'dokumen',
-            'title' => 'Dokumen Pelan Transformasi Digital MBS',
-            'lead' => 'Rajah aliran kerja, slaid ciri-ciri dan dokumentasi platform (edisi terkini).',
-            'steps' => false,
-            'cards' => array(
-                array('rajah', 'Aliran Kerja Digitalisasi MBS', 'Rajah v12', 'Gambaran satu halaman keseluruhan platform digital MBS.', array(
-                    array('Buka rajah (PNG)', $fail('aliran-kerja'), 'admin'),
-                ), 'admin', false),
-                array('slaid', 'Ciri-ciri Platform Digital MBS', 'Slaid pembentangan (PDF)', 'Slaid ciri-ciri platform untuk taklimat dan pembentangan.', array(
-                    array('Buka slaid (PDF)', $fail('ciri-platform'), 'admin'),
-                ), 'admin', false),
-                array('doku', 'Dokumentasi Ciri-ciri', 'Google Docs, boleh disunting', 'Penerangan penuh setiap ciri Fasa 1, dalam Bahasa Melayu dan Bahasa Inggeris.', array(
-                    array('Bahasa Melayu', 'https://docs.google.com/document/d/1ORBVUnnrXsKJwPhO4GQ9Ky-wOdacBabdDvgSylGs-t4/edit', 'admin'),
-                    array('English', 'https://docs.google.com/document/d/1mfmBdKqpWL6ys24VIl-DkpQ2wk1KxuMMNOXpEJJMEDg/edit', 'admin'),
-                ), 'admin', false),
             ),
         ),
     );

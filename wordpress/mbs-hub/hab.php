@@ -6,8 +6,7 @@
  * Sign-in: the page sends the visitor to ahli.beliaselangor.com/sso, which returns here with a short one-use
  * ticket. WordPress does not hold the SSO secret; it posts the ticket back to ahli /sso/semak (server to server)
  * and gets the member's name and tier. The tier is then kept for 8 hours in a cookie signed with the WordPress
- * salts. Links above the visitor's tier are never sent to the browser, and internal files are served by PHP
- * only after the same check.
+ * salts. Links above the visitor's tier are never sent to the browser.
  */
 if (!defined('ABSPATH')) {
     exit;
@@ -17,8 +16,6 @@ define('MBS_HAB_PATH', '/hab-digitalisasi-mbs/');
 define('MBS_HAB_AHLI', 'https://ahli.beliaselangor.com');
 define('MBS_HAB_COOKIE', 'mbs_hab');
 define('MBS_HAB_HOURS', 8);
-/* Internal files live here, outside public reach (.htaccess denies direct access). */
-define('MBS_HAB_FILE_DIR', WP_CONTENT_DIR . '/uploads/mbs-hab-dalaman/');
 
 require_once MBS_HUB_DIR . 'views/hab-data.php';
 
@@ -99,7 +96,7 @@ function mbs_hab_no_cache()
     }
 }
 
-/** Sign-in, sign-out and internal files. Exits when it answers the request itself. */
+/** Sign-in and sign-out. Exits when it answers the request itself. */
 function mbs_hab_handle_request()
 {
     mbs_hab_no_cache();
@@ -132,44 +129,4 @@ function mbs_hab_handle_request()
         wp_redirect($page);
         exit;
     }
-
-    if (isset($_GET['fail'])) {
-        $files = mbs_hab_files();
-        $key = sanitize_key(wp_unslash($_GET['fail']));
-        if (!isset($files[$key])) {
-            status_header(404);
-            exit('Fail tidak dijumpai.');
-        }
-        list($name, $type, $need) = $files[$key];
-        if (!mbs_hab_can($need)) {
-            wp_redirect(mbs_hab_user() ? add_query_arg('terhad', '1', $page) : add_query_arg('masuk', '1', $page));
-            exit;
-        }
-        $path = MBS_HAB_FILE_DIR . $name;
-        if (!is_readable($path)) {
-            status_header(404);
-            exit('Fail belum dimuat naik.');
-        }
-        header('Content-Type: ' . $type);
-        header('Content-Length: ' . filesize($path));
-        header('Content-Disposition: inline; filename="' . $name . '"');
-        header('X-Content-Type-Options: nosniff');
-        readfile($path);
-        exit;
-    }
 }
-
-/** Keep the internal file folder closed to direct web access. */
-function mbs_hab_protect_dir()
-{
-    if (!is_dir(MBS_HAB_FILE_DIR)) {
-        wp_mkdir_p(MBS_HAB_FILE_DIR);
-    }
-    if (!file_exists(MBS_HAB_FILE_DIR . '.htaccess')) {
-        file_put_contents(MBS_HAB_FILE_DIR . '.htaccess', "<IfModule mod_authz_core.c>\nRequire all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\nDeny from all\n</IfModule>\n");
-    }
-    if (!file_exists(MBS_HAB_FILE_DIR . 'index.php')) {
-        file_put_contents(MBS_HAB_FILE_DIR . 'index.php', "<?php\n// Silence.\n");
-    }
-}
-add_action('admin_init', 'mbs_hab_protect_dir');
