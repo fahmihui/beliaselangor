@@ -27,6 +27,8 @@ const FLASH = {
   created: ['ok', 'Program telah dicipta.'],
   updated: ['ok', 'Program telah dikemas kini.'],
   marked: ['ok', 'Kehadiran direkodkan.'],
+  added: ['ok', 'Peserta ditambah dan ditanda hadir. Mata program sudah diberi.'],
+  addnone: ['err', 'Tiada ahli dipilih. Tick nama ahli dahulu.'],
   invited: ['ok', 'Jemputan disimpan. Ahli yang dijemput kini boleh melihat dan mendaftar program ini.'],
   uninvited: ['ok', 'Jemputan dibatalkan.'],
   profile: ['ok', 'Profil anda telah dikemas kini.'],
@@ -906,8 +908,26 @@ ${shortUrl(req, p) ? `<div class="card"><h3 style="margin:0 0 8px">Pautan pendek
 ${people.map((a) => `<tr><td>${esc(a.name)}${a.walk_in ? ' <span class="pill">walk-in</span>' : ''}<div class="muted small">${esc(a.email)}</div></td><td>${esc(a.district_name)}</td><td class="small">${esc(a.affiliate_name)}</td><td>${esc(a.phone)}</td>
 <td>${a.status === 'attended' ? '<span class="pill ok">Hadir</span>' : 'Berdaftar'}</td>
 <td>${a.status === 'attended' ? '' : `<form method="post" action="/admin/program/${p.id}/hadir/${a.member_id}"><button class="secondary" style="padding:4px 10px">Tanda hadir</button></form>`}</td></tr>`).join('')}
-</table></div>${p.audience === 'jemputan' ? inviteCard(p, req.query.cari) : ''}`);
+</table></div>${addAttendCard(p, req.query.tambah)}${p.audience === 'jemputan' ? inviteCard(p, req.query.cari) : ''}`);
   });
+
+  // Add members who came but never registered (walk-ins who missed the QR), any time,
+  // also after the program ended. Shows name, daerah and jawatan only, so a Mediator can use it.
+  const addAttendCard = (p, q) => {
+    const found = svc.attendCandidates(db, p.id, q);
+    const jaw = (id) => members.positionsText(members.memberPositions(db, id));
+    const ended = Date.parse(p.ends_at) < Date.now();
+    return `<div class="card" id="tambah-hadir"><h2>Tambah peserta hadir</h2>
+<p class="muted small" style="margin-top:0">Untuk ahli yang hadir tetapi tidak mendaftar atau tidak sempat imbas QR${ended ? '. Program ini sudah selesai, tetapi kehadiran masih boleh ditambah' : ''}. Mereka akan ditanda hadir (walk-in) dan menerima ${p.points} mata.</p>
+<form class="row" method="get" action="/admin/program/${p.id}#tambah-hadir"><input name="tambah" placeholder="Cari nama ahli (sekurang-kurangnya 2 huruf)" value="${esc(q)}" style="flex:1;min-width:220px"><button class="secondary">Cari</button></form>
+${q ? (found.length ? `<form method="post" action="/admin/program/${p.id}/tambah-hadir"><table><tr><th></th><th>Nama</th><th>Daerah</th><th>Jawatan</th></tr>
+${found.map((m) => `<tr><td><input type="checkbox" name="member_id" value="${m.id}"></td><td>${esc(m.name)}</td><td>${esc(m.district_name)}</td><td class="small">${esc(jaw(m.id))}</td></tr>`).join('')}
+</table><p><button>Tanda hadir ahli dipilih</button></p></form>` : '<p class="muted">Tiada ahli dijumpai dengan nama itu (atau mereka sudah ada dalam senarai peserta). Orang yang belum ada akaun perlu daftar akaun ahli dahulu.</p>') : ''}</div>`;
+  };
+  app.post('/admin/program/:id/tambah-hadir', handle((req, res) => {
+    const n = svc.addAttendees(db, Number(req.params.id), req.body.member_id, req.member.id);
+    res.redirect(`/admin/program/${req.params.id}?m=${n ? 'added' : 'addnone'}`);
+  }));
 
   // Kategori Jemputan Khusus: pick members by name. Shows name, daerah and jawatan only.
   const inviteCard = (p, q) => {
