@@ -15,6 +15,7 @@
 .ajk-foto span{font-family:Archivo,sans-serif;font-weight:900;font-size:40px;color:var(--deep)}
 .ajk-jaw{margin:0;font-family:Archivo,sans-serif;font-weight:800;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--red)}
 .ajk h3{font-size:17px;font-weight:700;line-height:1.25}
+.ajk-badan{margin:4px 0 0;font-size:13px;line-height:1.35;color:var(--mut)}
 .ajk-lists{background:var(--soft)}
 .ajk-cols{display:grid;grid-template-columns:1fr 1fr;gap:22px;align-items:start}
 .ajk-box{background:#fff;border-radius:18px;padding:24px 26px;border-left:6px solid var(--org);box-shadow:0 8px 24px rgba(92,11,15,.07)}

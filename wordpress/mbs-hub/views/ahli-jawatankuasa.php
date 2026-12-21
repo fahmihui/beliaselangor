@@ -2,16 +2,20 @@
 if (!defined('ABSPATH')) {
     exit;
 }
-require_once MBS_HUB_DIR . 'views/ajk-data.php';
+/* Pratonton draf: ?mbs_preview=...&view=ahli-jawatankuasa&draf=1 memuatkan views/ajk-data-draf.php jika ada. */
+$mbs_ajk_file = (!empty($GLOBALS['mbs_hub_is_preview']) && isset($_GET['draf']) && file_exists(MBS_HUB_DIR . 'views/ajk-data-draf.php')) ? 'ajk-data-draf.php' : 'ajk-data.php';
+require_once MBS_HUB_DIR . 'views/' . $mbs_ajk_file;
 $ajk = mbs_hub_ajk();
 ?>
 <link rel="stylesheet" href="<?php echo esc_url(MBS_HUB_URL . 'assets/ajk.css?v=' . filemtime(MBS_HUB_DIR . 'assets/ajk.css')); ?>">
 <script>document.title = 'Ahli Jawatankuasa Kerja 2024–2027 – Majlis Belia Negeri Selangor';</script>
 <?php
-$mbs_ajk_card = function ($p, $class = '') {
-    $foto = mbs_hub_ajk_photo($p[2]);
+/* 19 Dis 2026: DYTM (Penaung) dipaparkan dengan nama sahaja, tanpa foto. Panggil dengan $show_photo = false. */
+$mbs_ajk_card = function ($p, $class = '', $show_photo = true) {
+    $foto = $show_photo ? mbs_hub_ajk_photo($p[2]) : '';
     ?>
     <article class="ajk <?php echo esc_attr($class); ?>">
+      <?php if ($show_photo) : ?>
       <div class="ajk-foto">
         <?php if ($foto) : ?>
           <img src="<?php echo esc_url($foto); ?>" alt="<?php echo esc_attr($p[1]); ?>" loading="lazy" width="260" height="260">
@@ -19,8 +23,10 @@ $mbs_ajk_card = function ($p, $class = '') {
           <span aria-hidden="true"><?php echo esc_html(mbs_hub_initials($p[1])); ?></span>
         <?php endif; ?>
       </div>
+      <?php endif; ?>
       <p class="ajk-jaw"><?php echo esc_html($p[0]); ?></p>
       <h3><?php echo esc_html($p[1]); ?></h3>
+      <?php if (!empty($p[3])) : ?><p class="ajk-badan"><?php echo esc_html($p[3]); ?></p><?php endif; ?>
     </article>
     <?php
 };
@@ -36,7 +42,7 @@ $mbs_ajk_card = function ($p, $class = '') {
 <section class="band ajk-top">
   <div class="wrap">
     <div class="ajk-lead">
-      <?php $mbs_ajk_card($ajk['penaung'], 'ajk-penaung'); ?>
+      <?php $mbs_ajk_card($ajk['penaung'], 'ajk-penaung', false); ?>
       <?php $mbs_ajk_card($ajk['presiden'], 'ajk-presiden'); ?>
     </div>
 
@@ -56,6 +62,12 @@ $mbs_ajk_card = function ($p, $class = '') {
       <ol class="ajk-ol">
         <?php foreach ($ajk['ahli_majlis'] as $n) : ?><li><?php echo esc_html($n); ?></li><?php endforeach; ?>
       </ol>
+      <?php if (!empty($ajk['ahli_lantikan'])) : ?>
+        <h3 class="ajk-sub">Ahli Majlis Tertinggi Lantikan</h3>
+        <ol class="ajk-ol">
+          <?php foreach ($ajk['ahli_lantikan'] as $n) : ?><li><?php echo esc_html($n); ?></li><?php endforeach; ?>
+        </ol>
+      <?php endif; ?>
     </div>
     <div>
       <div class="ajk-box">
@@ -92,6 +104,6 @@ $mbs_ajk_card = function ($p, $class = '') {
         <?php endforeach; ?>
       </div>
     <?php endforeach; ?>
-    <p class="note">Senarai daripada Laporan Tahunan 2025 Majlis Belia Negeri Selangor (Perhimpunan Agung Tahunan Kali Ke-42). Ada pembetulan? E-mel <a href="mailto:majlisbeliaselangor@gmail.com">majlisbeliaselangor@gmail.com</a>.</p>
+    <p class="note"><?php echo esc_html(isset($ajk['sumber']) ? $ajk['sumber'] : 'Senarai daripada Laporan Tahunan 2025 Majlis Belia Negeri Selangor (Perhimpunan Agung Tahunan Kali Ke-42).'); ?> Ada pembetulan? E-mel <a href="mailto:majlisbeliaselangor@gmail.com">majlisbeliaselangor@gmail.com</a>.</p>
   </div>
 </section>
