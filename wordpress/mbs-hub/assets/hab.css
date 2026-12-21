@@ -1,0 +1,62 @@
+/* Hab Digitalisasi MBS */
+.hab-hero{padding-bottom:clamp(80px,9vw,112px)}
+.hab-hero .lead{max-width:720px}
+
+.hab-access{margin-top:-56px;position:relative;z-index:2}
+.hab-access-in{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:center;justify-content:space-between;background:#fff;border-radius:20px;padding:22px clamp(20px,3vw,32px);box-shadow:0 18px 40px rgba(92,11,15,.14);border-top:6px solid var(--yel)}
+.hab-who{margin:0;font-size:17px}
+.hab-tier{margin:4px 0 0;color:var(--mut);font-size:15px}
+.hab-btn-line{border:2px solid var(--red);color:var(--red)!important;min-height:44px}
+.hab-note{margin:14px 0 0;padding:12px 16px;border-radius:12px;font-size:15px}
+.hab-note-err{background:#fde8e8;color:#8a1016}
+
+.hab-sec{padding-bottom:0}
+.hab-sec:last-of-type{padding-bottom:clamp(40px,6vw,72px)}
+.hab-sec-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 20px;margin-bottom:22px;border-bottom:2px solid var(--line);padding-bottom:12px}
+.hab-sec-head h2{font-size:clamp(24px,2.8vw,34px);color:var(--ink)}
+.hab-sec-head p{margin:0;color:var(--mut);font-size:15px;max-width:62ch}
+
+.hab-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.hab-card{display:flex;flex-direction:column;background:#fff;border:1px solid var(--line);border-radius:18px;padding:20px 22px 22px;box-shadow:0 6px 24px rgba(0,0,0,.05);position:relative;overflow:hidden}
+.hab-card::before{content:"";position:absolute;left:0;right:0;top:0;height:5px;background:var(--red)}
+.hab-steps .hab-card:nth-child(3n+2)::before{background:var(--org)}
+.hab-steps .hab-card:nth-child(3n)::before{background:var(--yel)}
+.hab-card-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:4px 0 12px}
+.hab-num{width:40px;height:40px;border-radius:50%;background:var(--yel);color:var(--ink);font:900 19px/40px Archivo,sans-serif;text-align:center;box-shadow:0 3px 0 rgba(0,0,0,.12)}
+.hab-card h3{font-size:21px;font-weight:800}
+.hab-sub{margin:4px 0 8px;font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--red)}
+.hab-desc{margin:0 0 16px;color:var(--mut);font-size:15px}
+.hab-links{list-style:none;margin:auto 0 0;padding:0;display:grid;gap:8px}
+.hab-links a{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:8px 14px;border-radius:12px;background:var(--soft);text-decoration:none;font-weight:600;font-size:15px;transition:background .15s,color .15s}
+.hab-links a:hover{background:var(--red);color:#fff}
+.hab-links a span{font-weight:800}
+.hab-more{display:flex;align-items:center;gap:8px;margin:12px 0 0;font-size:13px;color:var(--mut)}
+
+.hab-card.is-locked{background:#faf8f7;box-shadow:none}
+.hab-card.is-locked::before{background:#cfc6c4}
+.hab-card.is-locked h3,.hab-card.is-locked .hab-sub{color:#6d6566}
+.hab-lockmsg{display:flex;align-items:center;gap:8px;margin:auto 0 0;padding:12px 14px;border-radius:12px;border:1px dashed #cfc6c4;font-size:14px;font-weight:600;color:#5f5a5b}
+.hab-login-link{margin-top:10px;font-weight:700;color:var(--red)!important;font-size:15px}
+.hab-card.is-sulit{border:2px solid var(--ink)}
+.hab-card.is-sulit::before{background:var(--ink)}
+
+.lock{display:inline-block;flex:none;width:12px;height:10px;border-radius:2px;background:currentColor;position:relative;margin-top:5px}
+.lock::before{content:"";position:absolute;left:2px;top:-6px;width:8px;height:8px;border:2px solid currentColor;border-bottom:0;border-radius:5px 5px 0 0;box-sizing:border-box}
+
+.tier{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
+.tier-awam{background:#e9f6ec;color:#1d5c2a}
+.tier-ahli{background:#fff4c2;color:#5c4a00}
+.tier-pimpinan{background:#ffe6c7;color:#7a3e00}
+.tier-pentadbir{background:#ffd9d6;color:#8a1016}
+.tier-admin{background:var(--ink);color:#fff}
+
+.hab-foot{background:var(--soft);padding:28px 0 36px}
+.hab-legend{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:10px 22px;font-size:14px;color:var(--mut)}
+.hab-legend .tier{margin-right:6px}
+.hab-updated{margin:16px 0 0;font-size:13px;color:var(--mut)}
+
+@media (max-width:1000px){.hab-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){
+  .hab-grid{grid-template-columns:1fr}
+  .hab-access-in .btn{width:100%}
+}

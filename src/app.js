@@ -311,8 +311,19 @@ ${profileFields(values, { signup: true })}
     // Programs this member is registered for (newest first), e.g. the PAT itself.
     const progs = db.prepare(`SELECT p.slug FROM registrations r JOIN programs p ON p.id = r.program_id
       WHERE r.member_id = ? AND r.status != 'cancelled' ORDER BY p.starts_at DESC LIMIT 50`).all(req.member.id).map((r) => r.slug);
-    back.searchParams.set('ticket', sso.issueTicket(req.member, secret, back.origin, Date.now(), progs));
+    const tier = sso.tierFor(req.member, svc.hasMbsPosition(db, req.member.id));
+    back.searchParams.set('ticket', sso.issueTicket(req.member, secret, back.origin, Date.now(), progs, tier));
     res.set('Cache-Control', 'no-store').redirect(back.toString());
+  });
+
+  // beliaselangor.com (WordPress) posts the ticket here to learn who signed in
+  // to the Hab Digitalisasi MBS page. Answers only the name and access tier.
+  const usedHubTickets = new Map();
+  app.post('/sso/semak', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const p = sso.verifyHubTicket(req.body?.ticket, process.env.SSO_SECRET, usedHubTickets);
+    if (!p) return res.status(400).json({ ok: false });
+    res.json({ ok: true, name: p.name, tier: p.tier || (p.role === 'admin' ? 'admin' : 'ahli'), aud: p.aud });
   });
 
   app.post('/log-keluar', (req, res) => {

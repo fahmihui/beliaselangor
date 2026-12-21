@@ -57,3 +57,48 @@ test('/sso sends a signed-in member back with a ticket', async () => {
     delete process.env.SSO_RETURN_ORIGINS;
   }
 });
+
+test('built-in sites stay allowed when SSO_RETURN_ORIGINS adds others', () => {
+  const o = sso.allowedOrigins({ SSO_RETURN_ORIGINS: 'http://laporan.test' });
+  assert.ok(o.includes('http://laporan.test'));
+  assert.ok(o.includes('https://beliaselangor.com'));
+  assert.ok(o.includes('https://mesyuarat.beliaselangor.com'));
+});
+
+test('access tier for the Hab page', () => {
+  assert.equal(sso.tierFor({ role: 'admin' }, false), 'admin');
+  assert.equal(sso.tierFor({ role: 'member', mediator: { id: 3 } }, true), 'pentadbir');
+  assert.equal(sso.tierFor({ role: 'member', mediator: null }, true), 'pimpinan');
+  assert.equal(sso.tierFor({ role: 'member', mediator: null }, false), 'ahli');
+});
+
+test('/sso/semak answers name and tier once for a beliaselangor.com ticket', async () => {
+  process.env.SSO_SECRET = 'rahsia-ujian';
+  const db = openDb(':memory:');
+  const id = auth.createMember(db, { name: 'Siti', email: 'siti@contoh.com', password: 'password1' });
+  const server = createApp(db).listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const semak = (ticket) => fetch(`${base}/sso/semak`, { method: 'POST', body: new URLSearchParams({ ticket }) });
+  try {
+    const cookie = `mbs_sid=${auth.createSession(db, id)}`;
+    const back = encodeURIComponent('https://beliaselangor.com/hab-digitalisasi-mbs/?sso=1');
+    let r = await fetch(`${base}/sso?return=${back}`, { redirect: 'manual', headers: { cookie } });
+    assert.equal(r.status, 302);
+    const ticket = new URL(r.headers.get('location')).searchParams.get('ticket');
+
+    r = await semak(ticket);
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { ok: true, name: 'Siti', tier: 'ahli', aud: 'https://beliaselangor.com' });
+    assert.equal((await semak(ticket)).status, 400, 'one use only');
+    assert.equal((await semak(`${ticket.split('.')[0]}.AAAA`)).status, 400, 'forged');
+
+    // a ticket made for another portal is refused
+    const other = sso.issueTicket({ id, name: 'Siti', email: 'siti@contoh.com', role: 'member' }, 'rahsia-ujian', 'https://laporan.beliaselangor.com');
+    assert.equal((await semak(other)).status, 400);
+    const expired = sso.issueTicket({ id, name: 'Siti', email: 'siti@contoh.com', role: 'member' }, 'rahsia-ujian', 'https://beliaselangor.com', Date.now() - 600e3);
+    assert.equal((await semak(expired)).status, 400);
+  } finally {
+    server.close();
+    delete process.env.SSO_SECRET;
+  }
+});
