@@ -3,9 +3,10 @@
 // A new member says how they heard of MBS: another member (by username), media
 // sosial, laman web, keluarga, sekolah, universiti or lain-lain. When it is a
 // member, that introducer earns points once the new member completes the
-// profile (IC valid and unique): RATES.youth (5) when the new member is below
-// RATES.youthAgeBelow (30) by the IC birth date, else RATES.signup (2). Person's
-// choices, 2026-12-19 and 2026-12-21. Up to RATES.signupMonthlyCap new members a month.
+// profile (IC valid and unique), by the new member's age from the IC birth
+// date (AGE_BANDS, person's choice 2026-12-21): 15-17 = 5, 18-20 = 4,
+// 21-24 = 3, 25-30 = 2, 31 and above = 1. Under 15 earns nothing (my reading).
+// Up to RATES.signupMonthlyCap new members a month.
 //
 // Rules against gaming: no self-referral, no pair referring each other, and
 // the introducer must have joined before the member. Members who joined
@@ -14,7 +15,11 @@
 const { UserError } = require('./errors');
 const { ageOn } = require('./pii');
 
-const RATES = { signup: 2, youth: 5, youthAgeBelow: 30, signupMonthlyCap: 10 };
+const RATES = { signupMonthlyCap: 10 };
+// [lowest age, highest age, points], youngest first.
+const AGE_BANDS = [[15, 17, 5], [18, 20, 4], [21, 24, 3], [25, 30, 2], [31, Infinity, 1]];
+const pointsForAge = (age) => AGE_BANDS.find(([lo, hi]) => age >= lo && age <= hi)?.[2] ?? 0;
+const bandText = () => AGE_BANDS.map(([lo, hi, p]) => `${hi === Infinity ? `${lo} tahun ke atas` : `${lo}-${hi} tahun`}: ${p} mata`).join(', ');
 
 const SOURCES = [
   ['ahli', 'Ahli MBS (nama pengguna)'],
@@ -83,9 +88,9 @@ function onProfileSaved(db, memberId) {
   const n = db.prepare(`SELECT COUNT(*) AS n FROM points_ledger WHERE member_id = ? AND source_type = 'referral_signup'
     AND strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')`).get(m.referrer_id).n;
   if (n >= RATES.signupMonthlyCap) return;
-  const youth = m.birth_date && ageOn(m.birth_date) < RATES.youthAgeBelow;
-  award(db, m.referrer_id, youth ? RATES.youth : RATES.signup,
-    `Perkenal ahli baru${youth ? ` bawah ${RATES.youthAgeBelow} tahun` : ''}: ${m.name}`, 'referral_signup', m.id);
+  if (!m.birth_date) return;
+  const age = ageOn(m.birth_date), pts = pointsForAge(age);
+  if (pts > 0) award(db, m.referrer_id, pts, `Perkenal ahli baru (${age} tahun): ${m.name}`, 'referral_signup', m.id);
 }
 
 // For the member's account page.
@@ -112,4 +117,4 @@ function stats(db) {
   };
 }
 
-module.exports = { RATES, SOURCES, DETAIL_PROMPT, sourceName, parseReferral, onProfileSaved, introducedBy, myReferrals, stats };
+module.exports = { RATES, AGE_BANDS, pointsForAge, bandText, SOURCES, DETAIL_PROMPT, sourceName, parseReferral, onProfileSaved, introducedBy, myReferrals, stats };
