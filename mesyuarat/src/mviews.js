@@ -179,17 +179,17 @@ const uploadBox = (m, replace) => `<section class="card warm noprint" id="muat-n
 <b>${replace ? 'Ganti fail minit' : 'Sudah ada minit yang disahkan?'}</b>
 <span class="muted">${replace ? 'Fail baharu akan menggantikan fail sedia ada.' : 'Muat naik minit rasmi dalam bentuk PDF atau Word (.docx). eMesyuarat akan membaca tindakan daripada fail untuk anda semak.'}</span>
 <form class="stack" method="post" action="/m/${m.id}/minit/fail" enctype="multipart/form-data">
-<input type="file" name="fail" required accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+${sourceFields(true)}
 <div><button class="btn sm">${I.plus}Muat naik</button></div></form></div></section>`;
 
 function uploadedMinutes(user, m, { min, file, history }) {
   const manage = can(user, 'minutes.draft');
   const open = file ? `<div class="actions-row" style="margin:0">${file.mime === 'application/pdf' ? `<a class="btn" href="/m/${m.id}/minit/fail" target="_blank" rel="noopener">Buka minit</a>` : ''}
-<a class="btn out" href="/m/${m.id}/minit/fail?muat=1">Muat turun ${fileKind(file.mime)}</a></div>` : '';
+<a class="btn out" href="/m/${m.id}/minit/fail?muat=1">Muat turun ${fileKind(file.mime)}</a>${file.source_url ? `<a class="btn out" href="${esc(file.source_url)}" target="_blank" rel="noopener">Buka di Google Drive</a>` : ''}</div>` : '';
   const hist = history.length ? `<details style="margin-top:18px"><summary class="small">Sejarah (${history.length})</summary><ul class="small muted">${history.map((h) => `<li>${esc(fmtDate(h.created_at))} ${esc(fmtClock(h.created_at))}: ${esc(HIST[h.action] || h.action)} oleh ${esc(h.name || '-')}</li>`).join('')}</ul></details>` : '';
   const del = manage ? `<form method="post" action="/m/${m.id}/minit/fail/padam" style="margin-top:14px"><button class="linkbtn">Buang fail minit ini</button></form>` : '';
   return `${header(m, 'Minit')}<div class="grid2"><section class="card"><div class="hd"><h2>Minit mesyuarat</h2><span class="pill">Disahkan</span></div><div class="bd">
-<div class="filecard"><span class="ic">${I.doc}</span><div><b>${esc(file?.filename || 'Fail minit')}</b><small>${file ? `${fileKind(file.mime)}, ${kb(file.size)} · dimuat naik ${esc(fmtDate(file.created_at))}` : ''}</small></div></div>
+<div class="filecard"><span class="ic">${I.doc}</span><div><b>${esc(file?.filename || 'Fail minit')}</b><small>${file ? `${fileKind(file.mime)}, ${kb(file.size)} · ${file.source_url ? 'diambil dari Google Drive' : 'dimuat naik'} ${esc(fmtDate(file.created_at))}` : ''}</small></div></div>
 <p class="small muted">Minit ini telah disahkan dan diterbitkan sebelum ini. Fail asal ialah rekod rasmi.${min?.approved_at ? ` Tarikh disahkan: <b>${esc(fmtDate(min.approved_at))}</b>.` : ''}</p>
 ${open}${hist}${del}</div></section>
 <aside class="side"><section class="card"><div class="bd"><h2 style="font-size:19px">Tindakan</h2><p class="small muted" style="margin:6px 0 12px">Tindakan daripada minit ini dipantau di halaman Tindakan.</p>
@@ -231,15 +231,22 @@ ${items.length ? body : '<p class="muted">Tambah agenda pada mesyuarat dahulu (S
 // ---------- upload existing minutes ----------
 const UPLOAD_ERR = {
   filebesar: 'Fail terlalu besar. Had saiz ialah 10 MB.',
-  filebad: 'Sila pilih fail PDF atau Word (.docx). Fail .doc lama perlu disimpan semula sebagai .docx atau PDF.',
+  filebad: 'Sila pilih fail PDF atau Word (.docx), atau tampal pautan Google Drive. Fail .doc lama perlu disimpan semula sebagai .docx atau PDF.',
+  drivelink: 'Pautan tidak sah. Gunakan pautan fail Google Drive atau Google Docs.',
+  drivefail: 'Fail tidak dapat diambil dari Google Drive. Pastikan fail dikongsi "Sesiapa yang ada pautan boleh lihat" dan ia fail PDF, Word atau Google Docs.',
 };
+const FILE_ACCEPT = '.pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const sourceFields = (compact) => `<label${compact ? '' : ' style="font-weight:600"'}>Pilih fail PDF atau Word<input type="file" name="fail" accept="${FILE_ACCEPT}"></label>
+<div class="or"><span>atau</span></div>
+<label${compact ? '' : ' style="font-weight:600"'}>Tampal pautan Google Drive<input name="pautan" maxlength="500" placeholder="https://drive.google.com/file/d/.../view" inputmode="url"></label>
+<span class="small muted">Fail di Google Drive mesti dikongsi "Sesiapa yang ada pautan boleh lihat". Google Docs juga boleh.</span>`;
 function uploadStart(err) {
   return `${crumb('<a href="/minit" style="color:inherit">Minit</a>', 'Muat naik')}<p class="kicker">Urus Setia</p><h1>Muat naik minit sedia ada</h1>
 ${err ? `<div class="flash err" role="alert">${esc(err)}</div>` : ''}
 <form class="card" method="post" action="/minit/muat-naik" enctype="multipart/form-data" style="max-width:720px"><div class="bd stack">
-<p style="margin:0">Untuk minit yang telah disahkan dan diterbitkan sebelum eMesyuarat. Pilih fail PDF atau Word (.docx), sehingga 10 MB.</p>
+<p style="margin:0">Untuk minit yang telah disahkan dan diterbitkan sebelum eMesyuarat. Pilih fail PDF atau Word (.docx) sehingga 10 MB, atau tampal pautan Google Drive.</p>
 <p class="small muted" style="margin:0">eMesyuarat akan membaca tajuk, tarikh, masa, tempat dan lajur Tindakan daripada fail. Anda boleh semak dan betulkan semuanya sebelum disimpan.</p>
-<input type="file" name="fail" required accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+${sourceFields(false)}
 <div><button class="btn">${I.plus}Muat naik dan semak</button> <a class="btn out" href="/minit">Batal</a></div></div></form>`;
 }
 
@@ -269,7 +276,7 @@ ${rows.map((a, i) => `<tr><td><input type="checkbox" name="ambil_${i}" value="1"
   const step = target ? '' : '2. ';
   return `${crumb('<a href="/minit" style="color:inherit">Minit</a>', 'Semak muat naik')}<p class="kicker">Urus Setia</p><h1>Semak minit yang dimuat naik</h1>
 ${err ? `<div class="flash err" role="alert">${esc(err)}</div>` : ''}
-<div class="filecard" style="margin-bottom:16px"><span class="ic">${I.doc}</span><div><b>${esc(f.filename)}</b><small>${fileKind(f.mime)}, ${kb(f.size)}</small></div></div>
+<div class="filecard" style="margin-bottom:16px"><span class="ic">${I.doc}</span><div><b>${esc(f.filename)}</b><small>${fileKind(f.mime)}, ${kb(f.size)}${f.source_url ? ' · dari Google Drive' : ''}</small></div></div>
 <form class="stack" method="post" action="/minit/fail/${f.id}">
 <section class="card"><div class="bd stack">${meetingFields}
 <label style="max-width:260px">Tarikh minit disahkan (pilihan)<input type="date" name="approved_on" value="${val('approved_on', '')}"></label></div></section>

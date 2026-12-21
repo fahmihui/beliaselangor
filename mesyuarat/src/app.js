@@ -21,6 +21,8 @@ const FLASH = {
   deleted: ['ok', 'Dipadam.'],
   dimuatnaik: ['ok', 'Minit telah dimuat naik dan disimpan sebagai minit yang disahkan.'],
   filebesar: ['err', 'Fail terlalu besar. Had saiz ialah 10 MB.'],
+  drivelink: ['err', 'Pautan tidak sah. Gunakan pautan fail Google Drive atau Google Docs.'],
+  drivefail: ['err', 'Fail tidak dapat diambil dari Google Drive. Pastikan fail dikongsi "Sesiapa yang ada pautan boleh lihat" dan ia fail PDF, Word atau Google Docs.'],
   filebad: ['err', 'Sila pilih fail PDF atau Word (.docx). Fail .doc lama perlu disimpan semula sebagai .docx atau PDF.'],
   docadded: ['ok', 'Pautan dokumen ditambah.'],
   baddoc: ['err', 'Pautan mesti pautan Google Drive atau Google Docs (https://drive.google.com/...).'],

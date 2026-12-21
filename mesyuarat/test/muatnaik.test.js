@@ -27,6 +27,10 @@ test('reads dates, times and references from minutes', async () => {
   assert.deepEqual(mf.parseMasa('8.30 malam'), ['20:30']);
   assert.equal(mf.refFrom('MINIT MESYUARAT AMT MBS BIL.01/2026'), 'AMT 01/2026');
   assert.equal(mf.refFrom('MINIT MESYUARAT AMT MBS BIL.02/2024-2027'), 'AMT 02/2024-2027');
+  assert.equal(mf.driveId('https://drive.google.com/file/d/146zAcqwauYlbJe0u3legrjaP7xEXgZc5/view?usp=sharing').id, '146zAcqwauYlbJe0u3legrjaP7xEXgZc5');
+  assert.equal(mf.driveId('https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit').doc, true);
+  assert.equal(mf.driveId('https://evil.example/file/d/146zAcqwauYlbJe0u3legrjaP7xEXgZc5'), null);
+  assert.equal(mf.driveId('http://drive.google.com/file/d/146zAcqwauYlbJe0u3legrjaP7xEXgZc5'), null);
   assert.equal(mf.kindOf(Buffer.from('hello')), null);
   assert.equal(mf.kindOf(Buffer.from('%PDF-1.7 broken')), 'pdf');
   // A broken PDF is still accepted, just with nothing read from it.
@@ -113,6 +117,33 @@ test('HTTP: upload existing minutes', { skip: !dbEnv && 'set TEST_DB_NAME to run
     assert.equal(loc(await get(`/m/${id}/minit.docx`, sua)), `/m/${id}/minit/fail`);
     assert.equal(loc(await post(`/m/${id}/minit`, { count: '0' }, sua)), `/m/${id}/minit?m=locked`);
     assert.match(await (await get('/minit', sua)).text(), /fail dimuat naik/);
+
+    // Google Drive link instead of a file (fetch faked: the sandbox has no Drive).
+    const seen = [];
+    mf.fetchImpl = async (url) => {
+      seen.push(url);
+      if (url.includes('PRIVATEFILE')) return new Response('<html>Sign in</html>', { status: 200, headers: { 'content-type': 'text/html' } });
+      return new Response(doc, { status: 200, headers: { 'content-disposition': "attachment; filename*=UTF-8''Minit%20AMT%2002-2026.docx" } });
+    };
+    const viaLink = async (p, link) => {
+      const fd = new FormData();
+      fd.append('fail', new Blob([]), '');
+      fd.append('pautan', link);
+      return fetch(BASE + p, { method: 'POST', redirect: 'manual', headers: { cookie: sua, origin: BASE }, body: fd });
+    };
+    assert.match(await (await viaLink('/minit/muat-naik', 'https://example.com/x')).text(), /Pautan tidak sah/);
+    assert.match(await (await viaLink('/minit/muat-naik', 'https://drive.google.com/file/d/PRIVATEFILE_aaaaaaaaaaaaaa/view')).text(), /Sesiapa yang ada pautan/);
+    const dl2 = await viaLink('/minit/muat-naik', 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view?usp=sharing');
+    assert.equal(dl2.status, 302);
+    assert.equal(seen.at(-1), 'https://drive.usercontent.google.com/download?id=1AbCdEfGhIjKlMnOpQrStUvWxYz&export=download&confirm=t');
+    const rv2 = await (await get(loc(dl2), sua)).text();
+    assert.match(rv2, /Minit AMT 02-2026\.docx/);
+    assert.match(rv2, /dari Google Drive/);
+    await viaLink('/minit/muat-naik', 'https://docs.google.com/document/d/1ZyXwVuTsRqPoNmLkJiHgFeDcBa/edit');
+    assert.equal(seen.at(-1), 'https://docs.google.com/document/d/1ZyXwVuTsRqPoNmLkJiHgFeDcBa/export?format=pdf');
+    const d2 = await post(loc(dl2), { ref: 'AMT 02/2026', title: 'Mesyuarat AMT Bil.02/2026', starts_at: '2026-04-12T10:00', mode: 'fizikal', count: '0' }, sua);
+    const id2 = Number(loc(d2).match(/\/m\/(\d+)\/minit/)[1]);
+    assert.match(await (await get(`/m/${id2}/minit`, sua)).text(), /Buka di Google Drive/);
 
     // Not invited: hidden. Invited: can read the approved file.
     assert.equal((await get(`/m/${id}/minit/fail`, ahli)).status, 404);

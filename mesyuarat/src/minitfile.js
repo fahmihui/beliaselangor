@@ -176,4 +176,38 @@ async function read(buf, kind) {
   }
 }
 
-module.exports = { MAX_BYTES, kindOf, mimeOf, read, parseMasa, parseTarikh, refFrom, detailsFrom };
+// A Google Drive file or Google Doc shared "Anyone with the link".
+// Returns { buffer, name, url } or throws Error('drivelink' | 'drivefail' | 'filebesar').
+function driveId(link) {
+  let u;
+  try { u = new URL(String(link || '').trim()); } catch { return null; }
+  if (u.protocol !== 'https:' || !['drive.google.com', 'docs.google.com'].includes(u.hostname)) return null;
+  const m = u.pathname.match(/\/d\/([\w-]{20,})/) || [null, u.searchParams.get('id')];
+  if (!m[1] || !/^[\w-]{20,}$/.test(m[1])) return null;
+  return { id: m[1], doc: u.hostname === 'docs.google.com' && u.pathname.startsWith('/document/'), url: u.toString().slice(0, 500) };
+}
+async function fetchDrive(link) {
+  const d = driveId(link);
+  if (!d) throw new Error('drivelink');
+  const src = d.doc ? `https://docs.google.com/document/d/${d.id}/export?format=pdf`
+    : `https://drive.usercontent.google.com/download?id=${d.id}&export=download&confirm=t`;
+  let r;
+  try { r = await module.exports.fetchImpl(src, { redirect: 'follow', signal: AbortSignal.timeout(30000) }); } catch { throw new Error('drivefail'); }
+  if (!r.ok || !r.body) throw new Error('drivefail');
+  if (Number(r.headers.get('content-length')) > MAX_BYTES) throw new Error('filebesar');
+  const chunks = []; let size = 0;
+  for await (const c of r.body) {
+    size += c.length;
+    if (size > MAX_BYTES) throw new Error('filebesar');
+    chunks.push(Buffer.from(c));
+  }
+  const buffer = Buffer.concat(chunks);
+  // A private file answers with Google's sign-in page (HTML), not the file.
+  if (!kindOf(buffer)) throw new Error('drivefail');
+  const cd = r.headers.get('content-disposition') || '';
+  let name = (cd.match(/filename\*=UTF-8''([^;]+)/i) || [])[1];
+  try { name = name ? decodeURIComponent(name) : (cd.match(/filename="([^"]+)"/i) || [])[1]; } catch { name = null; }
+  return { buffer, name: name || `minit-${d.id.slice(0, 8)}.${kindOf(buffer) === 'pdf' ? 'pdf' : 'docx'}`, url: d.url };
+}
+
+module.exports = { fetchImpl: (...a) => globalThis.fetch(...a), driveId, fetchDrive, MAX_BYTES, kindOf, mimeOf, read, parseMasa, parseTarikh, refFrom, detailsFrom };
