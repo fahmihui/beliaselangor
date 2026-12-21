@@ -20,6 +20,7 @@ const referral = require('./referral');
 const notify = require('./notify');
 const pwreset = require('./password-reset');
 const buletin = require('./newsletter');
+const perayaan = require('./perayaan');
 
 // Fixed flash messages, picked by code in the query string, so the URL can't
 // be used to put arbitrary text on our page.
@@ -1380,6 +1381,9 @@ ${list.map((n) => `<tr><td>${esc(buletin.monthLabel(n.month))}</td><td>${esc(n.s
 ${check('points', 'Mata Belia ahli (baki mata setiap penerima)', o.points)}
 ${check('programs', `Program ${esc(buletin.monthLabel(n.month))} (Kategori Umum sahaja)`, o.programs)}
 ${check('berita', 'Berita terkini dari beliaselangor.com', o.berita)}
+${check('birthday', `Ucapan hari lahir kepada ahli yang lahir pada bulan ${esc(buletin.MONTHS[Number(n.month.slice(5)) - 1])} (${buletin.birthdayCount(db, n.month)} ahli, ikut tarikh lahir dalam MyKad)`, o.birthday)}
+${check('festive', 'Salam perayaan bulan ini', o.festive)}
+<label>Ucapan perayaan<textarea name="festiveText" rows="3" placeholder="Tiada perayaan dalam senarai untuk bulan ini">${esc(o.festiveText || '')}</textarea><span class="hint">Diisi automatik daripada senarai cuti umum Selangor. Satu baris = satu ucapan.${perayaan.forMonth(n.month).length ? ` Bulan ini: ${esc(perayaan.forMonth(n.month).map((c) => `${c.name} (${Number(c.date.slice(8))} haribulan)`).join(', '))}.` : ''}</span></label>
 ${check('recap', `Imbas kembali ${esc(buletin.monthLabel(buletin.addMonths(n.month, -1)))} (angka program, kehadiran, ahli baru)`, o.recap)}</fieldset>
 <fieldset><legend>Berita yang dimasukkan</legend>
 ${(o.beritaItems || []).map((b, i) => `<label style="display:flex;gap:8px;font-weight:400;align-items:flex-start"><input type="checkbox" name="news" value="${i}"${b.hidden ? '' : ' checked'} style="margin-top:4px"><span>${esc(b.title)} <span class="muted small">· ${esc(new Date(b.date).toLocaleDateString('ms-MY'))}</span></span></label>`).join('') || '<p class="muted small" style="margin:0">Tiada berita dimuatkan.</p>'}
@@ -1395,7 +1399,7 @@ ${(o.beritaItems || []).map((b, i) => `<label style="display:flex;gap:8px;font-w
       : `<p><a class="btn secondary" href="/buletin/${esc(n.month)}" target="_blank">Versi web</a></p>`;
     render(req, res, n.subject, `<p class="eyebrow"><a href="/admin/buletin">Buletin bulanan</a></p><h1>Edisi ${esc(buletin.monthLabel(n.month))}</h1><p>${bPill(n.status)}</p>
 <div class="split" style="grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)"><div>${form}${actions}</div>
-<div><div class="card" style="padding:0;overflow:hidden"><p class="small muted" style="margin:0;padding:10px 14px;border-bottom:1px solid var(--line)">Pratonton seperti yang diterima oleh <b>${esc(req.member.name)}</b></p>
+<div><div class="card" style="padding:0;overflow:hidden"><p class="small muted" style="margin:0;padding:10px 14px;border-bottom:1px solid var(--line)">Pratonton seperti yang diterima oleh <b>${esc(req.member.name)}</b>. Ucapan hari lahir dipaparkan di sini untuk semakan; ahli hanya menerimanya pada bulan lahir mereka.</p>
 <iframe src="/admin/buletin/${n.id}/pratonton" title="Pratonton buletin" style="width:100%;height:1400px;border:0;display:block"></iframe></div></div></div>`);
   });
 
@@ -1403,6 +1407,7 @@ ${(o.beritaItems || []).map((b, i) => `<label style="display:flex;gap:8px;font-w
     const keep = new Set([].concat(body.news ?? []).map(String));
     return {
       points: !!body.points, programs: !!body.programs, berita: !!body.berita, recap: !!body.recap,
+      birthday: !!body.birthday, festive: !!body.festive, festiveText: String(body.festiveText || '').slice(0, 1000),
       beritaItems: (n.opts.beritaItems || []).map((b, i) => ({ ...b, hidden: !keep.has(String(i)) })),
     };
   };
@@ -1435,7 +1440,7 @@ ${(o.beritaItems || []).map((b, i) => `<label style="display:flex;gap:8px;font-w
   const bMessage = (req, n, member) => {
     const base = origin(req);
     const tpl = n.html ? { html: n.html, text: n.text } : buletin.render(db, n, { base });
-    return buletin.messageFor(db, n, member, { base, ...tpl });
+    return buletin.messageFor(db, n, member, { base, ...tpl, showBirthday: true });
   };
   app.get('/admin/buletin/:id/pratonton', (req, res) => {
     const n = bGet(req);

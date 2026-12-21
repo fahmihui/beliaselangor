@@ -99,3 +99,27 @@ test('programs: only published Kategori Umum in the issue window', () => {
   assert.deepEqual(got, ['jan', 'feb']);
 });
 
+
+test('birthday wish only for members born in the issue month; festive greeting from the calendar', () => {
+  const perayaan = require('../src/perayaan');
+  assert.deepEqual(perayaan.forMonth('2027-02').map((c) => c.name), ['Tahun Baharu Cina', 'Ramadan', 'Nuzul Al-Quran']);
+  assert.deepEqual(perayaan.forMonth('2027-04'), []);
+  assert.match(perayaan.greetingText('2027-03'), /Aidilfitri/);
+
+  const db = openDb(':memory:');
+  const jan = auth.createMember(db, { name: 'Siti', email: 's@contoh.com', password: 'rahsia12345' });
+  const jun = auth.createMember(db, { name: 'Ah Meng', email: 'm@contoh.com', password: 'rahsia12345' });
+  db.prepare('UPDATE members SET birth_date = ? WHERE id = ?').run('2003-01-15', jan);
+  db.prepare('UPDATE members SET birth_date = ? WHERE id = ?').run('2001-06-02', jun);
+  const id = buletin.createIssue(db, { month: '2027-01' });
+  const issue = buletin.getIssue(db, id);
+  assert.equal(issue.opts.festive, true);
+  const tpl = buletin.render(db, issue, { base: 'https://ahli.contoh' });
+  const get = (m) => buletin.messageFor(db, issue, db.prepare('SELECT id, name, email, birth_date FROM members WHERE id = ?').get(m), { base: 'https://ahli.contoh', ...tpl });
+  assert.match(get(jan).html, /Selamat Hari Lahir, Siti!/);
+  assert.match(get(jan).text, /SELAMAT HARI LAHIR, Siti!/);
+  assert.doesNotMatch(get(jun).html, /Hari Lahir/);
+  assert.doesNotMatch(get(jun).text, /HARI LAHIR/);
+  assert.match(get(jun).html, /Selamat Tahun Baharu 2027/);
+  assert.equal(buletin.birthdayCount(db, '2027-01'), 1);
+});

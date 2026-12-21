@@ -14,6 +14,7 @@
 const crypto = require('node:crypto');
 const { esc, fmtDate } = require('./views');
 const pii = require('./pii');
+const perayaan = require('./perayaan');
 
 const MONTHS = ['Januari', 'Februari', 'Mac', 'April', 'Mei', 'Jun', 'Julai', 'Ogos', 'September', 'Oktober', 'November', 'Disember'];
 const monthLabel = (ym) => { const [y, m] = ym.split('-').map(Number); return `${MONTHS[m - 1]} ${y}`; };
@@ -61,7 +62,7 @@ const recipientCount = (db) => db.prepare(`SELECT COUNT(*) AS n ${RECIPIENTS_SQL
 function createIssue(db, { month, createdBy, berita = [] }) {
   const r = db.prepare(`INSERT INTO newsletters (month, subject, intro, signoff, sections, created_by) VALUES (?,?,?,?,?,?)`)
     .run(month, `Buletin MBS · ${monthLabel(month)}`, defaultIntro(month), DEFAULT_SIGNOFF,
-      JSON.stringify({ programs: true, recap: true, berita: true, points: true, beritaItems: berita }), createdBy ?? null);
+      JSON.stringify({ programs: true, recap: true, berita: true, points: true, birthday: true, festive: perayaan.forMonth(month).length > 0, festiveText: perayaan.greetingText(month), beritaItems: berita }), createdBy ?? null);
   return Number(r.lastInsertRowid);
 }
 
@@ -149,6 +150,13 @@ function render(db, issue, { base, now = new Date() }) {
 <p style="margin:0 0 14px;font-weight:700">Salam sejahtera {{NAMA}},</p>${para(issue.intro)}
 <p style="margin:18px 0 0;font-weight:700">${esc(issue.signoff || '').replace(/\n/g, '<br>')}</p></td></tr>`);
 
+  // Birthday wish: kept only in e-mails to members born in the issue month (see personalise()).
+  if (o.birthday) rows.push(`<!--lahir--><tr><td class="px" style="padding:18px 32px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${C.yellow};border-radius:14px"><tr>
+<td style="padding:16px 20px;font-size:15px;color:${C.deep}"><div style="font-size:22px;font-weight:900">🎂 Selamat Hari Lahir, {{NAMA}}!</div>
+<div style="color:${C.ink}">Seluruh warga Majlis Belia Negeri Selangor mendoakan anda sihat, gembira dan terus maju. Semoga tahun ini penuh kejayaan!</div></td></tr></table></td></tr><!--/lahir-->`);
+  if (o.festive && String(o.festiveText || '').trim()) rows.push(`<tr><td class="px" style="padding:18px 32px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${C.deep};border-radius:14px"><tr>
+<td style="padding:16px 20px;font-size:15px;line-height:1.6;color:#fff"><div style="font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:${C.yellow}">Salam perayaan</div>
+${String(o.festiveText).split(/\n+/).map((l) => l.trim()).filter(Boolean).map((l) => `<div style="font-weight:700;margin-top:4px">${esc(l)}</div>`).join('')}</td></tr></table></td></tr>`);
   if (o.points) rows.push(`<!--mata--><tr><td style="padding:18px 32px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${C.soft};border:1px solid ${C.line};border-radius:14px"><tr>
 <td class="sb" style="padding:16px 20px"><div style="font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:${C.red}">Mata Belia anda</div><div style="font-size:30px;font-weight:900;color:${C.deep}">{{MATA}} mata</div><div style="font-size:13px;color:${C.muted}">Ganjaran ditebus setiap tahun semasa Perhimpunan Agung Tahunan.</div></td>
 <td class="sb" style="padding:16px 20px;white-space:nowrap" align="right">${button(`${base}/akaun`, 'Akaun saya')}</td></tr></table></td></tr><!--/mata-->`);
@@ -208,6 +216,8 @@ Majlis Belia Negeri Selangor · <a href="https://beliaselangor.com" style="color
 </table></td></tr></table></body></html>`;
 
   const t = [`Salam sejahtera {{NAMA}},`, '', String(issue.intro || '').trim(), '', String(issue.signoff || '').trim(), ''];
+  if (o.birthday) t.push('<!--lahir-->SELAMAT HARI LAHIR, {{NAMA}}! Seluruh warga MBS mendoakan anda sihat, gembira dan terus maju.<!--/lahir-->');
+  if (o.festive && String(o.festiveText || '').trim()) t.push('SALAM PERAYAAN', String(o.festiveText).trim(), '');
   if (o.points) t.push('MATA BELIA ANDA: {{MATA}} mata', `${base}/akaun`, '');
   if (o.programs) {
     t.push(`PROGRAM ${label.toUpperCase()}`);
@@ -233,15 +243,20 @@ function memberFromToken(token) {
 }
 
 const webUrl = (base, issue) => `${base}/buletin/${issue.month}`;
-function personalise(tpl, { name, points, unsubUrl, web }, html = true) {
+function personalise(tpl, { name, points, unsubUrl, web, birthday = false }, html = true) {
   const e = html ? esc : (s) => String(s);
+  tpl = birthday ? tpl.replace(/<!--\/?lahir-->/g, '') : tpl.replace(/<!--lahir-->[\s\S]*?<!--\/lahir-->\n?/g, '');
   return tpl.replaceAll('{{NAMA}}', e(name)).replaceAll('{{MATA}}', e(points)).replaceAll('{{BERHENTI}}', e(unsubUrl)).replaceAll('{{WEB}}', e(web));
 }
 
-function messageFor(db, issue, member, { base, html, text }) {
+// Born in the issue month? birth_date is YYYY-MM-DD (from the MyKad number).
+const bornIn = (member, ym) => !!member.birth_date && member.birth_date.slice(5, 7) === ym.slice(5, 7);
+const birthdayCount = (db, ym) => db.prepare(`SELECT COUNT(*) AS n ${RECIPIENTS_SQL} AND substr(birth_date, 6, 2) = ?`).get(ym.slice(5, 7)).n;
+
+function messageFor(db, issue, member, { base, html, text, showBirthday = null }) {
   const points = db.prepare('SELECT COALESCE(SUM(delta),0) AS b FROM points_ledger WHERE member_id = ?').get(member.id).b;
   const unsubUrl = `${base}/buletin/berhenti/${unsubToken(member.id)}`;
-  const vars = { name: member.name, points, unsubUrl, web: webUrl(base, issue) };
+  const vars = { name: member.name, points, unsubUrl, web: webUrl(base, issue), birthday: showBirthday ?? bornIn(member, issue.month) };
   return {
     to: member.email, subject: issue.subject,
     html: personalise(html, vars), text: personalise(text, vars, false),
@@ -288,7 +303,7 @@ async function sendPass(db, { send, base, dailyLimit = 90, batch = 20, gapMs = 2
       WHERE n.status = 'sending' AND s.status IN ('queued','retry') ORDER BY s.newsletter_id, s.id LIMIT 1`).get();
     if (!row) break;
     const issue = getIssue(db, row.newsletter_id);
-    const member = db.prepare(`SELECT id, name, email ${RECIPIENTS_SQL} AND id = ?`).get(row.member_id);
+    const member = db.prepare(`SELECT id, name, email, birth_date ${RECIPIENTS_SQL} AND id = ?`).get(row.member_id);
     if (!member) {   // unsubscribed or deleted since it was queued
       db.prepare(`UPDATE newsletter_sends SET status = 'skipped' WHERE id = ?`).run(row.id);
       continue;
@@ -333,7 +348,7 @@ function setOptOut(db, memberId, out) {
 }
 
 module.exports = {
-  dropTitle, MONTHS, monthLabel, validMonth, addMonths, suggestedMonth, getIssue, listIssues, progress, recipientCount,
+  dropTitle, bornIn, birthdayCount, MONTHS, monthLabel, validMonth, addMonths, suggestedMonth, getIssue, listIssues, progress, recipientCount,
   createIssue, updateIssue, issuePrograms, recap, fetchBerita, render, personalise, messageFor, webUrl,
   unsubToken, memberFromToken, queueIssue, sendBatch, startWorker, sentLastDay, logTest, setOptOut,
 };
