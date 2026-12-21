@@ -47,22 +47,22 @@ function request(db, { identifier, channel, ip = null, now = Date.now() }) {
   if (channel !== 'email' && channel !== 'whatsapp') throw new UserError('Pilih cara penghantaran.');
   const handle = crypto.randomBytes(18).toString('base64url');
   const hourAgo = iso(now - 3600e3);
-  if (ip && db.prepare('SELECT COUNT(*) n FROM password_resets WHERE ip = ? AND created_at > ?').get(ip, hourAgo).n >= PER_IP_HOUR) return { handle, send: null };
+  if (ip && db.prepare('SELECT COUNT(*) n FROM password_resets WHERE ip = ? AND created_at > ?').get(ip, hourAgo).n >= PER_IP_HOUR) return { handle, send: null, why: 'ip-limit' };
   const m = findAccount(db, identifier);
-  if (!m) return { handle, send: null };
-  if (db.prepare('SELECT COUNT(*) n FROM password_resets WHERE member_id = ? AND created_at > ?').get(m.id, hourAgo).n >= PER_MEMBER_HOUR) return { handle, send: null };
+  if (!m) return { handle, send: null, why: 'no-account' };
+  if (db.prepare('SELECT COUNT(*) n FROM password_resets WHERE member_id = ? AND created_at > ?').get(m.id, hourAgo).n >= PER_MEMBER_HOUR) return { handle, send: null, why: 'member-limit' };
   const phone = channel === 'whatsapp' ? normalisePhone(m.phone) : null;
-  if (channel === 'whatsapp' && !phone) return { handle, send: null };
+  if (channel === 'whatsapp' && !phone) return { handle, send: null, why: 'no-phone' };
   const ins = db.prepare(`INSERT INTO password_resets (member_id, channel, handle, secret_hash, ip, created_at, expires_at)
     VALUES (?,?,?,?,?,?,?)`);
   if (channel === 'email') {
     const token = crypto.randomBytes(32).toString('base64url');
     ins.run(m.id, channel, handle, sha(token), ip, iso(now), iso(now + EMAIL_MINUTES * 60e3));
-    return { handle, send: { channel, member: m, to: m.email, token } };
+    return { handle, send: { channel, member: m, to: m.email, token }, why: 'sent' };
   }
   const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0');
   ins.run(m.id, channel, handle, sha(`${handle}:${code}`), ip, iso(now), iso(now + CODE_MINUTES * 60e3));
-  return { handle, send: { channel, member: m, to: phone, code } };
+  return { handle, send: { channel, member: m, to: phone, code }, why: 'sent' };
 }
 
 const open = (row, now) => row && !row.used_at && row.expires_at > iso(now);
