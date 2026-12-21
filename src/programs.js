@@ -230,16 +230,21 @@ function manualCheckIn(db, programId, memberId, adminId) {
   });
 }
 
-// Members to add as present by hand: name search, people not yet on the list.
-// Same fields as inviteCandidates (name, daerah, jawatan), so a Mediator can use it too.
+// Members to add as present by hand, people not yet on the list. Matches part of the
+// name or username, or the full e-mail address. Partial e-mail search is left out on
+// purpose, so a Mediator can't browse members' e-mail addresses; the row shows the
+// e-mail only when it was typed in full.
 function attendCandidates(db, programId, q, { limit = 30 } = {}) {
   const term = String(q || '').trim();
   if (term.length < 2) return [];
-  return db.prepare(`SELECT m.id, m.name, d.name AS district_name, ${MBS_POSITION_SQL('m.id')} AS mbs_position
+  const like = `%${term.replace(/^@/, '').replace(/[\\%_]/g, (c) => '\\' + c)}%`;
+  return db.prepare(`SELECT m.id, m.name, m.username, d.name AS district_name,
+      CASE WHEN lower(m.email) = lower(?) THEN m.email END AS email
     FROM members m LEFT JOIN districts d ON d.id = m.district_id
-    WHERE m.deleted_at IS NULL AND m.name LIKE ? ESCAPE '\\'
+    WHERE m.deleted_at IS NULL
+      AND (m.name LIKE ? ESCAPE '\\' OR m.username LIKE ? ESCAPE '\\' OR lower(m.email) = lower(?))
       AND NOT EXISTS (SELECT 1 FROM registrations r WHERE r.program_id = ? AND r.member_id = m.id AND r.status != 'cancelled')
-    ORDER BY m.name LIMIT ?`).all(`%${term.replace(/[\\%_]/g, (c) => '\\' + c)}%`, programId, limit);
+    ORDER BY m.name LIMIT ?`).all(term, like, like, term, programId, limit);
 }
 
 // Organiser adds members who came but never registered (e.g. walk-ins who missed the QR),
