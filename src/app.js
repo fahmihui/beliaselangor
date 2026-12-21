@@ -919,10 +919,10 @@ ${people.map((a) => `<tr><td>${esc(a.name)}${a.walk_in ? ' <span class="pill">wa
     const ended = Date.parse(p.ends_at) < Date.now();
     return `<div class="card" id="tambah-hadir"><h2>Tambah peserta hadir</h2>
 <p class="muted small" style="margin-top:0">Untuk ahli yang hadir tetapi tidak mendaftar atau tidak sempat imbas QR${ended ? '. Program ini sudah selesai, tetapi kehadiran masih boleh ditambah' : ''}. Mereka akan ditanda hadir (walk-in) dan menerima ${p.points} mata.</p>
-<form class="row" method="get" action="/admin/program/${p.id}#tambah-hadir"><input name="tambah" placeholder="Nama, nama pengguna atau e-mel penuh ahli" value="${esc(q)}" style="flex:1;min-width:220px"><button class="secondary">Cari</button></form>
+<form class="row" method="get" action="/admin/program/${p.id}#tambah-hadir"><input name="tambah" placeholder="Cari nama ahli (sekurang-kurangnya 2 huruf)" value="${esc(q)}" style="flex:1;min-width:220px"><button class="secondary">Cari</button></form>
 ${q ? (found.length ? `<form method="post" action="/admin/program/${p.id}/tambah-hadir"><table><tr><th></th><th>Nama</th><th>Daerah</th><th>Jawatan</th></tr>
-${found.map((m) => `<tr><td><input type="checkbox" name="member_id" value="${m.id}"></td><td>${esc(m.name)}${m.username ? ` <span class="muted small">@${esc(m.username)}</span>` : ''}${m.email ? `<div class="muted small">${esc(m.email)}</div>` : ''}</td><td>${esc(m.district_name)}</td><td class="small">${esc(jaw(m.id))}</td></tr>`).join('')}
-</table><p><button>Tanda hadir ahli dipilih</button></p></form>` : '<p class="muted">Tiada ahli dijumpai (atau mereka sudah ada dalam senarai peserta). Untuk e-mel, taip alamat penuh. Orang yang belum ada akaun perlu daftar akaun ahli dahulu.</p>') : ''}</div>`;
+${found.map((m) => `<tr><td><input type="checkbox" name="member_id" value="${m.id}"></td><td>${esc(m.name)}</td><td>${esc(m.district_name)}</td><td class="small">${esc(jaw(m.id))}</td></tr>`).join('')}
+</table><p><button>Tanda hadir ahli dipilih</button></p></form>` : '<p class="muted">Tiada ahli dijumpai dengan nama itu (atau mereka sudah ada dalam senarai peserta). Orang yang belum ada akaun perlu daftar akaun ahli dahulu.</p>') : ''}</div>`;
   };
   app.post('/admin/program/:id/tambah-hadir', handle((req, res) => {
     const n = svc.addAttendees(db, Number(req.params.id), req.body.member_id, req.member.id);

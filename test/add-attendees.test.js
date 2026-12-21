@@ -21,13 +21,6 @@ test('organiser adds unregistered members as present after the program ended', (
   // Search leaves out people already on the list, but finds the walk-in and the cancelled one.
   assert.deepEqual(svc.attendCandidates(db, pid, 'Ali').map((m) => m.name).sort(), ['Ali Batal', 'Ali Walkin']);
   assert.deepEqual(svc.attendCandidates(db, pid, 'A'), []);
-  // Username (with or without @) and full e-mail; a partial e-mail finds nobody.
-  db.prepare("UPDATE members SET username = 'aliwalk' WHERE id = ?").run(walk);
-  assert.deepEqual(svc.attendCandidates(db, pid, '@aliwalk').map((m) => m.id), [walk]);
-  assert.equal(svc.attendCandidates(db, pid, 'aliwalk')[0].email, null);
-  const byEmail = svc.attendCandidates(db, pid, 'W@Contoh.com');
-  assert.deepEqual(byEmail.map((m) => [m.id, m.email]), [[walk, 'w@contoh.com']]);
-  assert.deepEqual(svc.attendCandidates(db, pid, 'contoh.com'), []);
 
   assert.equal(svc.addAttendees(db, pid, [String(walk), String(canc)], admin), 2);
   for (const id of [walk, canc]) {
