@@ -2,7 +2,7 @@
 /**
  * Plugin Name: MBS Hub
  * Description: Reka bentuk baharu laman utama Majlis Belia Negeri Selangor (warna MBS) dan halaman pautan Badan Gabungan. Pratonton dahulu; hidupkan di Tetapan > MBS Hub.
- * Version: 1.3.0
+ * Version: 1.4.0
  * Author: Majlis Belia Negeri Selangor
  * Requires at least: 6.4
  * Requires PHP: 7.4
@@ -12,7 +12,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('MBS_HUB_VER', '1.3.0');
+define('MBS_HUB_VER', '1.4.0');
 define('MBS_HUB_DIR', plugin_dir_path(__FILE__));
 define('MBS_HUB_URL', plugin_dir_url(__FILE__));
 define('MBS_HUB_PREVIEW_KEY', 'teguh-mara-2026');
@@ -23,7 +23,10 @@ function mbs_hub_route()
     $preview = isset($_GET['mbs_preview']) && hash_equals(MBS_HUB_PREVIEW_KEY, (string) wp_unslash($_GET['mbs_preview']));
     if ($preview) {
         $view = isset($_GET['view']) ? sanitize_key(wp_unslash($_GET['view'])) : 'home';
-        return in_array($view, array('home', 'badan-gabungan', 'ahli-jawatankuasa'), true) ? $view : 'home';
+        return in_array($view, array('home', 'badan-gabungan', 'ahli-jawatankuasa', 'hab-digitalisasi'), true) ? $view : 'home';
+    }
+    if (get_option('mbs_hub_hab_live') && mbs_hab_is_request()) {
+        return 'hab-digitalisasi';
     }
     if (get_option('mbs_hub_home_live') && is_front_page()) {
         return 'home';
@@ -43,11 +46,16 @@ add_action('template_redirect', function () {
         return;
     }
     $GLOBALS['mbs_hub_is_preview'] = isset($_GET['mbs_preview']);
+    if ($view === 'hab-digitalisasi') {
+        mbs_hab_handle_request(); // log masuk / keluar / fail dalaman; may exit
+    }
     status_header(200);
     nocache_headers();
     require MBS_HUB_DIR . 'views/layout.php';
     exit;
 }, 1);
+
+require_once MBS_HUB_DIR . 'hab.php';
 
 /** Link to a hub view that keeps the preview key while previewing. */
 function mbs_hub_link($view)
@@ -104,6 +112,7 @@ add_action('admin_init', function () {
     register_setting('mbs_hub', 'mbs_hub_home_live', array('type' => 'boolean', 'sanitize_callback' => 'rest_sanitize_boolean', 'default' => false));
     register_setting('mbs_hub', 'mbs_hub_bg_live', array('type' => 'boolean', 'sanitize_callback' => 'rest_sanitize_boolean', 'default' => false));
     register_setting('mbs_hub', 'mbs_hub_ajk_live', array('type' => 'boolean', 'sanitize_callback' => 'rest_sanitize_boolean', 'default' => false));
+    register_setting('mbs_hub', 'mbs_hub_hab_live', array('type' => 'boolean', 'sanitize_callback' => 'rest_sanitize_boolean', 'default' => false));
 });
 
 function mbs_hub_settings_page()
@@ -114,12 +123,14 @@ function mbs_hub_settings_page()
         <h1>MBS Hub</h1>
         <p>Pratonton: <a href="<?php echo esc_url($preview); ?>" target="_blank">Laman Utama</a> ·
             <a href="<?php echo esc_url(add_query_arg('view', 'badan-gabungan', $preview)); ?>" target="_blank">Badan Gabungan</a> ·
-            <a href="<?php echo esc_url(add_query_arg('view', 'ahli-jawatankuasa', $preview)); ?>" target="_blank">Ahli Jawatankuasa</a></p>
+            <a href="<?php echo esc_url(add_query_arg('view', 'ahli-jawatankuasa', $preview)); ?>" target="_blank">Ahli Jawatankuasa</a> ·
+            <a href="<?php echo esc_url(add_query_arg('view', 'hab-digitalisasi', $preview)); ?>" target="_blank">Hab Digitalisasi MBS</a></p>
         <form method="post" action="options.php">
             <?php settings_fields('mbs_hub'); ?>
             <table class="form-table">
                 <tr><th>Laman Utama baharu</th><td><label><input type="checkbox" name="mbs_hub_home_live" value="1" <?php checked(get_option('mbs_hub_home_live')); ?>> Paparkan reka bentuk baharu di beliaselangor.com</label></td></tr>
                 <tr><th>Halaman Badan Gabungan baharu</th><td><label><input type="checkbox" name="mbs_hub_bg_live" value="1" <?php checked(get_option('mbs_hub_bg_live')); ?>> Paparkan halaman pautan baharu di /badan-gabungan/</label></td></tr>
+                <tr><th>Hab Digitalisasi MBS</th><td><label><input type="checkbox" name="mbs_hub_hab_live" value="1" <?php checked(get_option('mbs_hub_hab_live')); ?>> Buka halaman /hab-digitalisasi-mbs/ dan sub-menu "Hab Digitalisasi MBS" di bawah Tentang Kami</label></td></tr>
                 <tr><th>Halaman Ahli Jawatankuasa baharu</th><td><label><input type="checkbox" name="mbs_hub_ajk_live" value="1" <?php checked(get_option('mbs_hub_ajk_live')); ?>> Paparkan senarai AJK sesi 2024-2027 baharu di /ahli-jawatankuasa/</label></td></tr>
             </table>
             <p>Nyahtanda untuk kembali kepada reka bentuk Breakdance asal. Tiada kandungan dipadam.</p>

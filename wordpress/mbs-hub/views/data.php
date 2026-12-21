@@ -8,12 +8,14 @@ function mbs_hub_menu()
 {
     return array(
         array('Utama', home_url('/'), array()),
-        array('Tentang Kami', home_url('/agenda-pergerakan/'), array(
+        array('Tentang Kami', home_url('/agenda-pergerakan/'), array_merge(array(
             array('Agenda Pergerakan', home_url('/agenda-pergerakan/')),
             array('Ahli Jawatankuasa Kerja', home_url('/ahli-jawatankuasa/')),
             array('Ahli Dewan Tertinggi', home_url('/ahli-dewan-tertinggi/')),
             array('Exco', home_url('/exco/')),
-        )),
+        ), get_option('mbs_hub_hab_live') || !empty($GLOBALS['mbs_hub_is_preview']) ? array(
+            array('Hab Digitalisasi MBS', mbs_hab_url()),
+        ) : array())),
         array('MBS Daerah', home_url('/mbs-daerah/'), array()),
         array('Badan Gabungan', mbs_hub_link('badan-gabungan'), array(
             array('Direktori & Pautan', mbs_hub_link('badan-gabungan')),
