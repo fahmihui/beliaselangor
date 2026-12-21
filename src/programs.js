@@ -230,6 +230,47 @@ function manualCheckIn(db, programId, memberId, adminId) {
   });
 }
 
+// Members to add as present by hand: name search, people not yet on the list.
+// Same fields as inviteCandidates (name, daerah, jawatan), so a Mediator can use it too.
+function attendCandidates(db, programId, q, { limit = 30 } = {}) {
+  const term = String(q || '').trim();
+  if (term.length < 2) return [];
+  return db.prepare(`SELECT m.id, m.name, d.name AS district_name, ${MBS_POSITION_SQL('m.id')} AS mbs_position
+    FROM members m LEFT JOIN districts d ON d.id = m.district_id
+    WHERE m.deleted_at IS NULL AND m.name LIKE ? ESCAPE '\\'
+      AND NOT EXISTS (SELECT 1 FROM registrations r WHERE r.program_id = ? AND r.member_id = m.id AND r.status != 'cancelled')
+    ORDER BY m.name LIMIT ?`).all(`%${term.replace(/[\\%_]/g, (c) => '\\' + c)}%`, programId, limit);
+}
+
+// Organiser adds members who came but never registered (e.g. walk-ins who missed the QR),
+// at any time, also after the program has ended. They are marked walk-in, present, and get
+// the program's points. The organiser's choice overrides walk-in and Kategori rules.
+// Returns how many were newly marked present.
+function addAttendees(db, programId, memberIds, adminId) {
+  const p = getProgram(db, programId);
+  if (!p) throw new UserError('Program tidak dijumpai.');
+  const ok = db.prepare('SELECT 1 FROM members WHERE id = ? AND deleted_at IS NULL');
+  let n = 0;
+  tx(db, () => {
+    for (const raw of [].concat(memberIds ?? [])) {
+      const memberId = Number(raw);
+      if (!ok.get(memberId)) continue;
+      let reg = getRegistration(db, programId, memberId);
+      if (reg && reg.status === 'attended') continue;
+      if (!reg) {
+        db.prepare('INSERT INTO registrations (program_id, member_id, walk_in) VALUES (?,?,1)').run(programId, memberId);
+        reg = getRegistration(db, programId, memberId);
+      } else if (reg.status === 'cancelled') {
+        db.prepare('UPDATE registrations SET walk_in=1 WHERE id=?').run(reg.id);
+      }
+      db.prepare(`UPDATE registrations SET status='attended', checked_in_at=datetime('now') WHERE id=?`).run(reg.id);
+      if (p.points > 0) awardPoints(db, memberId, p.points, `Hadir: ${p.title} (manual)`, 'checkin', String(reg.id), adminId);
+      n++;
+    }
+  });
+  return n;
+}
+
 function awardPoints(db, memberId, delta, reason, sourceType, sourceId, createdBy = null) {
   db.prepare(`INSERT INTO points_ledger (member_id, delta, reason, source_type, source_id, created_by)
     VALUES (?,?,?,?,?,?) ON CONFLICT (source_type, source_id) DO NOTHING`)
@@ -262,5 +303,5 @@ function attendees(db, programId) {
 module.exports = {
   AUDIENCES, audienceLabel, VISIBLE_SQL, visibleArgs, hasMbsPosition, canView, invitees, invite, uninvite, inviteCandidates,
   createProgram, updateProgram, setPoster, removePoster, posterOk, getPoster, POSTER_MAX, listPrograms, getProgram, getRegistration, isFull, register, cancelRegistration,
-  checkIn, manualCheckIn, awardPoints, pointsBalance, pointsHistory, myRegistrations, attendees,
+  checkIn, manualCheckIn, attendCandidates, addAttendees, awardPoints, pointsBalance, pointsHistory, myRegistrations, attendees,
 };
