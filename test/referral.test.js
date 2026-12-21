@@ -42,7 +42,7 @@ test('introducer by username earns 2 points per new member, once; attendance pay
   assert.throws(() => signup(db, 'b@x.my', { referral_source: 'ahli', referral_username: '' }), /nama pengguna ahli/);
   const b = signup(db, 'b@x.my', { referral_source: 'ahli', referral_username: '@Aiman.MBS' });
   assert.equal(members.getProfile(db, b).introducer.username, 'aiman.mbs');
-  assert.equal(balance(db, a), referral.RATES.signup);
+  assert.equal(balance(db, a), referral.RATES.youth);
   assert.equal(balance(db, b), 0);
 
   const now = Date.now();
@@ -52,9 +52,9 @@ test('introducer by username earns 2 points per new member, once; attendance pay
     svc.register(db, pid, b);
     svc.checkIn(db, pid, b, { token: currentToken(svc.getProgram(db, pid), now) }, now);
   }
-  assert.equal(balance(db, a), 2);
+  assert.equal(balance(db, a), 5);
   assert.equal(balance(db, b), 100);
-  assert.deepEqual({ ...referral.myReferrals(db, a) }, { joined: 1, points: 2 });
+  assert.deepEqual({ ...referral.myReferrals(db, a) }, { joined: 1, points: 5 });
   assert.equal(referral.stats(db).top[0].attended, 1);
   assert.equal(members.listMembers(db).find((m) => m.id === a).referred_count, 1);
   assert.equal(referral.stats(db).top[0].joined, 1);
@@ -69,7 +69,7 @@ test('introducer is locked once saved; self, mutual and newer-member referrals r
   // A existing member names an introducer later, within the window.
   assert.throws(() => members.updateProfile(db, c, { ...base, username: 'cikgu', referral_source: 'ahli', referral_username: 'cikgu' }), /diri sendiri/);
   members.updateProfile(db, c, { ...base, username: 'cikgu', referral_source: 'ahli', referral_username: 'aiman.mbs' });
-  assert.equal(balance(db, a), referral.RATES.signup);
+  assert.equal(balance(db, a), referral.RATES.youth);
   // Locked: a new answer is ignored.
   members.updateProfile(db, c, { ...base, username: 'cikgu', referral_source: 'laman-web' });
   assert.equal(members.getProfile(db, c).referrer_id, a);
@@ -90,9 +90,27 @@ test('sign-up award is capped per month; deleting the new member keeps the ledge
   const db = openDb(':memory:');
   const a = introducer(db);
   for (let i = 0; i < referral.RATES.signupMonthlyCap + 2; i++) signup(db, `n${i}@x.my`, { referral_source: 'ahli', referral_username: 'aiman.mbs' });
-  assert.equal(balance(db, a), referral.RATES.signup * referral.RATES.signupMonthlyCap);
+  assert.equal(balance(db, a), referral.RATES.youth * referral.RATES.signupMonthlyCap);
   const n0 = db.prepare("SELECT id FROM members WHERE email = 'n0@x.my'").get().id;
   members.deleteAccount(db, n0);
-  assert.equal(balance(db, a), referral.RATES.signup * referral.RATES.signupMonthlyCap);
+  assert.equal(balance(db, a), referral.RATES.youth * referral.RATES.signupMonthlyCap);
   assert.equal(members.exportData(db, a).akaun.diperkenalkan_oleh.sumber, 'Media sosial');
+});
+
+test('5 points when the new member is below 30, 2 points from 30 up', () => {
+  const db = openDb(':memory:');
+  const a = introducer(db);
+  const pad = (n) => String(n).padStart(2, '0');
+  const now = new Date();
+  // Born exactly 30 years ago today: 30, not below 30.
+  const y30 = now.getUTCFullYear() - 30;
+  const ic30 = `${pad(y30 % 100)}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}105551`;
+  const thirty = signup(db, 'tiga.puluh@x.my', { ic: ic30, referral_source: 'ahli', referral_username: 'aiman.mbs' });
+  assert.equal(require('../src/pii').ageOn(members.getProfile(db, thirty).birth_date), 30);
+  assert.equal(balance(db, a), referral.RATES.signup);
+  signup(db, 'veteran@x.my', { ic: '880101105552', referral_source: 'ahli', referral_username: 'aiman.mbs' });
+  assert.equal(balance(db, a), referral.RATES.signup * 2);
+  signup(db, 'muda@x.my', { ic: '050505105553', referral_source: 'ahli', referral_username: 'aiman.mbs' });
+  assert.equal(balance(db, a), referral.RATES.signup * 2 + referral.RATES.youth);
+  assert.match(svc.pointsHistory(db, a)[0].reason, /bawah 30 tahun/);
 });

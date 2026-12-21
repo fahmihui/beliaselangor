@@ -183,7 +183,7 @@ var upd=function(){var v=rs.value;ru.hidden=v!=='ahli';ru.querySelector('input')
 ${signup || src ? '' : '<p class="hint" style="margin:0 0 8px"><b>Soalan baru.</b> Sila jawab sekali sahaja. Jika seorang ahli MBS memperkenalkan anda, mereka akan menerima mata.</p>'}
 <label>Saya mengenali MBS melalui<select name="referral_source" id="ref-src" required>${opt('', 'Pilih', src)}${ref.referralSources.map(([c, n]) => opt(c, n, src)).join('')}</select></label>
 <label id="ref-user"${src === 'ahli' ? '' : ' hidden'}>Nama pengguna ahli yang memperkenalkan anda<input name="referral_username" maxlength="31" placeholder="contoh: aiman.selangor" value="${esc(v.referral_username)}" autocapitalize="none" spellcheck="false">
-<span class="hint">Pengenal anda akan menerima ${R.signup} Mata Belia apabila anda mendaftar. Tidak boleh diubah selepas disimpan.</span></label>
+<span class="hint">Pengenal anda akan menerima ${R.youth} Mata Belia apabila anda mendaftar (${R.signup} mata jika anda berumur ${R.youthAgeBelow} tahun ke atas). Tidak boleh diubah selepas disimpan.</span></label>
 <label id="ref-detail"${referral.DETAIL_PROMPT[src] ? '' : ' hidden'}><span id="ref-detail-label">${esc(referral.DETAIL_PROMPT[src] || '')}</span><input name="referral_detail" maxlength="120" value="${esc(v.referral_detail)}"></label>
 </fieldset>`;
   };
@@ -1105,7 +1105,7 @@ ${list.map((m) => `<tr><td>${esc(m.name)}</td><td>${esc(m.district_name)}</td><t
 ${st.sources.map((r) => `<tr><td>${esc(r.name)}</td><td>${r.n}</td><td>${Math.round((100 * r.n) / total)}%</td></tr>`).join('')}</table>` : '<p class="muted">Belum ada jawapan.</p>'}</div>
 <div class="card" style="margin:0"><h2 style="margin-top:0">Pengenal teratas</h2>${st.top.length ? `<table><tr><th>Ahli</th><th>Mendaftar</th><th>Hadir program</th></tr>
 ${st.top.map((r) => `<tr><td>${esc(r.name)} <span class="muted small">@${esc(r.username || '-')}</span></td><td>${r.joined}</td><td>${r.attended}</td></tr>`).join('')}</table>` : '<p class="muted">Belum ada.</p>'}</div></div>
-<p class="small muted">Mata pengenal: +${referral.RATES.signup} bagi setiap ahli baru yang melengkapkan profil (maks. ${referral.RATES.signupMonthlyCap} ahli sebulan).</p>
+<p class="small muted">Mata pengenal bagi setiap ahli baru yang melengkapkan profil: +${referral.RATES.youth} jika ahli baru berumur bawah ${referral.RATES.youthAgeBelow} tahun, +${referral.RATES.signup} jika ${referral.RATES.youthAgeBelow} tahun ke atas (maks. ${referral.RATES.signupMonthlyCap} ahli sebulan).</p>
 <p><a class="btn secondary" href="/admin/ahli">Kembali ke senarai ahli</a></p>`);
   });
 

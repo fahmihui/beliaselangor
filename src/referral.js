@@ -2,17 +2,19 @@
 //
 // A new member says how they heard of MBS: another member (by username), media
 // sosial, laman web, keluarga, sekolah, universiti or lain-lain. When it is a
-// member, that introducer earns RATES.signup points (2, the person's choice,
-// 2026-12-19) once the new member completes the profile (IC valid and unique),
-// up to RATES.signupMonthlyCap new members a month.
+// member, that introducer earns points once the new member completes the
+// profile (IC valid and unique): RATES.youth (5) when the new member is below
+// RATES.youthAgeBelow (30) by the IC birth date, else RATES.signup (2). Person's
+// choices, 2026-12-19 and 2026-12-21. Up to RATES.signupMonthlyCap new members a month.
 //
 // Rules against gaming: no self-referral, no pair referring each other, and
 // the introducer must have joined before the member. Members who joined
 // before this question existed answer it on their profile (person's ask,
 // 2026-12-19). Once an introducer is saved it can't be changed by the member.
 const { UserError } = require('./errors');
+const { ageOn } = require('./pii');
 
-const RATES = { signup: 2, signupMonthlyCap: 10 };
+const RATES = { signup: 2, youth: 5, youthAgeBelow: 30, signupMonthlyCap: 10 };
 
 const SOURCES = [
   ['ahli', 'Ahli MBS (nama pengguna)'],
@@ -70,7 +72,7 @@ const award = (db, memberId, delta, reason, type, id) =>
   db.prepare(`INSERT INTO points_ledger (member_id, delta, reason, source_type, source_id)
     VALUES (?,?,?,?,?) ON CONFLICT (source_type, source_id) DO NOTHING`).run(memberId, delta, reason, type, String(id));
 
-const newMember = (db, id) => db.prepare(`SELECT id, name, referrer_id, ic_hash, gender, district_id, consent_at, deleted_at
+const newMember = (db, id) => db.prepare(`SELECT id, name, referrer_id, birth_date, ic_hash, gender, district_id, consent_at, deleted_at
   FROM members WHERE id = ?`).get(id);
 
 // After a profile write. Pays once per new member, when the profile is
@@ -81,7 +83,9 @@ function onProfileSaved(db, memberId) {
   const n = db.prepare(`SELECT COUNT(*) AS n FROM points_ledger WHERE member_id = ? AND source_type = 'referral_signup'
     AND strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')`).get(m.referrer_id).n;
   if (n >= RATES.signupMonthlyCap) return;
-  award(db, m.referrer_id, RATES.signup, `Perkenal ahli baru: ${m.name}`, 'referral_signup', m.id);
+  const youth = m.birth_date && ageOn(m.birth_date) < RATES.youthAgeBelow;
+  award(db, m.referrer_id, youth ? RATES.youth : RATES.signup,
+    `Perkenal ahli baru${youth ? ` bawah ${RATES.youthAgeBelow} tahun` : ''}: ${m.name}`, 'referral_signup', m.id);
 }
 
 // For the member's account page.
