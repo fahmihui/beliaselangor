@@ -3,26 +3,28 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-/* Ahli Jawatankuasa Kerja sesi 2024-2027, ikut Laporan Tahunan 2025 MBS (PAT ke-42), dikemas kini 14 Dis 2026.
-   Sebelum ini dari Penyata Tahunan PAT ke-41 (Canva, ms 14-16).
+/* Ahli Jawatankuasa Kerja, ikut Google Sheet "Senarai AMT MBS 2026" (dikemas kini 21 Dis 2026).
+   Sebelum ini: Laporan Tahunan 2025 MBS (PAT ke-42) dan Penyata Tahunan PAT ke-41 (Canva, ms 14-16).
+   Hanya nama, jawatan dan badan dipaparkan; e-mel, No. KP dan telefon dalam sheet TIDAK diterbitkan.
    Foto: wp-content/uploads/mbs-ajk/<foto>.jpg, dipotong dari ms 14. */
 function mbs_hub_ajk()
 {
     return array(
+        'sumber' => 'Senarai daripada Senarai Ahli Majlis Tertinggi MBS Sesi 2026 (dikemas kini Disember 2026).',
         'penaung' => array('Penaung', 'Duli Yang Teramat Mulia Raja Muda Selangor', 'penaung'),
-        'presiden' => array('Presiden', "Dato' Mohd Imran bin Tamrin", 'presiden'),
+        'presiden' => array('Presiden', "Dato' Mohd Imran bin Tamrin", 'presiden', 'Gerakan Belia 4B Negeri Selangor'),
         'tertinggi' => array(
-            array('Pengerusi Tetap', 'Sdra. Mohd Al-Hafizi bin Hj. Abu Bakar', 'pengerusi-tetap'),
-            array('Timb. Pengerusi Tetap', 'Sdra. Abdul Basid bin Mohammad Khosim', 'timb-pengerusi-tetap'),
-            array('Naib Presiden', 'Sdra. Gobi Kumaran', 'naib-presiden-1'),
-            array('Naib Presiden', 'Sdra. Soo King Hee', 'naib-presiden-2'),
-            array('Naib Presiden', 'Puan Normahanim binti Sardan', 'naib-presiden-3'),
-            array('Setiausaha Agung', 'Ts. Ahmad Fahmi Adzha bin Mohd Nasarudin', 'setiausaha-agung'),
-            array('Pen. Setiausaha Agung', 'Sdra. Mohd Akmal Nizam bin Mohd Hamdan', 'pen-setiausaha-agung'),
-            array('Bendahari Agung', 'Sdra. Muhammad Firdaus bin Rahmat', 'bendahari-agung'),
-            array('Pen. Bendahari Agung', 'Sdri. Joanne Soo Joo Wen', 'pen-bendahari-agung'),
-            array('Ketua Penerangan', 'Puan Irmadiana binti Sahalan', 'ketua-penerangan'),
-            array('Pen. Ketua Penerangan', 'Sdra. Muhamad Tassim bin Zainal', 'pen-ketua-penerangan'),
+            array('Pengerusi Tetap', 'Sdra. Mohd Al-Hafizi bin Hj. Abu Bakar', 'pengerusi-tetap', 'MAYC Negeri Selangor'),
+            array('Timb. Pengerusi Tetap', 'Sdra. Abdul Basid bin Mohammad Khosim', 'timb-pengerusi-tetap', 'Gerakan Belia 4B Negeri Selangor'),
+            array('Naib Presiden', 'Sdra. Gobi Kumaran', 'naib-presiden-1', 'KBBT Negeri Selangor'),
+            array('Naib Presiden', 'Sdra. Soo King Hee', 'naib-presiden-2', 'YMM Negeri Selangor'),
+            array('Naib Presiden', 'Puan Normahanim binti Sardan', 'naib-presiden-3', 'Gerakan Belia 4B Negeri Selangor'),
+            array('Setiausaha Agung', 'Ts. Ahmad Fahmi Adzha bin Mohd Nasarudin', 'setiausaha-agung', 'ABIM Negeri Selangor'),
+            array('Pen. Setiausaha Agung', 'Sdra. Mohd Akmal Nizam bin Mohd Hamdan', 'pen-setiausaha-agung', 'Persekutuan Pengakap Malaysia Negeri Selangor'),
+            array('Bendahari Agung', 'Sdra. Muhammad Firdaus bin Rahmat', 'bendahari-agung', 'Gerakan Belia 4B Negeri Selangor'),
+            array('Pen. Bendahari Agung', 'Sdri. Joanne Soo Joo Wen', 'pen-bendahari-agung', 'GBBM Negeri Selangor'),
+            array('Ketua Penerangan', 'Puan Irmadiana binti Sahalan', 'ketua-penerangan', 'MAYC Negeri Selangor'),
+            array('Pen. Ketua Penerangan', 'Sdra. Muhamad Tassim bin Zainal', 'pen-ketua-penerangan', 'GPMS Negeri Selangor'),
         ),
         'ahli_majlis' => array(
             'Sdra. Mohamad Syahir bin Mohd Yusof',
@@ -31,12 +33,15 @@ function mbs_hub_ajk()
             'Tc. Hanyzam bin Selamat',
             'Sdra. Muhammad Firdaus bin Mohd Nasir',
             'Sdri. Alyaa Amirah binti Mohd Zambri',
+        ),
+        'ahli_lantikan' => array(
             'Sdra. Muhammad Syaril bin Showkat Ali',
             'Sdra. Sashitharan a/l Paramasivam',
             'Sdra. Muhammad Hafiz bin Saroni',
             'Sdra. Mohd Faiz bin Shuhaimi',
             'Sdra. Muhammad Zakir bin Abdul Razak',
             'Sdra. Tam Jen Pin',
+            'Sdra. Mohd. Radzi bin Razali',
         ),
         'ex_officio' => array(
             'Pengarah Belia, Jabatan Belia dan Sukan Negeri Selangor',
@@ -60,11 +65,11 @@ function mbs_hub_ajk()
             array('Sepang', 'Sdra. Muhamad Syukur bin Sabari'),
         ),
         'gabungan' => array(
-            array('Persatuan Kelab-Kelab Belia Malaysia Negeri Selangor (MAYC)', 'Mohd. Radzi bin Razali'),
-            array('Gerakan Belia 4B Negeri Selangor (4B)', 'Mohd Najib bin Abu Samah'),
+            array('Persatuan Kelab-Kelab Belia Malaysia Negeri Selangor (MAYC)', 'Salbiah binti Abdul Ghani'),
+            array('Gerakan Belia 4B Negeri Selangor (4B)', 'Mohd Najib bin Dato\' Abu Samah'),
             array('Gabungan Pelajar Melayu Semenanjung Negeri Selangor (GPMS)', 'Mohd Hayee Zailani'),
-            array('Angkatan Belia Islam Malaysia Cawangan Negeri Selangor (ABIM)', 'Shamsul Ariff bin Ridzwan'),
-            array('Persatuan Pelajar Islam Selangor Darul Ehsan (PEPIAS)', 'Haqime Shaharuddin'),
+            array('Angkatan Belia Islam Malaysia Cawangan Negeri Selangor (ABIM)', 'Mohd. Nazmi Ab Rahim'),
+            array('Persatuan Pelajar Islam Selangor Darul Ehsan (PEPIAS)', 'Mohamad Haqime bin Sharuddin'),
             array('Pertubuhan Gerakan Belia Bersatu Malaysia Negeri Selangor (GBBM)', 'Lim Jia Hooi'),
             array('Majlis Belia Hindu Negeri Selangor (HYO)', 'Novin Kumar a/l Ranganathan'),
             array('Pergerakan Pemuda Malaysia Negeri Selangor (YMM)', 'Ngam Lee Liang'),
@@ -74,7 +79,7 @@ function mbs_hub_ajk()
             array('Majlis Belia India Malaysia Negeri Selangor (MIYC)', 'Ts. Sivabalan a/l Mugunthan'),
         ),
         'bersekutu' => array(
-            array('St. John Ambulans Malaysia Negeri Selangor', 'Yew Chun Wee'),
+            array('St. John Ambulans Malaysia Negeri Selangor', 'Tong Yong Xiang'),
             array('Pergerakan Puteri Islam Malaysia Perhubungan Negeri Selangor (PPIM)', 'Nur Syahirah binti Mohd Salleh'),
             array('Persatuan Pandu Puteri Malaysia Negeri Selangor', 'Mirsha Naresh Kumar'),
             array('Majlis Pengakap Malaysia Negeri Selangor', 'Muhammad Husaini bin Mohd Yunos'),

@@ -66,10 +66,10 @@ function mbs_hub_ajk()
         ),
         'gabungan' => array(
             array('Persatuan Kelab-Kelab Belia Malaysia Negeri Selangor (MAYC)', 'Salbiah binti Abdul Ghani'),
-            array('Gerakan Belia 4B Negeri Selangor (4B)', 'Mohd Najib bin Abu Samah'),
+            array('Gerakan Belia 4B Negeri Selangor (4B)', 'Mohd Najib bin Dato\' Abu Samah'),
             array('Gabungan Pelajar Melayu Semenanjung Negeri Selangor (GPMS)', 'Mohd Hayee Zailani'),
             array('Angkatan Belia Islam Malaysia Cawangan Negeri Selangor (ABIM)', 'Mohd. Nazmi Ab Rahim'),
-            array('Persatuan Pelajar Islam Selangor Darul Ehsan (PEPIAS)', 'Haqime Shaharuddin'),
+            array('Persatuan Pelajar Islam Selangor Darul Ehsan (PEPIAS)', 'Mohamad Haqime bin Sharuddin'),
             array('Pertubuhan Gerakan Belia Bersatu Malaysia Negeri Selangor (GBBM)', 'Lim Jia Hooi'),
             array('Majlis Belia Hindu Negeri Selangor (HYO)', 'Novin Kumar a/l Ranganathan'),
             array('Pergerakan Pemuda Malaysia Negeri Selangor (YMM)', 'Ngam Lee Liang'),
