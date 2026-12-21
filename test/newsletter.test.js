@@ -1,0 +1,125 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { openDb } = require('../src/db');
+const auth = require('../src/auth');
+const buletin = require('../src/newsletter');
+const { createApp } = require('../src/app');
+
+const form = (body, headers = {}) => ({ method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers }, body: new URLSearchParams(body).toString() });
+const BERITA = [{ title: 'PAT MBS Kali Ke-42', link: 'https://beliaselangor.com/berita/pat-42/', date: '2026-12-20T13:47:21', excerpt: 'Ringkasan', img: null }];
+
+async function setup({ configured = true } = {}) {
+  const db = openDb(':memory:');
+  const admin = auth.createMember(db, { name: 'Urus Setia', email: 'admin@contoh.com', password: 'rahsia12345' });
+  db.prepare(`UPDATE members SET role = 'admin' WHERE id = ?`).run(admin);
+  const ali = auth.createMember(db, { name: 'Ali <b>', email: 'ali@contoh.com', password: 'rahsia12345' });
+  const sent = [];
+  const newsletterMailer = { configured, from: 'sua@beliaselangor.com', send: async (m) => { sent.push(m); }, dailyLimit: 90 };
+  const server = createApp(db, { baseUrl: 'https://ahli.contoh', newsletterMailer, fetchBerita: async () => BERITA }).listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const r = await fetch(`${base}/log-masuk`, form({ login: 'admin@contoh.com', email: 'admin@contoh.com', password: 'rahsia12345' }));
+  const cookie = (r.headers.get('set-cookie') || '').split(';')[0];
+  return { db, admin, ali, sent, server, base, cookie };
+}
+
+test('admin drafts, previews, tests and queues an issue; worker sends within the limit', async () => {
+  const t = await setup();
+  try {
+    const h = { cookie: t.cookie };
+    let r = await fetch(`${t.base}/admin/buletin/baru`, form({ month: '2027-01' }, h));
+    assert.equal(r.status, 302);
+    const id = Number(/\/admin\/buletin\/(\d+)/.exec(r.headers.get('location'))[1]);
+    r = await fetch(`${t.base}/admin/buletin/${id}/pratonton`, { headers: h });
+    const html = await r.text();
+    assert.match(html, /Salam sejahtera Urus Setia/);
+    assert.match(html, /PAT MBS Kali Ke-42/);
+    assert.match(html, /Edisi Januari 2027/);
+    assert.match(html, /Ikuti MBS di Facebook/);
+
+    r = await fetch(`${t.base}/admin/buletin/${id}/ujian`, form({}, h));
+    assert.equal(t.sent.length, 1);
+    assert.match(t.sent[0].subject, /^\[UJIAN\]/);
+    assert.equal(t.sent[0].to, 'admin@contoh.com');
+
+    r = await fetch(`${t.base}/admin/buletin/${id}/hantar`, form({}, h));
+    assert.equal(buletin.getIssue(t.db, id).status, 'sending');
+    const n = await buletin.sendBatch(t.db, { send: async (m) => t.sent.push(m), base: 'https://ahli.contoh', dailyLimit: 2, gapMs: 0 });
+    assert.equal(n, 1);   // 1 test already counts against the daily limit of 2
+    await buletin.sendBatch(t.db, { send: async (m) => t.sent.push(m), base: 'https://ahli.contoh', dailyLimit: 10, gapMs: 0 });
+    assert.equal(buletin.getIssue(t.db, id).status, 'sent');
+    const toAli = t.sent.find((m) => m.to === 'ali@contoh.com');
+    assert.match(toAli.html, /Salam sejahtera Ali &lt;b&gt;/);
+    assert.match(toAli.headers['List-Unsubscribe'], /\/buletin\/berhenti\//);
+
+    // Sent issues are locked and have a web version without personal details.
+    r = await fetch(`${t.base}/buletin/2027-01`);
+    const web = await r.text();
+    assert.match(web, /Salam sejahtera ahli MBS/);
+    assert.doesNotMatch(web, /mata<\/div>/);
+  } finally { t.server.close(); }
+});
+
+test('unsubscribe link stops future issues; forged tokens are refused', async () => {
+  const t = await setup();
+  try {
+    const tok = buletin.unsubToken(t.ali);
+    assert.equal(buletin.memberFromToken(tok), t.ali);
+    assert.equal(buletin.memberFromToken(`${t.ali}.AAAAAAAAAAAAAAAAAAAAAA`), null);
+    assert.equal(buletin.recipientCount(t.db), 2);
+    let r = await fetch(`${t.base}/buletin/berhenti/${tok}`);
+    assert.match(await r.text(), /berhenti melanggan/);
+    assert.equal(buletin.recipientCount(t.db), 1);
+    r = await fetch(`${t.base}/buletin/langgan/${tok}`, form({}));
+    assert.equal(buletin.recipientCount(t.db), 1 + 1);
+    r = await fetch(`${t.base}/buletin/berhenti/${tok}`, form({ 'List-Unsubscribe': 'One-Click' }));
+    assert.equal(r.status, 200);
+    assert.equal(buletin.recipientCount(t.db), 1);
+  } finally { t.server.close(); }
+});
+
+test('without the sua@ mailbox nothing can be sent', async () => {
+  const t = await setup({ configured: false });
+  try {
+    const h = { cookie: t.cookie };
+    const r = await fetch(`${t.base}/admin/buletin/baru`, form({ month: '2027-01' }, h));
+    const id = Number(/\/admin\/buletin\/(\d+)/.exec(r.headers.get('location'))[1]);
+    await fetch(`${t.base}/admin/buletin/${id}/hantar`, form({}, h));
+    assert.equal(buletin.getIssue(t.db, id).status, 'draft');
+    assert.equal(t.sent.length, 0);
+  } finally { t.server.close(); }
+});
+
+test('programs: only published Kategori Umum in the issue window', () => {
+  const db = openDb(':memory:');
+  const add = (title, starts, audience = 'umum', status = 'published') => db.prepare(`INSERT INTO programs (slug, title, starts_at, ends_at, status, audience, checkin_secret) VALUES (?,?,?,?,?,?, 'x')`)
+    .run(title, title, starts, starts, status, audience);
+  add('jan', '2027-01-10T02:00:00.000Z'); add('feb', '2027-02-10T02:00:00.000Z'); add('mac', '2027-03-10T02:00:00.000Z');
+  add('pimpinan', '2027-01-11T02:00:00.000Z', 'berjawatan'); add('draf', '2027-01-12T02:00:00.000Z', 'umum', 'draft');
+  const got = buletin.issuePrograms(db, '2027-01', new Date('2026-12-21T00:00:00Z')).map((p) => p.title);
+  assert.deepEqual(got, ['jan', 'feb']);
+});
+
+
+test('birthday wish only for members born in the issue month; festive greeting from the calendar', () => {
+  const perayaan = require('../src/perayaan');
+  assert.deepEqual(perayaan.forMonth('2027-02').map((c) => c.name), ['Tahun Baharu Cina', 'Ramadan', 'Nuzul Al-Quran']);
+  assert.deepEqual(perayaan.forMonth('2027-04'), []);
+  assert.match(perayaan.greetingText('2027-03'), /Aidilfitri/);
+
+  const db = openDb(':memory:');
+  const jan = auth.createMember(db, { name: 'Siti', email: 's@contoh.com', password: 'rahsia12345' });
+  const jun = auth.createMember(db, { name: 'Ah Meng', email: 'm@contoh.com', password: 'rahsia12345' });
+  db.prepare('UPDATE members SET birth_date = ? WHERE id = ?').run('2003-01-15', jan);
+  db.prepare('UPDATE members SET birth_date = ? WHERE id = ?').run('2001-06-02', jun);
+  const id = buletin.createIssue(db, { month: '2027-01' });
+  const issue = buletin.getIssue(db, id);
+  assert.equal(issue.opts.festive, true);
+  const tpl = buletin.render(db, issue, { base: 'https://ahli.contoh' });
+  const get = (m) => buletin.messageFor(db, issue, db.prepare('SELECT id, name, email, birth_date FROM members WHERE id = ?').get(m), { base: 'https://ahli.contoh', ...tpl });
+  assert.match(get(jan).html, /Selamat Hari Lahir, Siti!/);
+  assert.match(get(jan).text, /SELAMAT HARI LAHIR, Siti!/);
+  assert.doesNotMatch(get(jun).html, /Hari Lahir/);
+  assert.doesNotMatch(get(jun).text, /HARI LAHIR/);
+  assert.match(get(jun).html, /Selamat Tahun Baharu 2027/);
+  assert.equal(buletin.birthdayCount(db, '2027-01'), 1);
+});
