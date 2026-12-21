@@ -44,7 +44,7 @@ test('HTTP: meeting lifecycle', { skip: !dbEnv && 'set TEST_DB_NAME to run' }, a
   const { poolFromEnv, migrate } = require('../src/db');
   const { createApp } = require('../src/app');
   const pool = poolFromEnv({ DB_NAME: dbEnv, DB_USER: process.env.TEST_DB_USER, DB_PASSWORD: process.env.TEST_DB_PASSWORD });
-  for (const t of ['actions', 'minutes_history', 'minutes', 'attendance', 'meeting_documents', 'meeting_invitees', 'meetings', 'sessions', 'used_tickets', 'audit_log', 'users', 'schema_migrations']) await pool.query(`DROP TABLE IF EXISTS ${t}`);
+  for (const t of ['minutes_files', 'actions', 'minutes_history', 'minutes', 'attendance', 'meeting_documents', 'meeting_invitees', 'meetings', 'sessions', 'used_tickets', 'audit_log', 'users', 'schema_migrations']) await pool.query(`DROP TABLE IF EXISTS ${t}`);
   await migrate(pool);
   const SECRET = 's2'; const BASE = 'http://localhost:3998';
   const server = createApp(pool, { SSO_SECRET: SECRET, BASE_URL: BASE, AHLI_URL: 'https://ahli.example' }).listen(3998);

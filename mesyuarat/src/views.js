@@ -88,6 +88,10 @@ label{display:grid;gap:6px;font-size:14px;font-weight:600}
 .actions-row{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:24px}
 .btn svg{flex:none}
 ul.docs{list-style:none;margin:0;padding:0}
+.filecard{display:flex;gap:14px;align-items:center;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:#fff;margin-bottom:14px}
+.filecard .ic{width:42px;height:42px;border-radius:12px;background:var(--chip);display:flex;align-items:center;justify-content:center;flex:none}.filecard b{display:block;word-break:break-word}.filecard small{color:var(--muted)}
+table.review input:not([type=checkbox]){width:100%;min-width:90px;padding:8px 10px;font-size:14px}
+table.review td{vertical-align:middle}table.review input[type=checkbox]{width:20px;height:20px}
 ul.docs li{display:flex;align-items:center;gap:14px;padding:14px 20px;border-bottom:1px solid var(--line)}
 ul.docs li:last-child{border-bottom:0}
 ul.docs .n{font-size:13px;color:var(--muted);width:20px}

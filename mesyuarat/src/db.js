@@ -150,6 +150,25 @@ const MIGRATIONS = [
       CONSTRAINT fk_act_meeting FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   ]],
+  // Existing minutes uploaded as PDF/Word. A row with meeting_id NULL is an
+  // upload waiting for Urus Setia to confirm the meeting details.
+  [3, 'uploaded minutes files', [
+    "ALTER TABLE minutes ADD COLUMN source ENUM('editor','muat_naik') NOT NULL DEFAULT 'editor'",
+    `CREATE TABLE minutes_files (
+      id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+      meeting_id INT UNSIGNED NULL,
+      target_meeting_id INT UNSIGNED NULL,
+      filename VARCHAR(200) NOT NULL,
+      mime VARCHAR(100) NOT NULL,
+      size INT UNSIGNED NOT NULL,
+      data LONGBLOB NOT NULL,
+      parsed MEDIUMTEXT NULL,
+      uploaded_by INT UNSIGNED NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_mf_meeting (meeting_id),
+      CONSTRAINT fk_mf_meeting FOREIGN KEY (meeting_id) REFERENCES meetings(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  ]],
 ];
 
 async function migrate(pool, log = () => {}) {

@@ -115,7 +115,7 @@ ${docs.length ? `<ul class="docs">${docRows}</ul>` : '<p class="muted small" sty
 <section class="card"><div class="hd"><h2>Agenda</h2></div><div class="bd">${agenda.length ? `<ol style="margin:0;padding-left:20px">${agenda.map((a) => `<li style="margin-bottom:6px">${esc(a.title)}${a.subs.length ? `<ul class="muted small">${a.subs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</li>`).join('')}</ol>` : '<p class="muted small" style="margin:0">Belum ada agenda.</p>'}</div></section>
 </div>
 <aside class="side"><section class="card"><div class="bd"><div style="display:flex;justify-content:space-between;gap:10px;align-items:start"><h2>Penjanaan minit</h2>
-<span class="pill">${min ? MIN_STATUS[min.status] : 'Belum mula'}</span></div>${stepList(min)}
+<span class="pill">${min ? MIN_STATUS[min.status] : 'Belum mula'}</span></div>${min?.source === 'muat_naik' ? '<p class="small muted" style="margin:12px 0 0">Minit rasmi telah dimuat naik sebagai fail.</p>' : stepList(min)}
 <a class="btn block" href="/m/${m.id}/minit" style="margin-top:18px">${I.sparkle}${min ? 'Buka minit' : can(user, 'minutes.draft') ? 'Mula draf minit' : 'Lihat minit'}</a></div></section>
 <section class="card warm"><div class="bd"><div style="display:flex;justify-content:space-between"><h2 style="font-size:18px">Tindakan biro</h2><b>${done}/${actions.length}</b></div>
 <p class="small muted" style="margin:6px 0 12px">Semak tugasan dan tarikh akhir setiap biro.</p>
@@ -173,7 +173,33 @@ function checkinResult(m, ok, msg) {
 }
 
 // ---------- minutes ----------
-function minutesPage(user, m, { min, items, preparedBy, approvedBy, history }) {
+const kb = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+const fileKind = (mime) => (mime === 'application/pdf' ? 'PDF' : 'Word');
+const uploadBox = (m, replace) => `<section class="card warm noprint" id="muat-naik"><div class="bd stack small">
+<b>${replace ? 'Ganti fail minit' : 'Sudah ada minit yang disahkan?'}</b>
+<span class="muted">${replace ? 'Fail baharu akan menggantikan fail sedia ada.' : 'Muat naik minit rasmi dalam bentuk PDF atau Word (.docx). eMesyuarat akan membaca tindakan daripada fail untuk anda semak.'}</span>
+<form class="stack" method="post" action="/m/${m.id}/minit/fail" enctype="multipart/form-data">
+<input type="file" name="fail" required accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+<div><button class="btn sm">${I.plus}Muat naik</button></div></form></div></section>`;
+
+function uploadedMinutes(user, m, { min, file, history }) {
+  const manage = can(user, 'minutes.draft');
+  const open = file ? `<div class="actions-row" style="margin:0">${file.mime === 'application/pdf' ? `<a class="btn" href="/m/${m.id}/minit/fail" target="_blank" rel="noopener">Buka minit</a>` : ''}
+<a class="btn out" href="/m/${m.id}/minit/fail?muat=1">Muat turun ${fileKind(file.mime)}</a></div>` : '';
+  const hist = history.length ? `<details style="margin-top:18px"><summary class="small">Sejarah (${history.length})</summary><ul class="small muted">${history.map((h) => `<li>${esc(fmtDate(h.created_at))} ${esc(fmtClock(h.created_at))}: ${esc(HIST[h.action] || h.action)} oleh ${esc(h.name || '-')}</li>`).join('')}</ul></details>` : '';
+  const del = manage ? `<form method="post" action="/m/${m.id}/minit/fail/padam" style="margin-top:14px"><button class="linkbtn">Buang fail minit ini</button></form>` : '';
+  return `${header(m, 'Minit')}<div class="grid2"><section class="card"><div class="hd"><h2>Minit mesyuarat</h2><span class="pill">Disahkan</span></div><div class="bd">
+<div class="filecard"><span class="ic">${I.doc}</span><div><b>${esc(file?.filename || 'Fail minit')}</b><small>${file ? `${fileKind(file.mime)}, ${kb(file.size)} · dimuat naik ${esc(fmtDate(file.created_at))}` : ''}</small></div></div>
+<p class="small muted">Minit ini telah disahkan dan diterbitkan sebelum ini. Fail asal ialah rekod rasmi.${min?.approved_at ? ` Tarikh disahkan: <b>${esc(fmtDate(min.approved_at))}</b>.` : ''}</p>
+${open}${hist}${del}</div></section>
+<aside class="side"><section class="card"><div class="bd"><h2 style="font-size:19px">Tindakan</h2><p class="small muted" style="margin:6px 0 12px">Tindakan daripada minit ini dipantau di halaman Tindakan.</p>
+<a class="btn out block" href="/m/${m.id}/tindakan">Lihat tindakan</a></div></section>${manage ? uploadBox(m, true) : ''}</aside></div>`;
+}
+
+const HIST = { simpan: 'draf disimpan', hantar: 'dihantar untuk pengesahan', sahkan: 'disahkan', kembali: 'dikembalikan untuk pindaan', mula: 'draf dimulakan', muat_naik: 'fail minit dimuat naik', buang_fail: 'fail minit dibuang' };
+
+function minutesPage(user, m, { min, items, preparedBy, approvedBy, history, file }) {
+  if (min?.source === 'muat_naik') return uploadedMinutes(user, m, { min, file, history });
   const st = min?.status || 'draf';
   const editable = st === 'draf' && can(user, 'minutes.draft');
   const flow = [];
@@ -192,14 +218,67 @@ function minutesPage(user, m, { min, items, preparedBy, approvedBy, history }) {
 ${items.map((it, i) => `<tr><td><b>${i + 1}.</b></td><td><b>${esc(it.title.toUpperCase())}</b>${it.points.map((p, j) => `<p style="margin:8px 0 0"><b>${i + 1}.${j + 1}</b> ${esc(p)}</p>`).join('')}</td><td><b>${esc(it.tindakan)}</b></td></tr>`).join('')}</tbody></table></div>`;
   const sign = `<div class="grid-f small" style="margin-top:18px"><div><b>Disediakan oleh</b><br>${esc(preparedBy?.name || '-')}${preparedBy?.jawatan ? `<br><span class="muted">${esc(preparedBy.jawatan)}</span>` : ''}</div>
 <div><b>Disahkan oleh</b><br>${st === 'disahkan' ? `${esc(approvedBy?.name || '-')}${approvedBy?.jawatan ? `<br><span class="muted">${esc(approvedBy.jawatan)}</span>` : ''}<br><span class="muted">${esc(fmtDate(min.approved_at))}</span>` : '<span class="muted">Belum disahkan</span>'}</div></div>`;
-  const hist = history.length ? `<details style="margin-top:18px"><summary class="small">Sejarah pindaan (${history.length})</summary><ul class="small muted">${history.map((h) => `<li>${esc(fmtDate(h.created_at))} ${esc(fmtClock(h.created_at))}: ${esc({ simpan: 'draf disimpan', hantar: 'dihantar untuk pengesahan', sahkan: 'disahkan', kembali: 'dikembalikan untuk pindaan', mula: 'draf dimulakan' }[h.action] || h.action)} oleh ${esc(h.name || '-')}</li>`).join('')}</ul></details>` : '';
+  const hist = history.length ? `<details style="margin-top:18px"><summary class="small">Sejarah pindaan (${history.length})</summary><ul class="small muted">${history.map((h) => `<li>${esc(fmtDate(h.created_at))} ${esc(fmtClock(h.created_at))}: ${esc(HIST[h.action] || h.action)} oleh ${esc(h.name || '-')}</li>`).join('')}</ul></details>` : '';
   const note = st === 'draf' && !editable ? '<div class="flash ok">Minit sedang disediakan oleh Urus Setia.</div>' : '';
   return `${header(m, 'Minit')}<div class="grid2"><section class="card"><div class="hd"><h2>Minit mesyuarat</h2><span class="pill">${MIN_STATUS[st]}</span></div><div class="bd">${note}
 ${items.length ? body : '<p class="muted">Tambah agenda pada mesyuarat dahulu (Sunting), kemudian mula draf minit.</p>'}${sign}${hist}</div></section>
 <aside class="side"><section class="card"><div class="bd"><h2 style="font-size:19px">Penjanaan minit</h2>${stepList(min ? { ...min, has_text: items.some((x) => x.points.length) } : null)}
 <div class="stack" style="margin-top:18px">${flow.join('')}</div></div></section>
 <section class="card warm"><div class="bd stack small"><b>Eksport</b><div>${exp || '<span class="muted">Tersedia selepas draf disimpan.</span>'}</div>
-<span class="muted">Kehadiran diambil terus daripada rekod QR dan manual.</span></div></section></aside></div>`;
+<span class="muted">Kehadiran diambil terus daripada rekod QR dan manual.</span></div></section>${st === 'draf' && can(user, 'minutes.draft') ? uploadBox(m, false) : ''}</aside></div>`;
+}
+
+// ---------- upload existing minutes ----------
+const UPLOAD_ERR = {
+  filebesar: 'Fail terlalu besar. Had saiz ialah 10 MB.',
+  filebad: 'Sila pilih fail PDF atau Word (.docx). Fail .doc lama perlu disimpan semula sebagai .docx atau PDF.',
+};
+function uploadStart(err) {
+  return `${crumb('<a href="/minit" style="color:inherit">Minit</a>', 'Muat naik')}<p class="kicker">Urus Setia</p><h1>Muat naik minit sedia ada</h1>
+${err ? `<div class="flash err" role="alert">${esc(err)}</div>` : ''}
+<form class="card" method="post" action="/minit/muat-naik" enctype="multipart/form-data" style="max-width:720px"><div class="bd stack">
+<p style="margin:0">Untuk minit yang telah disahkan dan diterbitkan sebelum eMesyuarat. Pilih fail PDF atau Word (.docx), sehingga 10 MB.</p>
+<p class="small muted" style="margin:0">eMesyuarat akan membaca tajuk, tarikh, masa, tempat dan lajur Tindakan daripada fail. Anda boleh semak dan betulkan semuanya sebelum disimpan.</p>
+<input type="file" name="fail" required accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+<div><button class="btn">${I.plus}Muat naik dan semak</button> <a class="btn out" href="/minit">Batal</a></div></div></form>`;
+}
+
+function uploadReview(f, { target, details: d, actions, form, err, body }) {
+  const val = (k, fallback) => esc(body ? body[k] ?? '' : fallback ?? '');
+  const starts = d.date ? `${d.date}T${d.start || '09:00'}` : '';
+  const ends = d.date && d.end ? `${d.date}T${d.end}` : '';
+  const meetingFields = target ? `<p style="margin:0">Mesyuarat: <b>${esc(target.ref)}</b> ${esc(target.title)}</p>` : `<h2 style="font-size:19px;margin:0">1. Butiran mesyuarat</h2>
+<p class="small muted" style="margin:0">Diisi daripada fail. Sila semak.</p>
+<div class="grid-f"><label>Rujukan (singkatan)<input name="ref" required maxlength="40" value="${val('ref', d.ref)}" placeholder="cth. AMT 01/2026"></label>
+<label>Mod<select name="mode">${Object.entries(MODE).map(([k, l]) => `<option value="${k}"${(body?.mode || 'fizikal') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div>
+<label>Tajuk mesyuarat<input name="title" required maxlength="200" value="${val('title', d.title)}"></label>
+<div class="grid-f"><label>Mula (waktu Malaysia)<input type="datetime-local" name="starts_at" required value="${val('starts_at', starts)}"></label>
+<label>Tamat (pilihan)<input type="datetime-local" name="ends_at" value="${val('ends_at', ends)}"></label></div>
+<label>Tempat<input name="venue" maxlength="160" value="${val('venue', d.venue)}"></label>
+${d.attendance ? `<p class="small muted" style="margin:0">Jumlah kehadiran dalam fail: <b>${esc(d.attendance)}</b> (senarai kehadiran kekal dalam fail minit).</p>` : ''}`;
+  const rows = [...actions, { minit_ref: '', task: '', owner: '' }, { minit_ref: '', task: '', owner: '' }];
+  const pick = (i, k, v) => esc(body ? body[`${k}_${i}`] ?? '' : v ?? '');
+  const checked = (i, k, def) => ((body ? body[`${k}_${i}`] === '1' : def) ? ' checked' : '');
+  const table = `<div class="tbl"><table class="review"><thead><tr><th style="width:52px">Ambil</th><th style="width:76px">Rujukan</th><th>Tugasan</th><th style="width:190px">Biro / pegawai</th><th style="width:150px">Tarikh akhir</th><th style="width:70px">Selesai</th></tr></thead><tbody>
+${rows.map((a, i) => `<tr><td><input type="checkbox" name="ambil_${i}" value="1" aria-label="Ambil tindakan ${i + 1}"${checked(i, 'ambil', true)}></td>
+<td><input name="ref_${i}" maxlength="20" value="${pick(i, 'ref', a.minit_ref)}" aria-label="Rujukan"></td>
+<td><input name="task_${i}" maxlength="500" value="${pick(i, 'task', a.task)}" aria-label="Tugasan"${a.task ? '' : ' placeholder="Tambah tindakan lain (pilihan)"'}></td>
+<td><input name="owner_${i}" maxlength="120" value="${pick(i, 'owner', a.owner)}" aria-label="Biro atau pegawai"></td>
+<td><input type="date" name="due_${i}" value="${pick(i, 'due', '')}" aria-label="Tarikh akhir"></td>
+<td><input type="checkbox" name="selesai_${i}" value="1" aria-label="Sudah selesai"${checked(i, 'selesai', false)}></td></tr>`).join('')}</tbody></table></div>`;
+  const step = target ? '' : '2. ';
+  return `${crumb('<a href="/minit" style="color:inherit">Minit</a>', 'Semak muat naik')}<p class="kicker">Urus Setia</p><h1>Semak minit yang dimuat naik</h1>
+${err ? `<div class="flash err" role="alert">${esc(err)}</div>` : ''}
+<div class="filecard" style="margin-bottom:16px"><span class="ic">${I.doc}</span><div><b>${esc(f.filename)}</b><small>${fileKind(f.mime)}, ${kb(f.size)}</small></div></div>
+<form class="stack" method="post" action="/minit/fail/${f.id}">
+<section class="card"><div class="bd stack">${meetingFields}
+<label style="max-width:260px">Tarikh minit disahkan (pilihan)<input type="date" name="approved_on" value="${val('approved_on', '')}"></label></div></section>
+<section class="card"><div class="bd stack"><h2 style="font-size:19px;margin:0">${step}Tindakan daripada minit</h2>
+<p class="small muted" style="margin:0">${actions.length ? `${actions.length} tindakan dibaca daripada lajur Tindakan. Nyahtanda yang bukan tindakan, betulkan teks jika perlu, dan tanda Selesai bagi yang sudah dilaksanakan.` : 'Tiada tindakan dapat dibaca daripada fail ini. Anda boleh menambahnya di bawah atau kemudian di halaman Tindakan.'}</p>
+${table}<input type="hidden" name="count" value="${rows.length}"></div></section>
+<p class="small muted" style="margin:0">Minit akan disimpan sebagai <b>Disahkan</b>. Hanya Urus Setia, Pengesah, Pemantau dan ahli yang dijemput ke mesyuarat ini boleh membukanya.</p>
+<div><button class="btn">Simpan minit</button></div></form>
+<form method="post" action="/minit/fail/${f.id}/batal" style="margin-top:10px"><button class="linkbtn">Batal dan buang fail ini</button></form>`;
 }
 
 function minutesPrint(m, { items, attendance, preparedBy, approvedBy, status, approvedAt }) {
@@ -265,13 +344,15 @@ function actionsPage(user, list, filter, all) {
 <section class="card">${actionTable(user, list, { showMeeting: true, canEditAll: can(user, 'actions.manage') })}</section>`;
 }
 
-function minitIndex(rows) {
-  return `${crumb('Minit')}<p class="kicker">eMesyuarat</p><h1>Minit</h1><section class="card"><div class="tbl"><table><thead><tr><th>Mesyuarat</th><th>Tarikh</th><th>Status minit</th></tr></thead><tbody>
+function minitIndex(user, rows) {
+  const up = can(user, 'minutes.draft') && can(user, 'meeting.create')
+    ? `<div class="actions-row noprint"><a class="btn" href="/minit/muat-naik">${I.plus}Muat naik minit sedia ada</a></div>` : '';
+  return `${crumb('Minit')}<p class="kicker">eMesyuarat</p><h1>Minit</h1>${up}<section class="card"><div class="tbl"><table><thead><tr><th>Mesyuarat</th><th>Tarikh</th><th>Status minit</th></tr></thead><tbody>
 ${rows.map((r) => `<tr><td><a href="/m/${r.id}/minit"><b>${esc(r.ref)}</b></a><div class="small muted">${esc(r.title)}</div></td><td>${esc(fmtDate(r.starts_at))}</td>
-<td><span class="tag ${r.status === 'disahkan' ? '' : r.status ? 'w' : 'no'}">${r.status ? MIN_STATUS[r.status] : 'Belum mula'}</span></td></tr>`).join('') || '<tr><td colspan="3" class="muted">Tiada mesyuarat.</td></tr>'}</tbody></table></div></section>`;
+<td><span class="tag ${r.status === 'disahkan' ? '' : r.status ? 'w' : 'no'}">${r.status ? MIN_STATUS[r.status] : 'Belum mula'}</span>${r.source === 'muat_naik' ? ' <span class="small muted">(fail dimuat naik)</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Tiada mesyuarat.</td></tr>'}</tbody></table></div></section>`;
 }
 
 module.exports = {
   homePage, archivePage, meetingForm, meetingPage, attendancePage, qrScreen, checkinResult,
-  minutesPage, minutesPrint, meetingActionsPage, actionsPage, minitIndex, ROLES,
+  minutesPage, minutesPrint, meetingActionsPage, actionsPage, minitIndex, uploadStart, uploadReview, UPLOAD_ERR, ROLES,
 };
