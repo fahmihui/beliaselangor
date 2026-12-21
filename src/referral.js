@@ -2,17 +2,24 @@
 //
 // A new member says how they heard of MBS: another member (by username), media
 // sosial, laman web, keluarga, sekolah, universiti or lain-lain. When it is a
-// member, that introducer earns RATES.signup points (2, the person's choice,
-// 2026-12-19) once the new member completes the profile (IC valid and unique),
-// up to RATES.signupMonthlyCap new members a month.
+// member, that introducer earns points once the new member completes the
+// profile (IC valid and unique), by the new member's age from the IC birth
+// date (AGE_BANDS, person's choice 2026-12-21): 15-17 = 5, 18-20 = 4,
+// 21-24 = 3, 25-30 = 2, 31 and above = 1. Under 15 earns nothing (my reading).
+// Up to RATES.signupMonthlyCap new members a month.
 //
 // Rules against gaming: no self-referral, no pair referring each other, and
 // the introducer must have joined before the member. Members who joined
 // before this question existed answer it on their profile (person's ask,
 // 2026-12-19). Once an introducer is saved it can't be changed by the member.
 const { UserError } = require('./errors');
+const { ageOn } = require('./pii');
 
-const RATES = { signup: 2, signupMonthlyCap: 10 };
+const RATES = { signupMonthlyCap: 10 };
+// [lowest age, highest age, points], youngest first.
+const AGE_BANDS = [[15, 17, 5], [18, 20, 4], [21, 24, 3], [25, 30, 2], [31, Infinity, 1]];
+const pointsForAge = (age) => AGE_BANDS.find(([lo, hi]) => age >= lo && age <= hi)?.[2] ?? 0;
+const bandText = () => AGE_BANDS.map(([lo, hi, p]) => `${hi === Infinity ? `${lo} tahun ke atas` : `${lo}-${hi} tahun`}: ${p} mata`).join(', ');
 
 const SOURCES = [
   ['ahli', 'Ahli MBS (nama pengguna)'],
@@ -70,7 +77,7 @@ const award = (db, memberId, delta, reason, type, id) =>
   db.prepare(`INSERT INTO points_ledger (member_id, delta, reason, source_type, source_id)
     VALUES (?,?,?,?,?) ON CONFLICT (source_type, source_id) DO NOTHING`).run(memberId, delta, reason, type, String(id));
 
-const newMember = (db, id) => db.prepare(`SELECT id, name, referrer_id, ic_hash, gender, district_id, consent_at, deleted_at
+const newMember = (db, id) => db.prepare(`SELECT id, name, referrer_id, birth_date, ic_hash, gender, district_id, consent_at, deleted_at
   FROM members WHERE id = ?`).get(id);
 
 // After a profile write. Pays once per new member, when the profile is
@@ -81,7 +88,9 @@ function onProfileSaved(db, memberId) {
   const n = db.prepare(`SELECT COUNT(*) AS n FROM points_ledger WHERE member_id = ? AND source_type = 'referral_signup'
     AND strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')`).get(m.referrer_id).n;
   if (n >= RATES.signupMonthlyCap) return;
-  award(db, m.referrer_id, RATES.signup, `Perkenal ahli baru: ${m.name}`, 'referral_signup', m.id);
+  if (!m.birth_date) return;
+  const age = ageOn(m.birth_date), pts = pointsForAge(age);
+  if (pts > 0) award(db, m.referrer_id, pts, `Perkenal ahli baru (${age} tahun): ${m.name}`, 'referral_signup', m.id);
 }
 
 // For the member's account page.
@@ -108,4 +117,4 @@ function stats(db) {
   };
 }
 
-module.exports = { RATES, SOURCES, DETAIL_PROMPT, sourceName, parseReferral, onProfileSaved, introducedBy, myReferrals, stats };
+module.exports = { RATES, AGE_BANDS, pointsForAge, bandText, SOURCES, DETAIL_PROMPT, sourceName, parseReferral, onProfileSaved, introducedBy, myReferrals, stats };

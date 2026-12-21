@@ -16,6 +16,8 @@ function signup(db, email, extra = {}) {
   return auth.createMember(db, { name: email.split('@')[0], email, password: 'password1' }, p);
 }
 const balance = (db, id) => svc.pointsBalance(db, id);
+// Test members are born 15 Mar 2002 (age 24 until Mar 2027).
+const P24 = referral.pointsForAge(require('../src/pii').ageOn('2002-03-15'));
 function introducer(db) {
   const id = signup(db, 'aiman@x.my', { referral_source: 'media-sosial', referral_detail: 'TikTok' });
   db.prepare("UPDATE members SET username = 'aiman.mbs', created_at = datetime('now','-1 day') WHERE id = ?").run(id);
@@ -42,7 +44,7 @@ test('introducer by username earns 2 points per new member, once; attendance pay
   assert.throws(() => signup(db, 'b@x.my', { referral_source: 'ahli', referral_username: '' }), /nama pengguna ahli/);
   const b = signup(db, 'b@x.my', { referral_source: 'ahli', referral_username: '@Aiman.MBS' });
   assert.equal(members.getProfile(db, b).introducer.username, 'aiman.mbs');
-  assert.equal(balance(db, a), referral.RATES.signup);
+  assert.equal(balance(db, a), P24);
   assert.equal(balance(db, b), 0);
 
   const now = Date.now();
@@ -52,9 +54,9 @@ test('introducer by username earns 2 points per new member, once; attendance pay
     svc.register(db, pid, b);
     svc.checkIn(db, pid, b, { token: currentToken(svc.getProgram(db, pid), now) }, now);
   }
-  assert.equal(balance(db, a), 2);
+  assert.equal(balance(db, a), P24);
   assert.equal(balance(db, b), 100);
-  assert.deepEqual({ ...referral.myReferrals(db, a) }, { joined: 1, points: 2 });
+  assert.deepEqual({ ...referral.myReferrals(db, a) }, { joined: 1, points: P24 });
   assert.equal(referral.stats(db).top[0].attended, 1);
   assert.equal(members.listMembers(db).find((m) => m.id === a).referred_count, 1);
   assert.equal(referral.stats(db).top[0].joined, 1);
@@ -69,7 +71,7 @@ test('introducer is locked once saved; self, mutual and newer-member referrals r
   // A existing member names an introducer later, within the window.
   assert.throws(() => members.updateProfile(db, c, { ...base, username: 'cikgu', referral_source: 'ahli', referral_username: 'cikgu' }), /diri sendiri/);
   members.updateProfile(db, c, { ...base, username: 'cikgu', referral_source: 'ahli', referral_username: 'aiman.mbs' });
-  assert.equal(balance(db, a), referral.RATES.signup);
+  assert.equal(balance(db, a), P24);
   // Locked: a new answer is ignored.
   members.updateProfile(db, c, { ...base, username: 'cikgu', referral_source: 'laman-web' });
   assert.equal(members.getProfile(db, c).referrer_id, a);
@@ -90,9 +92,27 @@ test('sign-up award is capped per month; deleting the new member keeps the ledge
   const db = openDb(':memory:');
   const a = introducer(db);
   for (let i = 0; i < referral.RATES.signupMonthlyCap + 2; i++) signup(db, `n${i}@x.my`, { referral_source: 'ahli', referral_username: 'aiman.mbs' });
-  assert.equal(balance(db, a), referral.RATES.signup * referral.RATES.signupMonthlyCap);
+  assert.equal(balance(db, a), P24 * referral.RATES.signupMonthlyCap);
   const n0 = db.prepare("SELECT id FROM members WHERE email = 'n0@x.my'").get().id;
   members.deleteAccount(db, n0);
-  assert.equal(balance(db, a), referral.RATES.signup * referral.RATES.signupMonthlyCap);
+  assert.equal(balance(db, a), P24 * referral.RATES.signupMonthlyCap);
   assert.equal(members.exportData(db, a).akaun.diperkenalkan_oleh.sumber, 'Media sosial');
+});
+
+test('points by the new member\'s age: 15-17 = 5, 18-20 = 4, 21-24 = 3, 25-30 = 2, 31+ = 1, under 15 = 0', () => {
+  assert.deepEqual([14, 15, 17, 18, 20, 21, 24, 25, 30, 31, 60].map(referral.pointsForAge), [0, 5, 5, 4, 4, 3, 3, 2, 2, 1, 1]);
+  const db = openDb(':memory:');
+  const a = introducer(db);
+  const pad = (n) => String(n).padStart(2, '0');
+  const now = new Date();
+  // Born exactly N years ago today: age N.
+  const icAged = (n, tail) => `${pad((now.getUTCFullYear() - n) % 100)}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}10${tail}`;
+  let total = 0, k = 0;
+  for (const [age, pts] of [[30, 2], [31, 1], [17, 5], [18, 4]]) {
+    const id = signup(db, `u${++k}@x.my`, { ic: icAged(age, `555${k}`), referral_source: 'ahli', referral_username: 'aiman.mbs' });
+    assert.equal(require('../src/pii').ageOn(members.getProfile(db, id).birth_date), age);
+    total += pts;
+    assert.equal(balance(db, a), total, `age ${age}`);
+  }
+  assert.match(svc.pointsHistory(db, a)[0].reason, /\(18 tahun\)/);
 });
