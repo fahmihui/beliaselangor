@@ -16,6 +16,18 @@ const FLASH = {
   added: ['ok', 'Pengguna ditambah.'],
   bademail: ['err', 'E-mel tidak sah.'],
   exists: ['err', 'E-mel ini sudah ada dalam senarai.'],
+  created: ['ok', 'Mesyuarat dicipta. Tambah dokumen dan jemput ahli.'],
+  archived: ['ok', 'Mesyuarat diarkibkan.'],
+  deleted: ['ok', 'Dipadam.'],
+  docadded: ['ok', 'Pautan dokumen ditambah.'],
+  baddoc: ['err', 'Pautan mesti pautan Google Drive atau Google Docs (https://drive.google.com/...).'],
+  invited: ['ok', 'Jemputan disimpan.'],
+  invitebad: ['err', 'Sebahagian baris diabaikan kerana e-mel tidak sah.'],
+  locked: ['err', 'Minit tidak boleh diubah pada peringkat ini.'],
+  hantar: ['ok', 'Minit dihantar kepada Presiden untuk pengesahan.'],
+  sahkan: ['ok', 'Minit telah disahkan.'],
+  kembali: ['ok', 'Minit dikembalikan kepada Urus Setia untuk pindaan.'],
+  badaction: ['err', 'Tugasan diperlukan.'],
 };
 
 function parseCookies(header = '') {
@@ -142,11 +154,8 @@ function createApp(pool, env = process.env) {
     res.redirect('/?m=out');
   });
 
-  // ---------- pages ----------
-  app.get('/', signedIn, (req, res) => render(req, res, 'Mesyuarat', v.homePage(req.user), '/'));
-  app.get('/minit', signedIn, (req, res) => render(req, res, 'Minit', v.comingSoon('Minit', 'Penjanaan minit, semakan Urus Setia dan pengesahan Presiden.'), '/minit'));
-  app.get('/tindakan', signedIn, (req, res) => render(req, res, 'Tindakan', v.comingSoon('Tindakan', 'Tugasan dan tarikh akhir setiap biro hasil keputusan mesyuarat.'), '/tindakan'));
-  app.get('/arkib', signedIn, (req, res) => render(req, res, 'Arkib', v.comingSoon('Arkib', 'Mesyuarat lepas beserta dokumen, kehadiran dan minit yang disahkan.'), '/arkib'));
+  // ---------- meetings, attendance, minutes, actions (Phase 2) ----------
+  require('./meetings').register(app, { q, render, signedIn, allow, audit, baseUrl, secure });
 
   // ---------- admin: users and roles ----------
   const listUsers = () => q(`SELECT * FROM users ORDER BY ahli_admin DESC,

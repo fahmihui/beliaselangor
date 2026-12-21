@@ -24,7 +24,7 @@ test('HTTP: SSO sign-in, roles, admin page', { skip: !dbEnv && 'set TEST_DB_NAME
   const { poolFromEnv, migrate } = require('../src/db');
   const { createApp } = require('../src/app');
   const pool = poolFromEnv({ DB_NAME: dbEnv, DB_USER: process.env.TEST_DB_USER, DB_PASSWORD: process.env.TEST_DB_PASSWORD });
-  for (const t of ['sessions', 'used_tickets', 'audit_log', 'users', 'schema_migrations']) await pool.query(`DROP TABLE IF EXISTS ${t}`);
+  for (const t of ['actions', 'minutes_history', 'minutes', 'attendance', 'meeting_documents', 'meeting_invitees', 'meetings', 'sessions', 'used_tickets', 'audit_log', 'users', 'schema_migrations']) await pool.query(`DROP TABLE IF EXISTS ${t}`);
   await migrate(pool);
   await migrate(pool); // idempotent
   const SECRET = 'test-secret';
@@ -65,7 +65,7 @@ test('HTTP: SSO sign-in, roles, admin page', { skip: !dbEnv && 'set TEST_DB_NAME
     const cs = await login(ticket(3, 'sua@x.my'));
     const home = await (await get('/', cs)).text();
     assert.match(home, /Setiausaha Agung/);
-    assert.match(home, /Anda Urus Setia/);
+    assert.match(home, /Mesyuarat baru/);
     const [[row]] = await pool.query('SELECT ahli_id, name FROM users WHERE email = ?', ['sua@x.my']);
     assert.equal(row.ahli_id, 3);
 
@@ -74,7 +74,8 @@ test('HTTP: SSO sign-in, roles, admin page', { skip: !dbEnv && 'set TEST_DB_NAME
     await post(`/admin/pengguna/${a.id}`, { role: 'admin', jawatan: '' }, ca);
     assert.equal((await pool.query('SELECT role FROM users WHERE id = ?', [a.id]))[0][0].role, 'ahli');
     await post(`/admin/pengguna/${a.id}`, { role: 'pengesah', jawatan: 'Presiden' }, ca);
-    assert.match(await (await get('/', c1)).text(), /Anda Pengesah/);
+    assert.doesNotMatch(await (await get('/', c1)).text(), /Mesyuarat baru/);
+    assert.equal((await get('/m/baru', c1)).status, 403);
 
     // Log out ends the session.
     await post('/log-keluar', {}, c1);
