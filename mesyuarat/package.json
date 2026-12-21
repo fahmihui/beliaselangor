@@ -10,14 +10,16 @@
   "scripts": {
     "start": "node src/server.js",
     "migrate": "node src/migrate.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test --test-concurrency=1 test/*.test.js"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/fahmihui/beliaselangor.git"
   },
   "dependencies": {
+    "docx": "^9.18.0",
     "express": "^5.3.0",
-    "mysql2": "^3.15.0"
+    "mysql2": "^3.15.0",
+    "qrcode": "^1.5.4"
   }
 }
