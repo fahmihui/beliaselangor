@@ -1,0 +1,384 @@
+// Buletin Bulanan MBS: a monthly e-mail to every member, sent from the
+// Setiausaha Agung's mailbox (sua@beliaselangor.com).
+//
+// An issue is written by Admin at /admin/buletin. Its content is put together
+// from the portal (programs this month, last month in numbers) and the latest
+// Berita on beliaselangor.com, plus a note from the Setiausaha Agung. When Admin
+// sends it, the e-mail is frozen and every member is queued; a background
+// worker sends the queue one by one within the mailbox's daily limit
+// (Hostinger Free Business Email: 100 e-mails a day per mailbox), so a long
+// list is spread over several days.
+//
+// Each e-mail is personalised (name, Mata Belia balance) and carries a
+// one-click unsubscribe link (RFC 8058 List-Unsubscribe header too).
+const crypto = require('node:crypto');
+const { esc, fmtDate } = require('./views');
+const pii = require('./pii');
+
+const MONTHS = ['Januari', 'Februari', 'Mac', 'April', 'Mei', 'Jun', 'Julai', 'Ogos', 'September', 'Oktober', 'November', 'Disember'];
+const monthLabel = (ym) => { const [y, m] = ym.split('-').map(Number); return `${MONTHS[m - 1]} ${y}`; };
+const validMonth = (ym) => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(ym || ''));
+const addMonths = (ym, n) => { const [y, m] = ym.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 1)); return d.toISOString().slice(0, 7); };
+// Start of a month in Malaysia time, as an ISO string in UTC.
+const monthStartIso = (ym) => new Date(Date.parse(`${ym}-01T00:00:00+08:00`)).toISOString();
+// The SQLite datetime('now') format used by members.created_at and others.
+const sqlTime = (iso) => iso.replace('T', ' ').slice(0, 19);
+// The issue to suggest: this month in its first half, next month after the 15th.
+function suggestedMonth(now = new Date()) {
+  const myt = new Date(now.getTime() + 8 * 3600e3);
+  const ym = myt.toISOString().slice(0, 7);
+  return myt.getUTCDate() > 15 ? addMonths(ym, 1) : ym;
+}
+
+const DEFAULT_SIGNOFF = 'Setiausaha Agung\nMajlis Belia Negeri Selangor';
+const defaultIntro = (ym) => `Assalamualaikum dan salam sejahtera.\n\nSelamat datang ke Buletin MBS edisi ${monthLabel(ym)}. Di dalam buletin ini anda akan menemui program yang dibuka untuk ahli bulan ini, berita terkini MBS dan ringkasan aktiviti bulan lalu.\n\nTeruskan menyertai program dan kumpul Mata Belia anda. Sebarang pertanyaan, balas sahaja e-mel ini.`;
+
+// ---------- Data ----------
+
+function getIssue(db, id) {
+  const n = db.prepare('SELECT * FROM newsletters WHERE id = ?').get(Number(id));
+  if (n) n.opts = JSON.parse(n.sections || '{}');
+  return n || null;
+}
+
+function listIssues(db) {
+  return db.prepare(`SELECT n.*,
+      (SELECT COUNT(*) FROM newsletter_sends s WHERE s.newsletter_id = n.id AND s.member_id IS NOT NULL) AS total,
+      (SELECT COUNT(*) FROM newsletter_sends s WHERE s.newsletter_id = n.id AND s.member_id IS NOT NULL AND s.status = 'sent') AS sent,
+      (SELECT COUNT(*) FROM newsletter_sends s WHERE s.newsletter_id = n.id AND s.member_id IS NOT NULL AND s.status = 'failed') AS failed
+    FROM newsletters n ORDER BY n.month DESC`).all();
+}
+
+function progress(db, id) {
+  return db.prepare(`SELECT COUNT(*) AS total, SUM(status='sent') AS sent, SUM(status='failed') AS failed, SUM(status='queued') AS queued
+    FROM newsletter_sends WHERE newsletter_id = ? AND member_id IS NOT NULL`).get(Number(id));
+}
+
+// Who gets it: every live member with an e-mail who hasn't unsubscribed.
+const RECIPIENTS_SQL = `FROM members WHERE deleted_at IS NULL AND COALESCE(newsletter_opt_out, 0) = 0 AND email LIKE '%@%'`;
+const recipientCount = (db) => db.prepare(`SELECT COUNT(*) AS n ${RECIPIENTS_SQL}`).get().n;
+
+function createIssue(db, { month, createdBy, berita = [] }) {
+  const r = db.prepare(`INSERT INTO newsletters (month, subject, intro, signoff, sections, created_by) VALUES (?,?,?,?,?,?)`)
+    .run(month, `Buletin MBS · ${monthLabel(month)}`, defaultIntro(month), DEFAULT_SIGNOFF,
+      JSON.stringify({ programs: true, recap: true, berita: true, facebook: true, points: true, beritaItems: berita, fbItems: [] }), createdBy ?? null);
+  return Number(r.lastInsertRowid);
+}
+
+function updateIssue(db, id, { subject, intro, signoff, opts }) {
+  db.prepare(`UPDATE newsletters SET subject = ?, intro = ?, signoff = ?, sections = ?, updated_at = datetime('now') WHERE id = ? AND status = 'draft'`)
+    .run(String(subject || '').trim().slice(0, 150) || 'Buletin MBS', String(intro || '').slice(0, 5000), String(signoff || '').slice(0, 300), JSON.stringify(opts), Number(id));
+}
+
+// Programs open to every member (Kategori Umum, published) starting from the
+// issue month (or now, if later) up to the end of the following month.
+function issuePrograms(db, month, now = new Date()) {
+  const from = new Date(Math.max(Date.parse(monthStartIso(month)), now.getTime())).toISOString();
+  const to = monthStartIso(addMonths(month, 2));
+  return db.prepare(`SELECT p.*, d.name AS district_name,
+      (SELECT updated_at FROM program_posters pp WHERE pp.program_id = p.id) AS poster_at
+    FROM programs p LEFT JOIN districts d ON d.id = p.district_id
+    WHERE p.status = 'published' AND p.audience = 'umum' AND p.ends_at >= ? AND p.starts_at < ?
+    ORDER BY p.starts_at LIMIT 8`).all(from, to);
+}
+
+// The month before the issue, in numbers.
+function recap(db, month) {
+  const prev = addMonths(month, -1);
+  const a = monthStartIso(prev), b = monthStartIso(month);
+  const held = db.prepare(`SELECT p.id, p.title, p.audience,
+      (SELECT COUNT(*) FROM registrations r WHERE r.program_id = p.id AND r.status = 'attended') AS attended
+    FROM programs p WHERE p.status IN ('published','closed') AND p.starts_at >= ? AND p.starts_at < ? ORDER BY p.starts_at`).all(a, b);
+  const newMembers = db.prepare(`SELECT COUNT(*) AS n FROM members WHERE deleted_at IS NULL AND created_at >= ? AND created_at < ?`).get(sqlTime(a), sqlTime(b)).n;
+  const totalMembers = db.prepare('SELECT COUNT(*) AS n FROM members WHERE deleted_at IS NULL').get().n;
+  return {
+    label: monthLabel(prev), programs: held.length, attended: held.reduce((s, p) => s + p.attended, 0),
+    newMembers, totalMembers, highlights: held.filter((p) => p.audience === 'umum').slice(0, 5),
+  };
+}
+
+// Many posts open by repeating their title; drop it from the excerpt.
+// Compares letters and digits only, so "MEDIAMAJLIS" still matches "MEDIA MAJLIS".
+function dropTitle(excerpt, title) {
+  const key = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const t = key(title);
+  if (t.length < 12 || !key(excerpt).startsWith(t.slice(0, Math.min(t.length, 40)))) return excerpt;
+  let seen = 0, i = 0;
+  for (; i < excerpt.length && seen < t.length; i++) if (/[\p{L}\p{N}]/u.test(excerpt[i])) seen++;
+  return excerpt.slice(i).replace(/^[\s"”'’:–-]+/, '').trim();
+}
+
+// Latest posts from beliaselangor.com (WordPress REST API). Kept as a snapshot
+// on the issue so the e-mail doesn't change between preview and send.
+async function fetchBerita({ wpUrl = process.env.WP_URL || 'https://beliaselangor.com', limit = 4, fetchImpl = fetch } = {}) {
+  const r = await fetchImpl(`${wpUrl.replace(/\/$/, '')}/wp-json/wp/v2/posts?per_page=${limit}&_embed=wp:featuredmedia&_fields=id,date,link,title,excerpt,_links,_embedded`,
+    { signal: AbortSignal.timeout(15000), headers: { accept: 'application/json' } });
+  if (!r.ok) throw new Error(`WordPress ${r.status}`);
+  const text = (h) => String(h || '').replace(/<[^>]*>/g, ' ').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(n))
+    .replace(/&hellip;/g, '…').replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ').replace(/&[a-z]+;/g, ' ').replace(/\s+/g, ' ').trim();
+  return (await r.json()).map((p) => {
+    const media = p._embedded?.['wp:featuredmedia']?.[0];
+    const img = media?.media_details?.sizes?.medium_large?.source_url || media?.media_details?.sizes?.large?.source_url || media?.source_url || null;
+    let excerpt = dropTitle(text(p.excerpt?.rendered).replace(/\s*\[…\]$/, ''), text(p.title?.rendered));
+    if (excerpt.length > 180) excerpt = excerpt.slice(0, 180).replace(/\s+\S*$/, '') + '…';
+    return { title: text(p.title?.rendered), link: p.link, date: p.date, excerpt, img: /^https:\/\//.test(img || '') ? img : null };
+  }).filter((p) => /^https:\/\//.test(p.link || ''));
+}
+
+// ---------- Facebook (facebook.com/majlisbeliaselangor) ----------
+// Posts are added to an issue one by one by Admin (link, short text, photo), or
+// all at once from the Graph API when FB_PAGE_ID and FB_PAGE_TOKEN are set.
+// Photos are copied into the database, because Facebook's image links expire.
+const IMAGE_MAX = 4 * 1024 * 1024;
+const { imageType } = require('./programs');
+function saveImage(db, buf) {
+  const mime = imageType(buf);
+  if (!mime || buf.length > IMAGE_MAX) return null;
+  return Number(db.prepare('INSERT INTO newsletter_images (mime, data) VALUES (?,?)').run(mime, buf).lastInsertRowid);
+}
+const getImage = (db, id) => db.prepare('SELECT mime, data FROM newsletter_images WHERE id = ?').get(Number(id)) || null;
+// Only Facebook's photo servers and our own site: Admin pastes these links.
+const imageHostOk = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && /(^|\.)(fbcdn\.net|beliaselangor\.com)$/.test(x.hostname); } catch { return false; } };
+async function downloadImage(db, url, fetchImpl = fetch) {
+  if (!imageHostOk(url)) return null;
+  const r = await fetchImpl(url, { signal: AbortSignal.timeout(20000), redirect: 'error' });
+  if (!r.ok) return null;
+  return saveImage(db, Buffer.from(await r.arrayBuffer()));
+}
+const fbLinkOk = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && /(^|\.)(facebook\.com|fb\.watch)$/.test(x.hostname); } catch { return false; } };
+const shorten = (t, n = 260) => { t = String(t || '').replace(/\s+\n/g, '\n').trim(); return t.length > n ? t.slice(0, n).replace(/\s+\S*$/, '') + '…' : t; };
+
+function fbConfigured(env = process.env) { return Boolean(env.FB_PAGE_ID && env.FB_PAGE_TOKEN); }
+async function fetchFacebook(db, { env = process.env, limit = 6, fetchImpl = fetch } = {}) {
+  const v = env.FB_API_VERSION || 'v23.0';
+  const r = await fetchImpl(`https://graph.facebook.com/${v}/${encodeURIComponent(env.FB_PAGE_ID)}/posts?fields=message,permalink_url,created_time,full_picture&limit=${limit}`,
+    { headers: { authorization: `Bearer ${env.FB_PAGE_TOKEN}` }, signal: AbortSignal.timeout(20000) });
+  if (!r.ok) throw new Error(`Facebook API ${r.status}`);
+  const out = [];
+  for (const p of (await r.json()).data || []) {
+    if (!p.message || !fbLinkOk(p.permalink_url)) continue;
+    let img = null;
+    if (p.full_picture) img = await downloadImage(db, p.full_picture, fetchImpl).catch(() => null);
+    out.push({ text: shorten(p.message), link: p.permalink_url, date: p.created_time, img });
+  }
+  return out;
+}
+
+// ---------- The e-mail ----------
+
+const C = { red: '#ea272e', deep: '#b3161c', orange: '#ef990d', yellow: '#fbec05', ink: '#1a1414', muted: '#6b5f5a', soft: '#fff7e6', line: '#f4dcd2' };
+const para = (s) => String(s || '').split(/\n{2,}/).map((p) => p.trim()).filter(Boolean)
+  .map((p) => `<p style="margin:0 0 14px">${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
+const heading = (t) => `<tr><td class="px" style="padding:26px 32px 8px"><div style="font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:${C.red}">${esc(t[0])}</div><div style="font-size:21px;font-weight:900;color:${C.ink};letter-spacing:-.3px">${esc(t[1])}</div></td></tr>`;
+const button = (href, label) => `<a href="${esc(href)}" style="display:inline-block;background:${C.red};color:#fff;text-decoration:none;font-weight:700;padding:11px 22px;border-radius:999px">${esc(label)}</a>`;
+const malayDate = (iso) => new Date(iso).toLocaleDateString('ms-MY', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'long', year: 'numeric' });
+
+// The issue as HTML and plain text, with {{NAMA}}, {{MATA}}, {{BERHENTI}} and
+// {{WEB}} left for personalise(). base = the portal's public address.
+function render(db, issue, { base, now = new Date() }) {
+  const o = issue.opts || {};
+  const label = monthLabel(issue.month);
+  const programs = o.programs ? issuePrograms(db, issue.month, now) : [];
+  const rc = o.recap ? recap(db, issue.month) : null;
+  const berita = o.berita ? (o.beritaItems || []).filter((b) => !b.hidden) : [];
+  const link = (p) => `${base}${p.short_code ? `/p/${p.short_code}` : `/program/${p.slug}`}`;
+  const rows = [];
+
+  rows.push(`<tr><td style="padding:28px 32px 6px;font-size:16px;line-height:1.6;color:${C.ink}">
+<p style="margin:0 0 14px;font-weight:700">Salam sejahtera {{NAMA}},</p>${para(issue.intro)}
+<p style="margin:18px 0 0;font-weight:700">${esc(issue.signoff || '').replace(/\n/g, '<br>')}</p></td></tr>`);
+
+  if (o.points) rows.push(`<!--mata--><tr><td style="padding:18px 32px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${C.soft};border:1px solid ${C.line};border-radius:14px"><tr>
+<td class="sb" style="padding:16px 20px"><div style="font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:${C.red}">Mata Belia anda</div><div style="font-size:30px;font-weight:900;color:${C.deep}">{{MATA}} mata</div><div style="font-size:13px;color:${C.muted}">Ganjaran ditebus setiap tahun semasa Perhimpunan Agung Tahunan.</div></td>
+<td class="sb" style="padding:16px 20px;white-space:nowrap" align="right">${button(`${base}/akaun`, 'Akaun saya')}</td></tr></table></td></tr><!--/mata-->`);
+
+  if (o.programs) {
+    rows.push(heading(['Program untuk ahli', `Program ${label}`]));
+    rows.push(programs.length ? programs.map((p) => `<tr><td class="px" style="padding:8px 32px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid ${C.line};border-radius:14px"><tr>
+${p.poster_at ? `<td class="st" width="120" valign="top" style="padding:12px 0 12px 12px"><a href="${esc(link(p))}"><img src="${esc(`${base}/program/${p.id}/poster?v=${encodeURIComponent(p.poster_at)}`)}" width="108" alt="" style="display:block;width:108px;border-radius:10px;border:0"></a></td>` : ''}
+<td class="sb" valign="top" style="padding:14px 16px;font-size:14px;color:${C.ink}"><div style="font-size:12px;font-weight:700;color:${C.orange}">${esc(fmtDate(p.starts_at))}</div>
+<div style="font-size:17px;font-weight:800;margin:2px 0 4px"><a href="${esc(link(p))}" style="color:${C.ink};text-decoration:none">${esc(p.title)}</a></div>
+<div style="color:${C.muted}">${esc([p.location, p.district_name ? `MBS Daerah ${p.district_name}` : 'Peringkat negeri'].filter(Boolean).join(' · '))}</div>
+<div style="margin-top:8px">${p.points ? `<span style="display:inline-block;background:${C.yellow};color:${C.deep};font-weight:800;font-size:12px;padding:3px 10px;border-radius:999px">+${p.points} mata</span> ` : ''}<a href="${esc(link(p))}" style="color:${C.red};font-weight:700">Daftar &rarr;</a></div></td></tr></table></td></tr>`).join('')
+      : `<tr><td style="padding:4px 32px;font-size:15px;color:${C.muted}">Program bulan ini akan diumumkan di Portal Ahli. Semak dari semasa ke semasa.</td></tr>`);
+    rows.push(`<tr><td style="padding:10px 32px 0">${button(`${base}/program`, 'Lihat semua program')}</td></tr>`);
+  }
+
+  if (berita.length) {
+    rows.push(heading(['Dari laman web MBS', 'Berita terkini']));
+    rows.push(berita.map((b) => `<tr><td class="px" style="padding:8px 32px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>
+${b.img ? `<td class="st" width="150" valign="top" style="padding:0 14px 0 0"><a href="${esc(b.link)}"><img src="${esc(b.img)}" width="150" alt="" style="display:block;width:150px;border-radius:10px;border:0"></a></td>` : ''}
+<td class="sb" valign="top" style="font-size:14px;color:${C.ink}"><div style="font-size:12px;color:${C.muted}">${esc(malayDate(b.date))}</div>
+<div style="font-size:16px;font-weight:800;margin:2px 0 4px;line-height:1.3"><a href="${esc(b.link)}" style="color:${C.ink};text-decoration:none">${esc(b.title)}</a></div>
+<div style="color:${C.muted};line-height:1.5">${esc(b.excerpt)}</div><a href="${esc(b.link)}" style="color:${C.red};font-weight:700;font-size:14px">Baca lagi &rarr;</a></td></tr></table></td></tr>`).join(''));
+  }
+
+  const fb = o.facebook ? (o.fbItems || []).filter((b) => !b.hidden) : [];
+  if (fb.length) {
+    rows.push(heading(['Facebook Majlis Belia Selangor', 'Di media sosial MBS']));
+    rows.push(fb.map((b) => `<tr><td class="px" style="padding:8px 32px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid ${C.line};border-radius:14px"><tr>
+${b.img ? `<td class="st" width="150" valign="top" style="padding:12px 0 12px 12px"><a href="${esc(b.link)}"><img src="${esc(`${base}/buletin/gambar/${b.img}`)}" width="138" alt="" style="display:block;width:138px;border-radius:10px;border:0"></a></td>` : ''}
+<td class="sb" valign="top" style="padding:12px 16px;font-size:14px;line-height:1.5;color:${C.ink}">${b.date ? `<div style="font-size:12px;color:${C.muted}">${esc(malayDate(b.date))}</div>` : ''}
+<div style="margin:2px 0 6px">${esc(b.text).replace(/\n/g, '<br>')}</div><a href="${esc(b.link)}" style="color:${C.red};font-weight:700">Lihat di Facebook &rarr;</a></td></tr></table></td></tr>`).join(''));
+    rows.push(`<tr><td style="padding:10px 32px 0">${button('https://www.facebook.com/majlisbeliaselangor', 'Ikuti MBS di Facebook')}</td></tr>`);
+  }
+
+  if (rc) {
+    const stat = (n, t) => `<td align="center" style="padding:14px 6px;background:${C.soft};border-radius:12px" width="33%"><div style="font-size:26px;font-weight:900;color:${C.deep}">${n}</div><div style="font-size:12px;color:${C.muted}">${t}</div></td>`;
+    rows.push(heading(['Imbas kembali', `Sepanjang ${rc.label}`]));
+    rows.push(`<tr><td style="padding:6px 32px"><table role="presentation" width="100%" cellspacing="6" cellpadding="0"><tr>
+${stat(rc.programs, 'program')}${stat(rc.attended, 'kehadiran')}${stat(`+${rc.newMembers}`, 'ahli baru')}</tr></table>
+<p style="font-size:14px;color:${C.muted};margin:8px 0 0">Kini ${rc.totalMembers} ahli berdaftar di Portal Ahli MBS.${rc.highlights.length ? ` Antara program: ${esc(rc.highlights.map((p) => p.title).join(', '))}.` : ''}</p></td></tr>`);
+  }
+
+  const html = `<!DOCTYPE html><html lang="ms"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(issue.subject)}</title>
+<style>@media only screen and (max-width:520px){.st{display:block!important;width:100%!important;padding:12px 12px 0!important}.st img{width:100%!important;max-width:320px!important;height:auto!important}.sb{display:block!important;width:auto!important}.px{padding-left:18px!important;padding-right:18px!important}}</style></head>
+<body style="margin:0;padding:0;background:#f6efe9;font-family:Figtree,Segoe UI,Helvetica,Arial,sans-serif">
+<div style="display:none;max-height:0;overflow:hidden">Program, berita dan mata ganjaran untuk ${esc(label)}.</div>
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f6efe9"><tr><td align="center" style="padding:20px 10px">
+<p style="margin:0 0 10px;font-size:12px;color:${C.muted}">Tidak dapat melihat e-mel ini dengan baik? <a href="{{WEB}}" style="color:${C.red}">Buka dalam pelayar</a></p>
+<table role="presentation" width="600" cellspacing="0" cellpadding="0" style="width:100%;max-width:600px;background:#ffffff;border-radius:18px;overflow:hidden">
+<tr><td style="height:6px;line-height:6px;font-size:0;background:linear-gradient(90deg,#ea272e 0 25%,#e93721 25% 50%,#ef990d 50% 75%,#fbec05 75%);background-color:${C.red}">&nbsp;</td></tr>
+<tr><td style="padding:22px 32px 18px;background:${C.deep};color:#fff"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>
+<td width="64"><img src="${esc(base)}/logo-mbs.png" width="56" height="56" alt="MBS" style="display:block;border-radius:50%;background:#fff;border:0"></td>
+<td style="padding-left:12px"><div style="font-size:11px;font-weight:700;letter-spacing:2.4px;text-transform:uppercase;color:${C.yellow}">Buletin Bulanan</div>
+<div style="font-size:24px;font-weight:900;letter-spacing:-.4px;line-height:1.15">Majlis Belia Negeri Selangor</div>
+<div style="font-size:14px;color:#ffe3df">Edisi ${esc(label)} · Belia Selangor Teguh &amp; Mara Bersama</div></td></tr></table></td></tr>
+${rows.join('\n')}
+<tr><td style="padding:28px 32px 26px"><div style="border-top:1px solid ${C.line};padding-top:18px;font-size:12px;line-height:1.6;color:${C.muted}">
+Anda menerima e-mel ini kerana anda ahli berdaftar Portal Ahli MBS. Balas e-mel ini untuk menghubungi Setiausaha Agung MBS.<br>
+Majlis Belia Negeri Selangor · <a href="https://beliaselangor.com" style="color:${C.red}">beliaselangor.com</a> · <a href="${esc(base)}" style="color:${C.red}">Portal Ahli</a><br>
+<a href="{{BERHENTI}}" style="color:${C.muted}">Berhenti melanggan buletin</a></div></td></tr>
+</table></td></tr></table></body></html>`;
+
+  const t = [`Salam sejahtera {{NAMA}},`, '', String(issue.intro || '').trim(), '', String(issue.signoff || '').trim(), ''];
+  if (o.points) t.push('MATA BELIA ANDA: {{MATA}} mata', `${base}/akaun`, '');
+  if (o.programs) {
+    t.push(`PROGRAM ${label.toUpperCase()}`);
+    if (programs.length) programs.forEach((p) => t.push(`- ${p.title} (${fmtDate(p.starts_at)}${p.location ? `, ${p.location}` : ''}) ${link(p)}`));
+    else t.push('Program bulan ini akan diumumkan di Portal Ahli.');
+    t.push(`Semua program: ${base}/program`, '');
+  }
+  if (berita.length) { t.push('BERITA TERKINI'); berita.forEach((b) => t.push(`- ${b.title} ${b.link}`)); t.push(''); }
+  if (fb.length) { t.push('DI FACEBOOK MBS'); fb.forEach((b) => t.push(`- ${b.text.split('\n')[0]} ${b.link}`)); t.push(''); }
+  if (rc) t.push(`SEPANJANG ${rc.label.toUpperCase()}: ${rc.programs} program, ${rc.attended} kehadiran, ${rc.newMembers} ahli baru. Kini ${rc.totalMembers} ahli berdaftar.`, '');
+  t.push('--', 'Majlis Belia Negeri Selangor · https://beliaselangor.com', 'Versi web: {{WEB}}', 'Berhenti melanggan: {{BERHENTI}}');
+  return { html, text: t.join('\n') };
+}
+
+// Unsubscribe link token: member id + HMAC, so the link works without signing in.
+const tokenKey = () => pii.subKey('mbs-buletin-unsub-v1');
+const unsubToken = (memberId) => `${memberId}.${crypto.createHmac('sha256', tokenKey()).update(`unsub:${memberId}`).digest('base64url').slice(0, 22)}`;
+function memberFromToken(token) {
+  const m = /^(\d+)\.([\w-]{22})$/.exec(String(token || ''));
+  if (!m) return null;
+  const a = Buffer.from(unsubToken(Number(m[1]))), b = Buffer.from(String(token));
+  return a.length === b.length && crypto.timingSafeEqual(a, b) ? Number(m[1]) : null;
+}
+
+const webUrl = (base, issue) => `${base}/buletin/${issue.month}`;
+function personalise(tpl, { name, points, unsubUrl, web }, html = true) {
+  const e = html ? esc : (s) => String(s);
+  return tpl.replaceAll('{{NAMA}}', e(name)).replaceAll('{{MATA}}', e(points)).replaceAll('{{BERHENTI}}', e(unsubUrl)).replaceAll('{{WEB}}', e(web));
+}
+
+function messageFor(db, issue, member, { base, html, text }) {
+  const points = db.prepare('SELECT COALESCE(SUM(delta),0) AS b FROM points_ledger WHERE member_id = ?').get(member.id).b;
+  const unsubUrl = `${base}/buletin/berhenti/${unsubToken(member.id)}`;
+  const vars = { name: member.name, points, unsubUrl, web: webUrl(base, issue) };
+  return {
+    to: member.email, subject: issue.subject,
+    html: personalise(html, vars), text: personalise(text, vars, false),
+    headers: { 'List-Unsubscribe': `<${unsubUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+  };
+}
+
+// ---------- Sending ----------
+
+// Freeze the e-mail and queue every recipient. Returns how many were queued.
+function queueIssue(db, id, { base, now = new Date() }) {
+  const issue = getIssue(db, id);
+  if (!issue || issue.status !== 'draft') return 0;
+  const { html, text } = render(db, issue, { base, now });
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare(`UPDATE newsletters SET status = 'sending', html = ?, text = ?, queued_at = datetime('now') WHERE id = ?`).run(html, text, issue.id);
+    const n = db.prepare(`INSERT INTO newsletter_sends (newsletter_id, member_id, email) SELECT ?, id, email ${RECIPIENTS_SQL} ORDER BY id`).run(issue.id).changes;
+    db.exec('COMMIT');
+    return Number(n);
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+
+// E-mails sent from the mailbox in the last 24 hours (tests included).
+const sentLastDay = (db) => db.prepare(`SELECT COUNT(*) AS n FROM newsletter_sends WHERE sent_at >= datetime('now','-1 day')`).get().n;
+
+function logTest(db, issueId, email) {
+  db.prepare(`INSERT INTO newsletter_sends (newsletter_id, member_id, email, status, sent_at, attempts) VALUES (?, NULL, ?, 'sent', datetime('now'), 1)`).run(issueId, email);
+}
+
+// One pass of the worker: send what today's allowance permits, oldest issue first.
+// Failed addresses are retried up to 3 times on later passes.
+let running = false;   // one pass at a time, so no address is sent twice
+async function sendBatch(db, opts) {
+  if (running) return 0;
+  running = true;
+  try { return await sendPass(db, opts); } finally { running = false; }
+}
+async function sendPass(db, { send, base, dailyLimit = 90, batch = 20, gapMs = 2000 }) {
+  let budget = Math.min(batch, dailyLimit - sentLastDay(db));
+  let done = 0;
+  while (budget > 0) {
+    const row = db.prepare(`SELECT s.id, s.newsletter_id, s.member_id, s.attempts FROM newsletter_sends s JOIN newsletters n ON n.id = s.newsletter_id
+      WHERE n.status = 'sending' AND s.status IN ('queued','retry') ORDER BY s.newsletter_id, s.id LIMIT 1`).get();
+    if (!row) break;
+    const issue = getIssue(db, row.newsletter_id);
+    const member = db.prepare(`SELECT id, name, email ${RECIPIENTS_SQL} AND id = ?`).get(row.member_id);
+    if (!member) {   // unsubscribed or deleted since it was queued
+      db.prepare(`UPDATE newsletter_sends SET status = 'skipped' WHERE id = ?`).run(row.id);
+      continue;
+    }
+    try {
+      await send(messageFor(db, issue, member, { base, html: issue.html, text: issue.text }));
+      db.prepare(`UPDATE newsletter_sends SET status = 'sent', sent_at = datetime('now'), attempts = attempts + 1, error = NULL WHERE id = ?`).run(row.id);
+      done++;
+    } catch (e) {
+      const attempts = row.attempts + 1;
+      db.prepare(`UPDATE newsletter_sends SET status = ?, attempts = ?, error = ? WHERE id = ?`)
+        .run(attempts >= 3 ? 'failed' : 'retry', attempts, String(e.message || e).slice(0, 300), row.id);
+      console.error(`[buletin] send to member ${row.member_id} failed (${attempts}/3): ${e.message}`);
+      budget--;
+      // A rejected login or a daily cap from the server: stop until the next pass.
+      if (/auth|limit|quota|too many|rate/i.test(String(e.message))) break;
+      continue;
+    }
+    budget--;
+    if (budget > 0 && gapMs) await new Promise((r) => setTimeout(r, gapMs));
+  }
+  // Issues with nothing left to send are finished. Retries wait for the next pass.
+  db.prepare(`UPDATE newsletters SET status = 'sent', finished_at = datetime('now') WHERE status = 'sending'
+    AND NOT EXISTS (SELECT 1 FROM newsletter_sends s WHERE s.newsletter_id = newsletters.id AND s.status IN ('queued','retry'))`).run();
+  if (done) console.log(`[buletin] sent ${done} e-mail(s); ${sentLastDay(db)} in the last 24 hours`);
+  return done;
+}
+
+function startWorker(db, opts, everyMs = 10 * 60e3) {
+  let busy = false;
+  const tick = () => {
+    if (busy) return;
+    busy = true;
+    sendBatch(db, opts).catch((e) => console.error('[buletin] worker failed', e)).finally(() => { busy = false; });
+  };
+  setTimeout(tick, 30e3).unref();
+  return setInterval(tick, everyMs).unref();
+}
+
+function setOptOut(db, memberId, out) {
+  db.prepare('UPDATE members SET newsletter_opt_out = ? WHERE id = ?').run(out ? 1 : 0, memberId);
+}
+
+module.exports = {
+  dropTitle, MONTHS, monthLabel, validMonth, addMonths, suggestedMonth, getIssue, listIssues, progress, recipientCount,
+  saveImage, getImage, downloadImage, imageHostOk, fbLinkOk, shorten, fbConfigured, fetchFacebook,
+  createIssue, updateIssue, issuePrograms, recap, fetchBerita, render, personalise, messageFor, webUrl,
+  unsubToken, memberFromToken, queueIssue, sendBatch, startWorker, sentLastDay, logTest, setOptOut,
+};

@@ -78,4 +78,4 @@ const hashIc = (ic) => crypto.createHmac('sha256', subKey('mbs-ic-hash-v1')).upd
 
 const maskIc = (last4) => (last4 ? `••••••-••-${last4}` : '');
 
-module.exports = { normalizeIc, icBirthDate, icGender, ageOn, encryptIc, decryptIc, hashIc, maskIc };
+module.exports = { subKey, normalizeIc, icBirthDate, icGender, ageOn, encryptIc, decryptIc, hashIc, maskIc };

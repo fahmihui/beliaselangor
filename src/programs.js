@@ -302,6 +302,6 @@ function attendees(db, programId) {
 
 module.exports = {
   AUDIENCES, audienceLabel, VISIBLE_SQL, visibleArgs, hasMbsPosition, canView, invitees, invite, uninvite, inviteCandidates,
-  createProgram, updateProgram, setPoster, removePoster, posterOk, getPoster, POSTER_MAX, listPrograms, getProgram, getRegistration, isFull, register, cancelRegistration,
+  createProgram, updateProgram, setPoster, removePoster, imageType, posterOk, getPoster, POSTER_MAX, listPrograms, getProgram, getRegistration, isFull, register, cancelRegistration,
   checkIn, manualCheckIn, attendCandidates, addAttendees, awardPoints, pointsBalance, pointsHistory, myRegistrations, attendees,
 };
