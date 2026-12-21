@@ -278,13 +278,6 @@ CREATE TABLE IF NOT EXISTS newsletter_sends (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_ns_member ON newsletter_sends(newsletter_id, member_id) WHERE member_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_ns_status ON newsletter_sends(status);
 CREATE INDEX IF NOT EXISTS idx_ns_sent ON newsletter_sends(sent_at);
--- Copies of Facebook post photos used in a buletin (Facebook's own image links expire).
-CREATE TABLE IF NOT EXISTS newsletter_images (
-  id         INTEGER PRIMARY KEY,
-  mime       TEXT NOT NULL,
-  data       BLOB NOT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
 CREATE INDEX IF NOT EXISTS idx_fp_member ON forum_posts(member_id, created_at);
 `;
 

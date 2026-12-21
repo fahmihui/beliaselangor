@@ -61,7 +61,7 @@ const recipientCount = (db) => db.prepare(`SELECT COUNT(*) AS n ${RECIPIENTS_SQL
 function createIssue(db, { month, createdBy, berita = [] }) {
   const r = db.prepare(`INSERT INTO newsletters (month, subject, intro, signoff, sections, created_by) VALUES (?,?,?,?,?,?)`)
     .run(month, `Buletin MBS · ${monthLabel(month)}`, defaultIntro(month), DEFAULT_SIGNOFF,
-      JSON.stringify({ programs: true, recap: true, berita: true, facebook: true, points: true, beritaItems: berita, fbItems: [] }), createdBy ?? null);
+      JSON.stringify({ programs: true, recap: true, berita: true, points: true, beritaItems: berita }), createdBy ?? null);
   return Number(r.lastInsertRowid);
 }
 
@@ -102,7 +102,7 @@ function recap(db, month) {
 function dropTitle(excerpt, title) {
   const key = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
   const t = key(title);
-  if (t.length < 12 || !key(excerpt).startsWith(t.slice(0, Math.min(t.length, 40)))) return excerpt;
+  if (t.length < 12 || !key(excerpt).startsWith(t)) return excerpt;
   let seen = 0, i = 0;
   for (; i < excerpt.length && seen < t.length; i++) if (/[\p{L}\p{N}]/u.test(excerpt[i])) seen++;
   return excerpt.slice(i).replace(/^[\s"”'’:–-]+/, '').trim();
@@ -123,45 +123,6 @@ async function fetchBerita({ wpUrl = process.env.WP_URL || 'https://beliaselango
     if (excerpt.length > 180) excerpt = excerpt.slice(0, 180).replace(/\s+\S*$/, '') + '…';
     return { title: text(p.title?.rendered), link: p.link, date: p.date, excerpt, img: /^https:\/\//.test(img || '') ? img : null };
   }).filter((p) => /^https:\/\//.test(p.link || ''));
-}
-
-// ---------- Facebook (facebook.com/majlisbeliaselangor) ----------
-// Posts are added to an issue one by one by Admin (link, short text, photo), or
-// all at once from the Graph API when FB_PAGE_ID and FB_PAGE_TOKEN are set.
-// Photos are copied into the database, because Facebook's image links expire.
-const IMAGE_MAX = 4 * 1024 * 1024;
-const { imageType } = require('./programs');
-function saveImage(db, buf) {
-  const mime = imageType(buf);
-  if (!mime || buf.length > IMAGE_MAX) return null;
-  return Number(db.prepare('INSERT INTO newsletter_images (mime, data) VALUES (?,?)').run(mime, buf).lastInsertRowid);
-}
-const getImage = (db, id) => db.prepare('SELECT mime, data FROM newsletter_images WHERE id = ?').get(Number(id)) || null;
-// Only Facebook's photo servers and our own site: Admin pastes these links.
-const imageHostOk = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && /(^|\.)(fbcdn\.net|beliaselangor\.com)$/.test(x.hostname); } catch { return false; } };
-async function downloadImage(db, url, fetchImpl = fetch) {
-  if (!imageHostOk(url)) return null;
-  const r = await fetchImpl(url, { signal: AbortSignal.timeout(20000), redirect: 'error' });
-  if (!r.ok) return null;
-  return saveImage(db, Buffer.from(await r.arrayBuffer()));
-}
-const fbLinkOk = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && /(^|\.)(facebook\.com|fb\.watch)$/.test(x.hostname); } catch { return false; } };
-const shorten = (t, n = 260) => { t = String(t || '').replace(/\s+\n/g, '\n').trim(); return t.length > n ? t.slice(0, n).replace(/\s+\S*$/, '') + '…' : t; };
-
-function fbConfigured(env = process.env) { return Boolean(env.FB_PAGE_ID && env.FB_PAGE_TOKEN); }
-async function fetchFacebook(db, { env = process.env, limit = 6, fetchImpl = fetch } = {}) {
-  const v = env.FB_API_VERSION || 'v23.0';
-  const r = await fetchImpl(`https://graph.facebook.com/${v}/${encodeURIComponent(env.FB_PAGE_ID)}/posts?fields=message,permalink_url,created_time,full_picture&limit=${limit}`,
-    { headers: { authorization: `Bearer ${env.FB_PAGE_TOKEN}` }, signal: AbortSignal.timeout(20000) });
-  if (!r.ok) throw new Error(`Facebook API ${r.status}`);
-  const out = [];
-  for (const p of (await r.json()).data || []) {
-    if (!p.message || !fbLinkOk(p.permalink_url)) continue;
-    let img = null;
-    if (p.full_picture) img = await downloadImage(db, p.full_picture, fetchImpl).catch(() => null);
-    out.push({ text: shorten(p.message), link: p.permalink_url, date: p.created_time, img });
-  }
-  return out;
 }
 
 // ---------- The e-mail ----------
@@ -213,15 +174,10 @@ ${b.img ? `<td class="st" width="150" valign="top" style="padding:0 14px 0 0"><a
 <div style="color:${C.muted};line-height:1.5">${esc(b.excerpt)}</div><a href="${esc(b.link)}" style="color:${C.red};font-weight:700;font-size:14px">Baca lagi &rarr;</a></td></tr></table></td></tr>`).join(''));
   }
 
-  const fb = o.facebook ? (o.fbItems || []).filter((b) => !b.hidden) : [];
-  if (fb.length) {
-    rows.push(heading(['Facebook Majlis Belia Selangor', 'Di media sosial MBS']));
-    rows.push(fb.map((b) => `<tr><td class="px" style="padding:8px 32px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid ${C.line};border-radius:14px"><tr>
-${b.img ? `<td class="st" width="150" valign="top" style="padding:12px 0 12px 12px"><a href="${esc(b.link)}"><img src="${esc(`${base}/buletin/gambar/${b.img}`)}" width="138" alt="" style="display:block;width:138px;border-radius:10px;border:0"></a></td>` : ''}
-<td class="sb" valign="top" style="padding:12px 16px;font-size:14px;line-height:1.5;color:${C.ink}">${b.date ? `<div style="font-size:12px;color:${C.muted}">${esc(malayDate(b.date))}</div>` : ''}
-<div style="margin:2px 0 6px">${esc(b.text).replace(/\n/g, '<br>')}</div><a href="${esc(b.link)}" style="color:${C.red};font-weight:700">Lihat di Facebook &rarr;</a></td></tr></table></td></tr>`).join(''));
-    rows.push(`<tr><td style="padding:10px 32px 0">${button('https://www.facebook.com/majlisbeliaselangor', 'Ikuti MBS di Facebook')}</td></tr>`);
-  }
+  // Always invite members to follow the MBS Facebook page (person 2026-12-21: no posts, keep the button).
+  rows.push(`<tr><td class="px" style="padding:26px 32px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${C.soft};border:1px solid ${C.line};border-radius:14px"><tr>
+<td class="sb" style="padding:16px 20px;font-size:15px;color:${C.ink}"><b>Jom ikuti Majlis Belia Selangor</b><div style="font-size:13px;color:${C.muted}">Berita, gambar dan pengumuman program terkini.</div></td>
+<td class="sb" style="padding:16px 20px;white-space:nowrap" align="right">${button('https://www.facebook.com/majlisbeliaselangor', 'Ikuti MBS di Facebook')}</td></tr></table></td></tr>`);
 
   if (rc) {
     const stat = (n, t) => `<td align="center" style="padding:14px 6px;background:${C.soft};border-radius:12px" width="33%"><div style="font-size:26px;font-weight:900;color:${C.deep}">${n}</div><div style="font-size:12px;color:${C.muted}">${t}</div></td>`;
@@ -260,7 +216,7 @@ Majlis Belia Negeri Selangor · <a href="https://beliaselangor.com" style="color
     t.push(`Semua program: ${base}/program`, '');
   }
   if (berita.length) { t.push('BERITA TERKINI'); berita.forEach((b) => t.push(`- ${b.title} ${b.link}`)); t.push(''); }
-  if (fb.length) { t.push('DI FACEBOOK MBS'); fb.forEach((b) => t.push(`- ${b.text.split('\n')[0]} ${b.link}`)); t.push(''); }
+  t.push('Ikuti MBS di Facebook: https://www.facebook.com/majlisbeliaselangor', '');
   if (rc) t.push(`SEPANJANG ${rc.label.toUpperCase()}: ${rc.programs} program, ${rc.attended} kehadiran, ${rc.newMembers} ahli baru. Kini ${rc.totalMembers} ahli berdaftar.`, '');
   t.push('--', 'Majlis Belia Negeri Selangor · https://beliaselangor.com', 'Versi web: {{WEB}}', 'Berhenti melanggan: {{BERHENTI}}');
   return { html, text: t.join('\n') };
@@ -378,7 +334,6 @@ function setOptOut(db, memberId, out) {
 
 module.exports = {
   dropTitle, MONTHS, monthLabel, validMonth, addMonths, suggestedMonth, getIssue, listIssues, progress, recipientCount,
-  saveImage, getImage, downloadImage, imageHostOk, fbLinkOk, shorten, fbConfigured, fetchFacebook,
   createIssue, updateIssue, issuePrograms, recap, fetchBerita, render, personalise, messageFor, webUrl,
   unsubToken, memberFromToken, queueIssue, sendBatch, startWorker, sentLastDay, logTest, setOptOut,
 };

@@ -34,6 +34,7 @@ test('admin drafts, previews, tests and queues an issue; worker sends within the
     assert.match(html, /Salam sejahtera Urus Setia/);
     assert.match(html, /PAT MBS Kali Ke-42/);
     assert.match(html, /Edisi Januari 2027/);
+    assert.match(html, /Ikuti MBS di Facebook/);
 
     r = await fetch(`${t.base}/admin/buletin/${id}/ujian`, form({}, h));
     assert.equal(t.sent.length, 1);
@@ -98,32 +99,3 @@ test('programs: only published Kategori Umum in the issue window', () => {
   assert.deepEqual(got, ['jan', 'feb']);
 });
 
-test('Facebook posts: added with a stored photo, shown in the e-mail; bad links refused', async () => {
-  const t = await setup();
-  try {
-    const h = { cookie: t.cookie };
-    let r = await fetch(`${t.base}/admin/buletin/baru`, form({ month: '2027-01' }, h));
-    const id = Number(/\/admin\/buletin\/(\d+)/.exec(r.headers.get('location'))[1]);
-    const png = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4b10000000049454e44ae426082', 'hex');
-    const fd = new FormData();
-    fd.set('link', 'https://www.facebook.com/majlisbeliaselangor/posts/123');
-    fd.set('text', 'PAT MBS 42 WRAPPED!');
-    fd.set('image', new Blob([png], { type: 'image/png' }), 'a.png');
-    r = await fetch(`${t.base}/admin/buletin/${id}/facebook`, { method: 'POST', body: fd, headers: h, redirect: 'manual' });
-    assert.match(r.headers.get('location'), /m=bfbadd/);
-    const item = buletin.getIssue(t.db, id).opts.fbItems[0];
-    assert.equal(item.text, 'PAT MBS 42 WRAPPED!');
-    r = await fetch(`${t.base}/buletin/gambar/${item.img}`);
-    assert.equal(r.headers.get('content-type'), 'image/png');
-    const html = await (await fetch(`${t.base}/admin/buletin/${id}/pratonton`, { headers: h })).text();
-    assert.match(html, /PAT MBS 42 WRAPPED!/);
-    assert.match(html, /Lihat di Facebook/);
-
-    const bad = new FormData();
-    bad.set('link', 'https://evil.example/x'); bad.set('text', 'x');
-    r = await fetch(`${t.base}/admin/buletin/${id}/facebook`, { method: 'POST', body: bad, headers: h, redirect: 'manual' });
-    assert.match(r.headers.get('location'), /m=bfbbad/);
-    assert.equal(buletin.imageHostOk('http://10.0.0.1/x.jpg'), false);
-    assert.equal(buletin.imageHostOk('https://scontent.fkul8-2.fna.fbcdn.net/v/x.jpg'), true);
-  } finally { t.server.close(); }
-});

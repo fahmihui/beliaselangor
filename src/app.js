@@ -55,10 +55,6 @@ const FLASH = {
   bnews: ['ok', 'Senarai berita dikemas kini daripada beliaselangor.com.'],
   bnewsfail: ['err', 'Berita dari beliaselangor.com tidak dapat dimuatkan. Cuba lagi sebentar.'],
   bdeleted: ['ok', 'Draf buletin dipadam.'],
-  bfbadd: ['ok', 'Hantaran Facebook ditambah.'],
-  bfbbad: ['err', 'Pautan mesti hantaran facebook.com dan teks ringkas perlu diisi.'],
-  bfbimg: ['err', 'Gambar tidak dapat disimpan. Guna JPG, PNG atau WebP bawah 4 MB, atau pautan gambar fbcdn.net.'],
-  bfbfail: ['err', 'Hantaran Facebook tidak dapat dimuatkan. Semak FB_PAGE_ID dan FB_PAGE_TOKEN.'],
   bexists: ['err', 'Buletin untuk bulan itu sudah ada.'],
   bnomail: ['err', 'E-mel sua@ belum disambung. Tambah NEWSLETTER_SMTP_USER dan NEWSLETTER_SMTP_PASS di hPanel dahulu.'],
 };
@@ -1384,25 +1380,12 @@ ${list.map((n) => `<tr><td>${esc(buletin.monthLabel(n.month))}</td><td>${esc(n.s
 ${check('points', 'Mata Belia ahli (baki mata setiap penerima)', o.points)}
 ${check('programs', `Program ${esc(buletin.monthLabel(n.month))} (Kategori Umum sahaja)`, o.programs)}
 ${check('berita', 'Berita terkini dari beliaselangor.com', o.berita)}
-${check('facebook', 'Hantaran Facebook MBS (senarai di bawah)', o.facebook)}
 ${check('recap', `Imbas kembali ${esc(buletin.monthLabel(buletin.addMonths(n.month, -1)))} (angka program, kehadiran, ahli baru)`, o.recap)}</fieldset>
 <fieldset><legend>Berita yang dimasukkan</legend>
 ${(o.beritaItems || []).map((b, i) => `<label style="display:flex;gap:8px;font-weight:400;align-items:flex-start"><input type="checkbox" name="news" value="${i}"${b.hidden ? '' : ' checked'} style="margin-top:4px"><span>${esc(b.title)} <span class="muted small">· ${esc(new Date(b.date).toLocaleDateString('ms-MY'))}</span></span></label>`).join('') || '<p class="muted small" style="margin:0">Tiada berita dimuatkan.</p>'}
 <button class="secondary" formaction="/admin/buletin/${n.id}/berita" style="margin-top:8px">Muat semula berita terkini</button></fieldset>
-<fieldset><legend>Hantaran Facebook yang dimasukkan</legend>
-${(o.fbItems || []).map((b, i) => `<div style="display:flex;gap:10px;align-items:flex-start;margin:0 0 10px"><input type="checkbox" name="fb" value="${i}"${b.hidden ? '' : ' checked'} style="margin-top:4px">
-${b.img ? `<img src="/buletin/gambar/${b.img}" alt="" style="width:56px;height:56px;object-fit:cover;border-radius:8px">` : ''}<span class="small" style="flex:1">${esc(b.text.slice(0, 140))}${b.text.length > 140 ? '…' : ''}<br><a href="${esc(b.link)}" target="_blank" rel="noopener">Pautan</a></span>
-<button class="secondary" style="padding:2px 10px" formaction="/admin/buletin/${n.id}/facebook/${i}/buang">Buang</button></div>`).join('') || '<p class="muted small" style="margin:0">Belum ada hantaran Facebook.</p>'}
-${buletin.fbConfigured() ? `<button class="secondary" formaction="/admin/buletin/${n.id}/facebook/muat">Muat hantaran terkini dari Facebook</button>` : ''}</fieldset>
 <button>Simpan &amp; kemas kini pratonton</button></form>
-<form class="card stack" method="post" enctype="multipart/form-data" action="/admin/buletin/${n.id}/facebook"><h2>Tambah hantaran Facebook</h2>
-<label>Pautan hantaran<input name="link" type="url" required placeholder="https://www.facebook.com/majlisbeliaselangor/posts/..."></label>
-<label>Teks ringkas<textarea name="text" rows="4" required maxlength="600" placeholder="Salin ayat pertama hantaran"></textarea></label>
-<label>Tarikh hantaran<input name="date" type="date"></label>
-<label>Gambar<input type="file" name="image" accept="image/jpeg,image/png,image/webp"></label>
-<label>atau pautan gambar (fbcdn.net)<input name="image_url" type="url"></label>
-<span class="hint">Gambar disimpan dalam Portal Ahli supaya tidak hilang apabila pautan Facebook luput. JPG, PNG atau WebP, maksimum 4 MB.</span>
-<button class="secondary">Tambah</button></form>` : progressBox(buletin.progress(db, n.id), mail.dailyLimit);
+` : progressBox(buletin.progress(db, n.id), mail.dailyLimit);
     const actions = draft ? `<div class="card"><h2>Hantar</h2>
 <form method="post" action="/admin/buletin/${n.id}/ujian" class="row" style="margin:0 0 12px"><button class="secondary"${mail.configured ? '' : ' disabled'}>Hantar e-mel ujian ke ${esc(req.member.email)}</button></form>
 <form method="post" action="/admin/buletin/${n.id}/hantar" onsubmit="return confirm('Hantar buletin ini kepada ${recipients} ahli? Selepas ini kandungan tidak boleh diubah.')">
@@ -1418,11 +1401,9 @@ ${buletin.fbConfigured() ? `<button class="secondary" formaction="/admin/buletin
 
   const bOpts = (n, body) => {
     const keep = new Set([].concat(body.news ?? []).map(String));
-    const keepFb = new Set([].concat(body.fb ?? []).map(String));
     return {
-      points: !!body.points, programs: !!body.programs, berita: !!body.berita, facebook: !!body.facebook, recap: !!body.recap,
+      points: !!body.points, programs: !!body.programs, berita: !!body.berita, recap: !!body.recap,
       beritaItems: (n.opts.beritaItems || []).map((b, i) => ({ ...b, hidden: !keep.has(String(i)) })),
-      fbItems: (n.opts.fbItems || []).map((b, i) => ({ ...b, hidden: !keepFb.has(String(i)) })),
     };
   };
   const bSave = (n, body) => buletin.updateIssue(db, n.id, { subject: body.subject, intro: body.intro, signoff: body.signoff, opts: bOpts(n, body) });
@@ -1449,51 +1430,6 @@ ${buletin.fbConfigured() ? `<button class="secondary" formaction="/admin/buletin
     }
   }));
 
-
-  // Facebook posts in an issue.
-  const fbUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 4 * 1024 * 1024, files: 1, fields: 10 } }).single('image');
-  const setFb = (id, fn) => { const n = buletin.getIssue(db, id); buletin.updateIssue(db, n.id, { ...n, opts: { ...n.opts, fbItems: fn(n.opts.fbItems || []) } }); };
-  app.post('/admin/buletin/:id/facebook', (req, res, next) => fbUpload(req, res, async (e) => {
-    try {
-      const n = bGet(req);
-      if (!n || n.status !== 'draft') return bNotFound(req, res);
-      const b = req.body || {};
-      if (e || !buletin.fbLinkOk(b.link) || !String(b.text || '').trim()) return res.redirect(`/admin/buletin/${n.id}?m=bfbbad`);
-      let img = null;
-      if (req.file?.size) img = buletin.saveImage(db, req.file.buffer);
-      else if (b.image_url) img = await buletin.downloadImage(db, b.image_url).catch(() => null);
-      if ((req.file?.size || b.image_url) && !img) return res.redirect(`/admin/buletin/${n.id}?m=bfbimg`);
-      const date = /^\d{4}-\d{2}-\d{2}$/.test(b.date || '') ? `${b.date}T12:00:00+08:00` : null;
-      setFb(n.id, (list) => [...list, { text: buletin.shorten(b.text, 600), link: b.link, date, img }]);
-      res.redirect(`/admin/buletin/${n.id}?m=bfbadd`);
-    } catch (err) { next(err); }
-  }));
-  app.post('/admin/buletin/:id/facebook/:i/buang', (req, res) => {
-    const n = bGet(req);
-    if (!n || n.status !== 'draft') return bNotFound(req, res);
-    bSave(n, req.body);
-    setFb(n.id, (list) => list.filter((_, i) => i !== Number(req.params.i)));
-    res.redirect(`/admin/buletin/${n.id}?m=bsaved`);
-  });
-  app.post('/admin/buletin/:id/facebook/muat', handle(async (req, res) => {
-    const n = bGet(req);
-    if (!n || n.status !== 'draft') return bNotFound(req, res);
-    bSave(n, req.body);
-    try {
-      const fresh = await buletin.fetchFacebook(db);
-      setFb(n.id, (list) => [...list.filter((x) => !fresh.some((f) => f.link === x.link)), ...fresh]);
-      res.redirect(`/admin/buletin/${n.id}?m=bfbadd`);
-    } catch (err) {
-      console.error('[buletin] facebook fetch failed', err.message);
-      res.redirect(`/admin/buletin/${n.id}?m=bfbfail`);
-    }
-  }));
-  // Photos used in buletin e-mails: public, they are already on the MBS Facebook page.
-  app.get('/buletin/gambar/:id', (req, res) => {
-    const img = /^\d+$/.test(req.params.id) ? buletin.getImage(db, req.params.id) : null;
-    if (!img) return res.sendStatus(404);
-    res.set({ 'Content-Type': img.mime, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' }).send(Buffer.from(img.data));
-  });
 
   // What the signed-in Admin would receive (draft: rendered now; sent: the frozen copy).
   const bMessage = (req, n, member) => {
