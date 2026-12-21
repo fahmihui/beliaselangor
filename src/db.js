@@ -59,6 +59,23 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires_at TEXT NOT NULL
 );
 
+-- Self-service password reset (src/password-reset.js). Only hashes are kept.
+CREATE TABLE IF NOT EXISTS password_resets (
+  id          INTEGER PRIMARY KEY,
+  member_id   INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  channel     TEXT NOT NULL CHECK (channel IN ('email','whatsapp')),
+  handle      TEXT NOT NULL UNIQUE,   -- random id in the WhatsApp code page URL
+  secret_hash TEXT NOT NULL,          -- sha256 of the e-mail token, or of handle:code
+  attempts    INTEGER NOT NULL DEFAULT 0,
+  ip          TEXT,
+  created_at  TEXT NOT NULL,
+  expires_at  TEXT NOT NULL,
+  used_at     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_pwreset_secret ON password_resets(secret_hash);
+CREATE INDEX IF NOT EXISTS idx_pwreset_member ON password_resets(member_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_pwreset_ip ON password_resets(ip, created_at);
+
 CREATE TABLE IF NOT EXISTS programs (
   id             INTEGER PRIMARY KEY,
   slug           TEXT NOT NULL UNIQUE,
