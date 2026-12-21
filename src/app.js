@@ -19,6 +19,7 @@ const mediators = require('./mediators');
 const referral = require('./referral');
 const notify = require('./notify');
 const pwreset = require('./password-reset');
+const home = require('./home');
 
 // Fixed flash messages, picked by code in the query string, so the URL can't
 // be used to put arbitrary text on our page.
@@ -47,6 +48,8 @@ const FLASH = {
   password: ['ok', 'Kata laluan anda telah ditukar. Peranti lain telah dilog keluar.'],
   reset: ['ok', 'Kata laluan baru disimpan. Sila log masuk dengan kata laluan baru anda.'],
   appointed: ['ok', 'Mediator telah dilantik.'],
+  kbsadded: ['ok', 'Inisiatif KBS ditambah ke Laman Utama.'],
+  kbsdeleted: ['ok', 'Inisiatif KBS dipadam.'],
   unappointed: ['ok', 'Lantikan Mediator telah ditarik balik.'],
 };
 
@@ -81,6 +84,7 @@ function createApp(db, {
   if (sweepMs > 0) {
     setInterval(() => forum.sweepPending(db, moderator).catch((e) => console.error('[forum] sweep failed', e)), sweepMs).unref();
   }
+  home.ensureKbs(db);
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -258,7 +262,12 @@ ${profileFields(values, { signup: true })}
 <div class="card soft" style="margin:16px 0 0;text-align:center"><p style="margin:0 0 10px;font-weight:600">Sudah ada akaun?</p>
 <a class="btn dark" href="/log-masuk?next=${encodeURIComponent(next)}">Log Masuk</a></div></div></div>`;
 
-  app.get('/daftar-akaun', (req, res) => render(req, res, 'Daftar ahli', signupForm(safeNext(req.query.next))));
+  // ?pengenal=username (Ajak kawan link) fills in "Siapa perkenalkan MBS".
+  app.get('/daftar-akaun', (req, res) => {
+    const u = typeof req.query.pengenal === 'string' && /^[a-zA-Z0-9._]{3,30}$/.test(req.query.pengenal) ? req.query.pengenal : '';
+    const ok = u && db.prepare('SELECT 1 FROM members WHERE username = ? COLLATE NOCASE AND deleted_at IS NULL').get(u);
+    render(req, res, 'Daftar ahli', signupForm(safeNext(req.query.next), ok ? { referral_source: 'ahli', referral_username: u } : {}));
+  });
   app.post('/daftar-akaun', (req, res) => {
     const next = safeNext(req.body.next);
     try {
@@ -570,15 +579,91 @@ ${bodies.length ? `<div class="card"><h2>Badan Gabungan paling aktif</h2><p clas
   app.get('/privasi', (req, res) => render(req, res, 'Notis Privasi', PRIVACY_NOTICE));
 
   // ---------- Program listing and registration ----------
-  app.get('/program', (req, res) => {
-    const list = svc.listPrograms(db, { memberId: req.member?.id });
-    const recs = req.member && members.isProfileComplete(req.member) ? members.recommendedPrograms(db, req.member.id) : [];
-    render(req, res, 'Program', `<p class="eyebrow">Program &amp; acara</p><h1>Program MBS</h1>
+  app.get('/program', handle(async (req, res) => {
+    const me = req.member;
+    const list = svc.listPrograms(db, { memberId: me?.id });
+    const recs = me && members.isProfileComplete(me) ? members.recommendedPrograms(db, me.id) : [];
+    const past = home.recentPrograms(db, me?.id, { limit: list.length ? 3 : 6 });
+    const kbs = home.listKbs(db, 3);
+    const news = await home.latestNews();
+    const orgs = home.orgs(db);
+    const profile = me ? members.getProfile(db, me.id) : null;
+    const sum = profile ? home.memberSummary(db, profile) : null;
+    const fmtDay = (ymd) => (ymd ? new Date(`${ymd}T00:00:00+08:00`).toLocaleDateString('ms-MY', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kuala_Lumpur' }) : '');
+    const sectionHead = (eyebrow, title, link) => `<div class="hsec"><div><p class="eyebrow" style="margin:0">${eyebrow}</p><h2>${title}</h2></div>${link || ''}</div>`;
+
+    // Kad ringkas ahli: only the signed-in member ever sees their own card.
+    const summary = sum ? `<div class="card hsum">
+<div><div class="eyebrow">Mata Belia saya</div><div class="big">${sum.balance.toLocaleString('en-US')}</div><a class="small" href="/akaun">Sejarah mata</a></div>
+<div><div class="eyebrow">Kedudukan tahun ini</div><div class="big">${sum.rank ? `#${sum.rank}` : '-'}</div><span class="small muted">${sum.rank ? `daripada ${sum.rankedCount} ahli` : 'Hadir program untuk masuk senarai'}</span> · <a class="small" href="/papan-pendahulu">Papan pendahulu</a></div>
+<div><div class="eyebrow">Program dihadiri</div><div class="big">${sum.attended}</div><span class="small muted">${sum.referred ? `${sum.referred} rakan diperkenalkan` : 'Belum perkenalkan rakan'}</span></div>
+<div><div class="eyebrow">Profil lengkap</div><div class="big">${sum.profilePct}%</div><div class="bar" role="progressbar" aria-valuenow="${sum.profilePct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${sum.profilePct}%"></i></div>
+${sum.missing.length ? `<a class="small" href="/profil">Lengkapkan: ${esc(sum.missing.slice(0, 2).join(', '))}${sum.missing.length > 2 ? '...' : ''}</a>` : '<span class="small muted">Tahniah, profil lengkap.</span>'}</div>
+<p class="small muted hpriv">Hanya anda yang melihat kad ini.</p></div>` : '';
+
+    const openList = list.length ? `<div class="grid">${list.map(programCard).join('')}</div>`
+      : `<div class="card soft hempty"><div class="hicon" aria-hidden="true">📅</div><div><h3 style="margin:0 0 4px">Tiada program dibuka buat masa ini</h3>
+<p class="muted small" style="margin:0">Program baru diumumkan di sini. Sementara itu, lihat program terkini MBS, inisiatif KBS dan berita di bawah.</p></div></div>`;
+
+    const pastCard = (p) => `<div class="card pcard">${p.poster_at ? `<a href="/program/${esc(p.slug)}" tabindex="-1" aria-hidden="true"><img class="poster" src="/program/${p.id}/poster?v=${encodeURIComponent(p.poster_at)}" alt="" loading="lazy"></a>` : ''}<div class="date">${esc(fmtDate(p.starts_at))}</div>
+<h3><a href="/program/${esc(p.slug)}">${esc(p.title)}</a></h3><div class="muted small">${esc(p.location)}</div>
+<p><span class="pill">Telah berlangsung</span>${p.attended ? ` <span class="pill ok">${p.attended} hadir</span>` : ''}</p></div>`;
+    const pastBlock = past.length ? `${sectionHead('Aktiviti MBS', 'Program terkini MBS', '')}<div class="grid">${past.map(pastCard).join('')}</div>` : '';
+
+    const kbsBlock = `<div class="card hcol">${sectionHead('Kementerian Belia dan Sukan', 'Inisiatif KBS terkini', isSuper(req) ? '<a class="small" href="/admin/kbs">Urus</a>' : '')}
+${kbs.length ? `<ul class="hlist">${kbs.map((k) => `<li><span class="small muted">${esc(fmtDay(k.dated))}</span>
+<b>${k.url ? `<a href="${esc(k.url)}" target="_blank" rel="noopener">${esc(k.title)}</a>` : esc(k.title)}</b>${k.summary ? `<span class="small">${esc(k.summary)}</span>` : ''}</li>`).join('')}</ul>`
+    : '<p class="muted small">Belum ada inisiatif disenaraikan.</p>'}</div>`;
+
+    const refLink = profile?.username ? `${origin(req)}/daftar-akaun?pengenal=${encodeURIComponent(profile.username)}` : null;
+    const waText = refLink && `Jom sertai Majlis Belia Negeri Selangor (MBS)! Daftar sebagai ahli di sini: ${refLink}`;
+    const ajakBlock = `<div class="card hcol hajak">${sectionHead('Ajak kawan', 'Kumpul Mata Belia bersama rakan', '')}
+<p class="small" style="margin-top:0">Setiap rakan yang mendaftar dan melengkapkan profil dengan nama pengguna anda memberi anda mata, ikut umur rakan:</p>
+<div class="bands">${referral.AGE_BANDS.map(([lo, hi, pts]) => `<span><b>${pts}</b> mata<br><small>${hi === Infinity ? `${lo}+` : `${lo}-${hi}`} thn</small></span>`).join('')}</div>
+${!me ? `<a class="btn" href="/daftar-akaun">Daftar ahli</a> <a class="btn secondary" href="/log-masuk?next=/program">Log masuk</a>`
+    : refLink ? `<label class="small" style="font-weight:600">Pautan jemputan anda<input readonly value="${esc(refLink)}" onclick="this.select()"></label>
+<div class="row" style="margin-top:8px"><a class="btn" href="https://wa.me/?text=${encodeURIComponent(waText)}" target="_blank" rel="noopener">Kongsi di WhatsApp</a>
+<button type="button" class="secondary" onclick="navigator.clipboard&&navigator.clipboard.writeText(${esc(JSON.stringify(refLink))}).then(()=>{this.textContent='Disalin'})">Salin pautan</button></div>
+<p class="small muted" style="margin:8px 0 0">Nama pengguna anda: <b>@${esc(profile.username)}</b></p>`
+    : `<p class="small">Tetapkan <b>nama pengguna</b> dahulu supaya rakan boleh menyebut anda semasa mendaftar.</p><a class="btn" href="/profil">Tetapkan nama pengguna</a>`}</div>`;
+
+    const newsBlock = news.length ? `${sectionHead('Berita MBS', 'Berita terkini', `<a class="small" href="${esc(home.SITE)}/category/berita/" target="_blank" rel="noopener">Semua berita</a>`)}
+<div class="grid hnews">${news.map((n) => `<a class="card hnew" href="${esc(n.link)}" target="_blank" rel="noopener">${n.image ? `<img src="${esc(n.image)}" alt="" loading="lazy">` : ''}
+<span class="small muted">${esc(fmtDay(n.date))}</span><b>${esc(n.title)}</b></a>`).join('')}</div>` : '';
+
+    const orgBlock = orgs.length ? `${sectionHead('Rangkaian MBS', 'Badan Gabungan &amp; Bersekutu', `<a class="small" href="${esc(home.directoryUrl)}" target="_blank" rel="noopener">Direktori penuh</a>`)}
+<p class="small muted" style="margin-top:-4px">${orgs.filter((o) => o.kind === 'gabungan').length} Ahli Gabungan dan ${orgs.filter((o) => o.kind === 'bersekutu').length} Badan Bersekutu bergabung di bawah MBS. Klik logo untuk ke laman media sosial mereka.</p>
+<div class="horgs">${orgs.map((o) => `<a href="${esc(o.link)}" target="_blank" rel="noopener" title="${esc(o.name)}"><img src="${esc(o.logo)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'ini',textContent:${esc(JSON.stringify(o.short.slice(0, 4)))}}))">
+<b>${esc(o.short)}</b><small>${o.kind === 'gabungan' ? 'Ahli Gabungan' : 'Badan Bersekutu'}${o.members ? ` · ${o.members} ahli portal` : ''}</small></a>`).join('')}</div>` : '';
+
+    render(req, res, 'Program', `<style>
+.hsec{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin:26px 0 10px}.hsec h2{margin:2px 0 0}.card .hsec{margin-top:0}
+.hsum{display:grid;gap:16px;grid-template-columns:repeat(4,1fr);position:relative;padding-bottom:30px}.hsum .big{font-size:30px;line-height:1.1}
+.hpriv{position:absolute;right:20px;bottom:8px;margin:0}@media(max-width:760px){.hsum{grid-template-columns:1fr 1fr}.hpriv{left:20px}}
+.bar{height:8px;border-radius:9px;background:var(--soft);margin:4px 0 6px;overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--red),var(--orange,#ef990d))}
+.hempty{display:flex;gap:14px;align-items:center}.hicon{font-size:30px}
+.hcols{display:grid;gap:14px;grid-template-columns:1.3fr 1fr;margin-top:12px}@media(max-width:760px){.hcols{grid-template-columns:1fr}}.hcol{margin:0}
+.hlist{list-style:none;padding:0;margin:0;display:grid;gap:12px}.hlist li{display:grid;gap:2px;padding-bottom:12px;border-bottom:1px solid var(--line)}.hlist li:last-child{border:0;padding:0}
+.hajak{background:linear-gradient(135deg,#fff8d6,#ffe9dc)}.bands{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:0 0 14px;text-align:center}
+.bands span{background:#fff;border-radius:12px;padding:8px 2px;font-size:13px;line-height:1.2}.bands b{font-size:20px;color:var(--deep)}
+.hnew{display:grid;gap:6px;text-decoration:none;color:var(--ink);margin:0}.hnew img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:12px;background:var(--soft)}.hnew:hover b{color:var(--red)}.hnew b{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:15px;line-height:1.3;max-height:3.9em}
+@media(max-width:560px){.hnew{grid-template-columns:104px 1fr;grid-template-rows:auto 1fr;column-gap:12px;padding:12px}.hnew img{grid-row:1/3;aspect-ratio:1}.hnew b{font-size:14px}}
+.horgs{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(124px,1fr))}@media(max-width:560px){.horgs{grid-template-columns:repeat(3,1fr);gap:8px}.horgs small{display:none}.horgs a{padding:10px 4px}}
+.horgs a{display:grid;justify-items:center;text-align:center;gap:2px;padding:12px 6px;border-radius:14px;background:var(--card);border:1px solid var(--line);text-decoration:none;color:var(--ink)}
+.horgs a:hover{border-color:var(--red)}.horgs img,.horgs .ini{width:48px;height:48px;border-radius:50%;object-fit:cover;margin-bottom:6px}
+.horgs .ini{display:grid;place-items:center;background:var(--yellow);font-weight:800;font-size:13px}.horgs b{font-size:14px}.horgs small{color:var(--muted);font-size:12px}
+</style>
+<p class="eyebrow">Program &amp; acara</p><h1>Program MBS</h1>
 <p class="lead">Sertai program belia, imbas QR semasa hadir, kumpul mata ganjaran.</p>
+${summary}
 ${recs.length ? `<h2>Disyorkan untuk anda</h2><p class="muted small" style="margin-top:-6px">Berdasarkan minat dan daerah dalam <a href="/profil">profil anda</a>.</p>
-<div class="grid">${recs.map(programCard).join('')}</div><h2 style="margin-top:18px">Semua program</h2>` : ''}
-${list.length ? `<div class="grid">${list.map(programCard).join('')}</div>` : '<p class="muted">Tiada program dibuka buat masa ini.</p>'}`);
-  });
+<div class="grid">${recs.map(programCard).join('')}</div><h2 style="margin-top:18px">Semua program</h2>` : list.length ? '<h2>Program dibuka</h2>' : ''}
+${openList}
+${pastBlock}
+<div class="hcols">${kbsBlock}${ajakBlock}</div>
+${newsBlock}
+${orgBlock}`);
+  }));
 
   // Poster image by program id. Drafts only for admins.
   app.get('/program/:id/poster', (req, res) => {
@@ -888,7 +973,31 @@ ${action}<p class="small muted">Ahli pasukan mendapat +${R.approvedTeam} mata bi
   app.use('/admin', requireMember, requireStaff);
   // Pentadbir Negeri (negeri mediator, above a daerah Mediator, below Admin) runs all
   // programs only; these pages stay with Admin (person 2026-12-19).
-  app.use(['/admin/ahli', '/admin/ahli.csv', '/admin/moderasi', '/admin/inisiatif', '/admin/mediator'], requireSuper);
+  app.use(['/admin/ahli', '/admin/ahli.csv', '/admin/moderasi', '/admin/inisiatif', '/admin/mediator', '/admin/kbs'], requireSuper);
+
+  // ---------- Inisiatif KBS on the Laman Utama (src/home.js), Admin only ----------
+  app.get('/admin/kbs', (req, res) => {
+    const rows = home.listKbs(db);
+    render(req, res, 'Inisiatif KBS', `<p class="eyebrow">Laman Utama</p><h1>Inisiatif KBS</h1>
+<p class="muted">Tiga terkini (ikut tarikh) dipaparkan di Laman Utama Portal Ahli. Sila letak pautan ke sumber rasmi (KBS, ROY atau berita).</p>
+<div class="card"><h2>Tambah inisiatif</h2><form class="stack" method="post" action="/admin/kbs">
+<label>Tajuk<input name="title" required maxlength="160"></label>
+<label>Ringkasan (pilihan)<textarea name="summary" rows="3" maxlength="400"></textarea></label>
+<div class="two"><label>Pautan sumber (https://)<input name="url" type="url" maxlength="500" placeholder="https://www.kbs.gov.my/..."></label>
+<label>Tarikh<input name="dated" type="date"></label></div><button>Tambah</button></form></div>
+<div class="card"><h2>Senarai (${rows.length})</h2>${rows.length ? `<table><tr><th>Tarikh</th><th>Tajuk</th><th></th></tr>
+${rows.map((k) => `<tr><td>${esc(k.dated || '')}</td><td>${k.url ? `<a href="${esc(k.url)}" target="_blank" rel="noopener">${esc(k.title)}</a>` : esc(k.title)}</td>
+<td><form method="post" action="/admin/kbs/${k.id}/padam" onsubmit="return confirm('Padam inisiatif ini?')"><button class="secondary" style="padding:6px 14px">Padam</button></form></td></tr>`).join('')}</table>` : '<p class="muted">Tiada.</p>'}</div>`);
+  });
+  app.post('/admin/kbs', handle((req, res) => {
+    home.addKbs(db, home.parseKbs(req.body), req.member.id);
+    res.redirect('/admin/kbs?m=kbsadded');
+  }));
+  app.post('/admin/kbs/:id/padam', (req, res) => {
+    if (/^\d+$/.test(req.params.id)) home.deleteKbs(db, Number(req.params.id));
+    res.redirect('/admin/kbs?m=kbsdeleted');
+  });
+
   // Every /admin/program/:id/... page: the program must be one this person may manage.
   app.use('/admin/program/:id', (req, res, next) => {
     if (!/^\d+$/.test(req.params.id) || isSuper(req)) return next();
@@ -909,7 +1018,7 @@ ${rows.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}<
 <td>${p.registered}${p.capacity != null ? `/${p.capacity}` : ''}</td><td><a href="/admin/program/${p.id}">Urus</a> · <a href="/admin/program/${p.id}/kemaskini">Kemaskini</a></td></tr>`).join('')}</table></div>`
       : `<div class="card"><p class="muted" style="margin:0">${empty}</p></div>`;
     const buttons = med ? `<a class="btn" href="/admin/program/baru">+ Program baru</a>`
-      : `<a class="btn" href="/admin/program/baru">+ Program baru</a><a class="btn secondary" href="/admin/ahli">Senarai ahli</a><a class="btn secondary" href="/admin/moderasi">Moderasi forum (${forum.pendingCount(db)})</a><a class="btn secondary" href="/admin/inisiatif">Inisiatif</a><a class="btn secondary" href="/admin/mediator">Mediator</a>`;
+      : `<a class="btn" href="/admin/program/baru">+ Program baru</a><a class="btn secondary" href="/admin/ahli">Senarai ahli</a><a class="btn secondary" href="/admin/moderasi">Moderasi forum (${forum.pendingCount(db)})</a><a class="btn secondary" href="/admin/inisiatif">Inisiatif</a><a class="btn secondary" href="/admin/mediator">Mediator</a><a class="btn secondary" href="/admin/kbs">Inisiatif KBS</a>`;
     render(req, res, 'Admin', `<p class="eyebrow">${!med ? 'Papan pentadbir' : med.id === null ? 'Pentadbir Negeri' : `Mediator · ${esc(med.label)}`}</p><h1>${med?.id ? `Program ${esc(med.label)}` : 'Urus program'}</h1>
 ${med ? `<p class="muted">Anda dilantik oleh Admin sebagai ${med.id === null ? 'Pentadbir Negeri' : 'Mediator'}. Anda boleh menambah dan mengurus program ${med.id ? `peringkat ${esc(med.label)} sahaja` : 'MBS peringkat negeri dan semua daerah'}.</p>` : ''}<p class="row">${buttons}</p>
 <h2 id="aktif">Program Aktif &amp; Akan Datang (${active.length})</h2>
