@@ -1,10 +1,9 @@
 // Laman Utama Portal Ahli (/program): the sections shown around the program
 // list so the page is never empty: the member's own summary card, recent MBS
-// programs, Inisiatif KBS (kept by Admin at /admin/kbs), Ajak kawan, Berita MBS
+// programs, Ajak kawan, Berita MBS
 // (pulled from beliaselangor.com) and the Badan Gabungan directory.
 const svc = require('./programs');
 const board = require('./leaderboard');
-const { UserError } = require('./errors');
 
 const SITE = (process.env.MAIN_SITE_URL || 'https://beliaselangor.com').replace(/\/+$/, '');
 
@@ -16,55 +15,6 @@ function recentPrograms(db, memberId, { limit = 3, nowIso = new Date().toISOStri
     FROM programs p WHERE p.status = 'published' AND p.ends_at < ? AND ${svc.VISIBLE_SQL}
     ORDER BY p.ends_at DESC LIMIT ?`).all(nowIso, ...svc.visibleArgs(memberId), limit);
 }
-
-// ---------- Inisiatif KBS ----------
-// Admin keeps a short list of Kementerian Belia dan Sukan initiatives with a
-// link to the source. The first two are seeded once when the table is made.
-const KBS_SEED = [
-  ['Geran SejaTi MADANI untuk persatuan belia',
-    'Geran Program Sejahtera Komuniti MADANI sehingga RM100,000 bagi setiap persatuan belia berdaftar dengan Pejabat Pendaftar Pertubuhan Belia (ROY). Peruntukan keseluruhan RM250 juta.',
-    'https://berita.rtm.gov.my/?p=427948', '2026-02-08'],
-  ['Pelan Tindakan Pembangunan Belia 2035',
-    'Pelan tujuh teras termasuk kepimpinan digital, AI, pendidikan dan pekerjaan, dilancarkan sempena Hari Belia Negara 2026.',
-    'https://www.utusan.com.my/nasional/2026/05/kerajaan-lancar-pelan-tindakan-pembangunan-belia-2035/', '2026-05-15'],
-];
-
-function ensureKbs(db) {
-  const had = db.prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'kbs_items'`).get();
-  db.exec(`CREATE TABLE IF NOT EXISTS kbs_items (
-    id         INTEGER PRIMARY KEY,
-    title      TEXT NOT NULL,
-    summary    TEXT,
-    url        TEXT,
-    dated      TEXT,                    -- YYYY-MM-DD, shown on the card
-    created_by INTEGER REFERENCES members(id),
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-  )`);
-  if (!had) {
-    const ins = db.prepare('INSERT INTO kbs_items (title, summary, url, dated) VALUES (?, ?, ?, ?)');
-    for (const r of KBS_SEED) ins.run(...r);
-  }
-}
-
-const listKbs = (db, limit = 50) => db.prepare('SELECT * FROM kbs_items ORDER BY dated DESC, id DESC LIMIT ?').all(limit);
-
-function parseKbs(body) {
-  const clip = (v, n) => String(v ?? '').trim().slice(0, n);
-  const title = clip(body.title, 160);
-  if (!title) throw new UserError('Tajuk diperlukan.');
-  const url = clip(body.url, 500);
-  const dated = clip(body.dated, 10);
-  return {
-    title,
-    summary: clip(body.summary, 400) || null,
-    url: /^https:\/\/[^\s"'<>]+$/i.test(url) ? url : null,
-    dated: /^\d{4}-\d{2}-\d{2}$/.test(dated) ? dated : new Date().toISOString().slice(0, 10),
-  };
-}
-
-const addKbs = (db, v, by) => db.prepare('INSERT INTO kbs_items (title, summary, url, dated, created_by) VALUES (?, ?, ?, ?, ?)')
-  .run(v.title, v.summary, v.url, v.dated, by).lastInsertRowid;
-const deleteKbs = (db, id) => db.prepare('DELETE FROM kbs_items WHERE id = ?').run(id);
 
 // ---------- Berita MBS (WordPress REST on the main site) ----------
 // Cached in memory for 30 minutes. A failed fetch keeps the last good list;
@@ -180,6 +130,6 @@ function memberSummary(db, profile) {
 }
 
 module.exports = {
-  SITE, recentPrograms, ensureKbs, listKbs, parseKbs, addKbs, deleteKbs, KBS_SEED,
+  SITE, recentPrograms,
   latestNews, fetchNews, _setNews, orgs, directoryUrl, memberSummary,
 };

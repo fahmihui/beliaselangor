@@ -48,8 +48,6 @@ const FLASH = {
   password: ['ok', 'Kata laluan anda telah ditukar. Peranti lain telah dilog keluar.'],
   reset: ['ok', 'Kata laluan baru disimpan. Sila log masuk dengan kata laluan baru anda.'],
   appointed: ['ok', 'Mediator telah dilantik.'],
-  kbsadded: ['ok', 'Inisiatif KBS ditambah ke Laman Utama.'],
-  kbsdeleted: ['ok', 'Inisiatif KBS dipadam.'],
   unappointed: ['ok', 'Lantikan Mediator telah ditarik balik.'],
 };
 
@@ -84,7 +82,6 @@ function createApp(db, {
   if (sweepMs > 0) {
     setInterval(() => forum.sweepPending(db, moderator).catch((e) => console.error('[forum] sweep failed', e)), sweepMs).unref();
   }
-  home.ensureKbs(db);
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -584,7 +581,6 @@ ${bodies.length ? `<div class="card"><h2>Badan Gabungan paling aktif</h2><p clas
     const list = svc.listPrograms(db, { memberId: me?.id });
     const recs = me && members.isProfileComplete(me) ? members.recommendedPrograms(db, me.id) : [];
     const past = home.recentPrograms(db, me?.id, { limit: list.length ? 3 : 6 });
-    const kbs = home.listKbs(db, 3);
     const news = await home.latestNews();
     const orgs = home.orgs(db);
     const profile = me ? members.getProfile(db, me.id) : null;
@@ -603,29 +599,24 @@ ${sum.missing.length ? `<a class="small" href="/profil">Lengkapkan: ${esc(sum.mi
 
     const openList = list.length ? `<div class="grid">${list.map(programCard).join('')}</div>`
       : `<div class="card soft hempty"><div class="hicon" aria-hidden="true">📅</div><div><h3 style="margin:0 0 4px">Tiada program dibuka buat masa ini</h3>
-<p class="muted small" style="margin:0">Program baru diumumkan di sini. Sementara itu, lihat program terkini MBS, inisiatif KBS dan berita di bawah.</p></div></div>`;
+<p class="muted small" style="margin:0">Program baru diumumkan di sini. Sementara itu, lihat program terkini MBS dan berita di bawah.</p></div></div>`;
 
     const pastCard = (p) => `<div class="card pcard">${p.poster_at ? `<a href="/program/${esc(p.slug)}" tabindex="-1" aria-hidden="true"><img class="poster" src="/program/${p.id}/poster?v=${encodeURIComponent(p.poster_at)}" alt="" loading="lazy"></a>` : ''}<div class="date">${esc(fmtDate(p.starts_at))}</div>
 <h3><a href="/program/${esc(p.slug)}">${esc(p.title)}</a></h3><div class="muted small">${esc(p.location)}</div>
 <p><span class="pill">Telah berlangsung</span>${p.attended ? ` <span class="pill ok">${p.attended} hadir</span>` : ''}</p></div>`;
     const pastBlock = past.length ? `${sectionHead('Aktiviti MBS', 'Program terkini MBS', '')}<div class="grid">${past.map(pastCard).join('')}</div>` : '';
 
-    const kbsBlock = `<div class="card hcol">${sectionHead('Kementerian Belia dan Sukan', 'Inisiatif KBS terkini', isSuper(req) ? '<a class="small" href="/admin/kbs">Urus</a>' : '')}
-${kbs.length ? `<ul class="hlist">${kbs.map((k) => `<li><span class="small muted">${esc(fmtDay(k.dated))}</span>
-<b>${k.url ? `<a href="${esc(k.url)}" target="_blank" rel="noopener">${esc(k.title)}</a>` : esc(k.title)}</b>${k.summary ? `<span class="small">${esc(k.summary)}</span>` : ''}</li>`).join('')}</ul>`
-    : '<p class="muted small">Belum ada inisiatif disenaraikan.</p>'}</div>`;
-
     const refLink = profile?.username ? `${origin(req)}/daftar-akaun?pengenal=${encodeURIComponent(profile.username)}` : null;
     const waText = refLink && `Jom sertai Majlis Belia Negeri Selangor (MBS)! Daftar sebagai ahli di sini: ${refLink}`;
-    const ajakBlock = `<div class="card hcol hajak">${sectionHead('Ajak kawan', 'Kumpul Mata Belia bersama rakan', '')}
-<p class="small" style="margin-top:0">Setiap rakan yang mendaftar dan melengkapkan profil dengan nama pengguna anda memberi anda mata, ikut umur rakan:</p>
-<div class="bands">${referral.AGE_BANDS.map(([lo, hi, pts]) => `<span><b>${pts}</b> mata<br><small>${hi === Infinity ? `${lo}+` : `${lo}-${hi}`} thn</small></span>`).join('')}</div>
+    const ajakBlock = `<div class="card hajak" style="margin-top:26px">${sectionHead('Ajak kawan', 'Kumpul Mata Belia bersama rakan', '')}
+<div class="hajak-in"><div><p class="small" style="margin-top:0">Setiap rakan yang mendaftar dan melengkapkan profil dengan nama pengguna anda memberi anda mata, ikut umur rakan:</p>
+<div class="bands">${referral.AGE_BANDS.map(([lo, hi, pts]) => `<span><b>${pts}</b> mata<br><small>${hi === Infinity ? `${lo}+` : `${lo}-${hi}`} thn</small></span>`).join('')}</div></div><div>
 ${!me ? `<a class="btn" href="/daftar-akaun">Daftar ahli</a> <a class="btn secondary" href="/log-masuk?next=/program">Log masuk</a>`
     : refLink ? `<label class="small" style="font-weight:600">Pautan jemputan anda<input readonly value="${esc(refLink)}" onclick="this.select()"></label>
 <div class="row" style="margin-top:8px"><a class="btn" href="https://wa.me/?text=${encodeURIComponent(waText)}" target="_blank" rel="noopener">Kongsi di WhatsApp</a>
 <button type="button" class="secondary" onclick="navigator.clipboard&&navigator.clipboard.writeText(${esc(JSON.stringify(refLink))}).then(()=>{this.textContent='Disalin'})">Salin pautan</button></div>
 <p class="small muted" style="margin:8px 0 0">Nama pengguna anda: <b>@${esc(profile.username)}</b></p>`
-    : `<p class="small">Tetapkan <b>nama pengguna</b> dahulu supaya rakan boleh menyebut anda semasa mendaftar.</p><a class="btn" href="/profil">Tetapkan nama pengguna</a>`}</div>`;
+    : `<p class="small">Tetapkan <b>nama pengguna</b> dahulu supaya rakan boleh menyebut anda semasa mendaftar.</p><a class="btn" href="/profil">Tetapkan nama pengguna</a>`}</div></div></div>`;
 
     const newsBlock = news.length ? `${sectionHead('Berita MBS', 'Berita terkini', `<a class="small" href="${esc(home.SITE)}/category/berita/" target="_blank" rel="noopener">Semua berita</a>`)}
 <div class="grid hnews">${news.map((n) => `<a class="card hnew" href="${esc(n.link)}" target="_blank" rel="noopener">${n.image ? `<img src="${esc(n.image)}" alt="" loading="lazy">` : ''}
@@ -642,9 +633,8 @@ ${!me ? `<a class="btn" href="/daftar-akaun">Daftar ahli</a> <a class="btn secon
 .hpriv{position:absolute;right:20px;bottom:8px;margin:0}@media(max-width:760px){.hsum{grid-template-columns:1fr 1fr}.hpriv{left:20px}}
 .bar{height:8px;border-radius:9px;background:var(--soft);margin:4px 0 6px;overflow:hidden}.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--red),var(--orange,#ef990d))}
 .hempty{display:flex;gap:14px;align-items:center}.hicon{font-size:30px}
-.hcols{display:grid;gap:14px;grid-template-columns:1.3fr 1fr;margin-top:12px}@media(max-width:760px){.hcols{grid-template-columns:1fr}}.hcol{margin:0}
 .hlist{list-style:none;padding:0;margin:0;display:grid;gap:12px}.hlist li{display:grid;gap:2px;padding-bottom:12px;border-bottom:1px solid var(--line)}.hlist li:last-child{border:0;padding:0}
-.hajak{background:linear-gradient(135deg,#fff8d6,#ffe9dc)}.bands{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:0 0 14px;text-align:center}
+.hajak{background:linear-gradient(135deg,#fff8d6,#ffe9dc)}.hajak-in{display:grid;gap:20px;grid-template-columns:1fr 1fr;align-items:center}@media(max-width:760px){.hajak-in{grid-template-columns:1fr;gap:0}}.bands{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:0 0 14px;text-align:center}
 .bands span{background:#fff;border-radius:12px;padding:8px 2px;font-size:13px;line-height:1.2}.bands b{font-size:20px;color:var(--deep)}
 .hnew{display:grid;gap:6px;text-decoration:none;color:var(--ink);margin:0}.hnew img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:12px;background:var(--soft)}.hnew:hover b{color:var(--red)}.hnew b{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:15px;line-height:1.3;max-height:3.9em}
 @media(max-width:560px){.hnew{grid-template-columns:104px 1fr;grid-template-rows:auto 1fr;column-gap:12px;padding:12px}.hnew img{grid-row:1/3;aspect-ratio:1}.hnew b{font-size:14px}}
@@ -660,7 +650,7 @@ ${recs.length ? `<h2>Disyorkan untuk anda</h2><p class="muted small" style="marg
 <div class="grid">${recs.map(programCard).join('')}</div><h2 style="margin-top:18px">Semua program</h2>` : list.length ? '<h2>Program dibuka</h2>' : ''}
 ${openList}
 ${pastBlock}
-<div class="hcols">${kbsBlock}${ajakBlock}</div>
+${ajakBlock}
 ${newsBlock}
 ${orgBlock}`);
   }));
@@ -973,30 +963,8 @@ ${action}<p class="small muted">Ahli pasukan mendapat +${R.approvedTeam} mata bi
   app.use('/admin', requireMember, requireStaff);
   // Pentadbir Negeri (negeri mediator, above a daerah Mediator, below Admin) runs all
   // programs only; these pages stay with Admin (person 2026-12-19).
-  app.use(['/admin/ahli', '/admin/ahli.csv', '/admin/moderasi', '/admin/inisiatif', '/admin/mediator', '/admin/kbs'], requireSuper);
+  app.use(['/admin/ahli', '/admin/ahli.csv', '/admin/moderasi', '/admin/inisiatif', '/admin/mediator'], requireSuper);
 
-  // ---------- Inisiatif KBS on the Laman Utama (src/home.js), Admin only ----------
-  app.get('/admin/kbs', (req, res) => {
-    const rows = home.listKbs(db);
-    render(req, res, 'Inisiatif KBS', `<p class="eyebrow">Laman Utama</p><h1>Inisiatif KBS</h1>
-<p class="muted">Tiga terkini (ikut tarikh) dipaparkan di Laman Utama Portal Ahli. Sila letak pautan ke sumber rasmi (KBS, ROY atau berita).</p>
-<div class="card"><h2>Tambah inisiatif</h2><form class="stack" method="post" action="/admin/kbs">
-<label>Tajuk<input name="title" required maxlength="160"></label>
-<label>Ringkasan (pilihan)<textarea name="summary" rows="3" maxlength="400"></textarea></label>
-<div class="two"><label>Pautan sumber (https://)<input name="url" type="url" maxlength="500" placeholder="https://www.kbs.gov.my/..."></label>
-<label>Tarikh<input name="dated" type="date"></label></div><button>Tambah</button></form></div>
-<div class="card"><h2>Senarai (${rows.length})</h2>${rows.length ? `<table><tr><th>Tarikh</th><th>Tajuk</th><th></th></tr>
-${rows.map((k) => `<tr><td>${esc(k.dated || '')}</td><td>${k.url ? `<a href="${esc(k.url)}" target="_blank" rel="noopener">${esc(k.title)}</a>` : esc(k.title)}</td>
-<td><form method="post" action="/admin/kbs/${k.id}/padam" onsubmit="return confirm('Padam inisiatif ini?')"><button class="secondary" style="padding:6px 14px">Padam</button></form></td></tr>`).join('')}</table>` : '<p class="muted">Tiada.</p>'}</div>`);
-  });
-  app.post('/admin/kbs', handle((req, res) => {
-    home.addKbs(db, home.parseKbs(req.body), req.member.id);
-    res.redirect('/admin/kbs?m=kbsadded');
-  }));
-  app.post('/admin/kbs/:id/padam', (req, res) => {
-    if (/^\d+$/.test(req.params.id)) home.deleteKbs(db, Number(req.params.id));
-    res.redirect('/admin/kbs?m=kbsdeleted');
-  });
 
   // Every /admin/program/:id/... page: the program must be one this person may manage.
   app.use('/admin/program/:id', (req, res, next) => {
@@ -1018,7 +986,7 @@ ${rows.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}<
 <td>${p.registered}${p.capacity != null ? `/${p.capacity}` : ''}</td><td><a href="/admin/program/${p.id}">Urus</a> · <a href="/admin/program/${p.id}/kemaskini">Kemaskini</a></td></tr>`).join('')}</table></div>`
       : `<div class="card"><p class="muted" style="margin:0">${empty}</p></div>`;
     const buttons = med ? `<a class="btn" href="/admin/program/baru">+ Program baru</a>`
-      : `<a class="btn" href="/admin/program/baru">+ Program baru</a><a class="btn secondary" href="/admin/ahli">Senarai ahli</a><a class="btn secondary" href="/admin/moderasi">Moderasi forum (${forum.pendingCount(db)})</a><a class="btn secondary" href="/admin/inisiatif">Inisiatif</a><a class="btn secondary" href="/admin/mediator">Mediator</a><a class="btn secondary" href="/admin/kbs">Inisiatif KBS</a>`;
+      : `<a class="btn" href="/admin/program/baru">+ Program baru</a><a class="btn secondary" href="/admin/ahli">Senarai ahli</a><a class="btn secondary" href="/admin/moderasi">Moderasi forum (${forum.pendingCount(db)})</a><a class="btn secondary" href="/admin/inisiatif">Inisiatif</a><a class="btn secondary" href="/admin/mediator">Mediator</a>`;
     render(req, res, 'Admin', `<p class="eyebrow">${!med ? 'Papan pentadbir' : med.id === null ? 'Pentadbir Negeri' : `Mediator · ${esc(med.label)}`}</p><h1>${med?.id ? `Program ${esc(med.label)}` : 'Urus program'}</h1>
 ${med ? `<p class="muted">Anda dilantik oleh Admin sebagai ${med.id === null ? 'Pentadbir Negeri' : 'Mediator'}. Anda boleh menambah dan mengurus program ${med.id ? `peringkat ${esc(med.label)} sahaja` : 'MBS peringkat negeri dan semua daerah'}.</p>` : ''}<p class="row">${buttons}</p>
 <h2 id="aktif">Program Aktif &amp; Akan Datang (${active.length})</h2>
