@@ -52,7 +52,8 @@ const FLASH = {
   appointed: ['ok', 'Mediator telah dilantik.'],
   unappointed: ['ok', 'Lantikan Mediator telah ditarik balik.'],
   bsaved: ['ok', 'Buletin disimpan.'],
-  btest: ['ok', 'E-mel ujian telah dihantar ke e-mel anda. Semak peti masuk (dan folder spam).'],
+  btest: ['ok', 'E-mel ujian telah dihantar. Semak peti masuk (dan folder spam).'],
+  btestbad: ['err', 'Alamat e-mel ujian tidak sah.'],
   bqueued: ['ok', 'Buletin sedang dihantar kepada ahli. Kemajuan dipaparkan di bawah.'],
   bnews: ['ok', 'Senarai berita dikemas kini daripada beliaselangor.com.'],
   bnewsfail: ['err', 'Berita dari beliaselangor.com tidak dapat dimuatkan. Cuba lagi sebentar.'],
@@ -1466,7 +1467,7 @@ ${(o.beritaItems || []).map((b, i) => `<label style="display:flex;gap:8px;font-w
 <button>Simpan &amp; kemas kini pratonton</button></form>
 ` : progressBox(buletin.progress(db, n.id), mail.dailyLimit);
     const actions = draft ? `<div class="card"><h2>Hantar</h2>
-<form method="post" action="/admin/buletin/${n.id}/ujian" class="row" style="margin:0 0 12px"><button class="secondary"${mail.configured ? '' : ' disabled'}>Hantar e-mel ujian ke ${esc(req.member.email)}</button></form>
+<form method="post" action="/admin/buletin/${n.id}/ujian" class="row" style="margin:0 0 12px;align-items:center"><input type="email" name="to" required value="${esc(mail.from)}" aria-label="Hantar ujian ke" style="flex:1;min-width:220px"><button class="secondary"${mail.configured ? '' : ' disabled'}>Hantar e-mel ujian</button></form>
 <form method="post" action="/admin/buletin/${n.id}/hantar" onsubmit="return confirm('Hantar buletin ini kepada ${recipients} ahli? Selepas ini kandungan tidak boleh diubah.')">
 <button${mail.configured && recipients ? '' : ' disabled'}>Hantar kepada ${recipients} ahli</button></form>
 <p class="hint">Disimpan dahulu sebelum menghantar. Had ${mail.dailyLimit} e-mel sehari: ${recipients > mail.dailyLimit ? `${recipients} ahli akan menerima dalam masa lebih kurang ${Math.ceil(recipients / mail.dailyLimit)} hari.` : 'semua ahli menerima hari ini.'}</p>
@@ -1527,10 +1528,13 @@ ${(o.beritaItems || []).map((b, i) => `<label style="display:flex;gap:8px;font-w
     const n = bGet(req);
     if (!n) return bNotFound(req, res);
     if (!mail.configured) return res.redirect(`/admin/buletin/${n.id}?m=bnomail`);
+    // Test e-mails go to one address typed by Admin (default: the sua@ mailbox), personalised as the Admin.
+    const to = String(req.body.to || '').trim();
+    if (!/^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/.test(to)) return res.redirect(`/admin/buletin/${n.id}?m=btestbad`);
     const msg = bMessage(req, n, req.member);
-    await mail.send({ ...msg, subject: `[UJIAN] ${msg.subject}` });
-    buletin.logTest(db, n.id, req.member.email);
-    console.log(`[buletin] test of issue ${n.id} sent to ${req.member.email}`);
+    await mail.send({ ...msg, to, subject: `[UJIAN] ${msg.subject}` });
+    buletin.logTest(db, n.id, to);
+    console.log(`[buletin] test of issue ${n.id} sent to ${to}`);
     res.redirect(`/admin/buletin/${n.id}?m=btest`);
   }));
 
