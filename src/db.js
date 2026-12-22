@@ -246,6 +246,38 @@ CREATE INDEX IF NOT EXISTS idx_pinv_member ON program_invites(member_id);
 
 CREATE INDEX IF NOT EXISTS idx_fp_thread ON forum_posts(thread_id, id);
 CREATE INDEX IF NOT EXISTS idx_fp_status ON forum_posts(status);
+
+-- Buletin Bulanan (src/newsletter.js). html/text are frozen when sending starts.
+CREATE TABLE IF NOT EXISTS newsletters (
+  id          INTEGER PRIMARY KEY,
+  month       TEXT NOT NULL UNIQUE,          -- YYYY-MM
+  subject     TEXT NOT NULL,
+  intro       TEXT NOT NULL DEFAULT '',
+  signoff     TEXT NOT NULL DEFAULT '',
+  sections    TEXT NOT NULL DEFAULT '{}',    -- JSON: sections on/off + Berita snapshot
+  status      TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','sending','sent')),
+  html        TEXT,
+  text        TEXT,
+  created_by  INTEGER REFERENCES members(id),
+  created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at  TEXT,
+  queued_at   TEXT,
+  finished_at TEXT
+);
+-- One row per e-mail. member_id NULL = a test e-mail to Admin.
+CREATE TABLE IF NOT EXISTS newsletter_sends (
+  id            INTEGER PRIMARY KEY,
+  newsletter_id INTEGER NOT NULL REFERENCES newsletters(id) ON DELETE CASCADE,
+  member_id     INTEGER REFERENCES members(id) ON DELETE CASCADE,
+  email         TEXT NOT NULL,
+  status        TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued','retry','sent','failed','skipped')),
+  attempts      INTEGER NOT NULL DEFAULT 0,
+  error         TEXT,
+  sent_at       TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ns_member ON newsletter_sends(newsletter_id, member_id) WHERE member_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_ns_status ON newsletter_sends(status);
+CREATE INDEX IF NOT EXISTS idx_ns_sent ON newsletter_sends(sent_at);
 CREATE INDEX IF NOT EXISTS idx_fp_member ON forum_posts(member_id, created_at);
 `;
 
@@ -275,6 +307,7 @@ const ADDED_COLUMNS = {
     ['referral_source', 'TEXT'],   // how they heard of MBS: code from referral.SOURCES
     ['referral_detail', 'TEXT'],   // e.g. which platform or school
     ['referrer_id', 'INTEGER REFERENCES members(id)'],  // introducer, when referral_source = 'ahli'
+    ['newsletter_opt_out', 'INTEGER'],  // 1 = berhenti melanggan Buletin Bulanan
   ],
   programs: [
     ['district_id', 'INTEGER REFERENCES districts(id)'],   // NULL = peringkat negeri

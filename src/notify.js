@@ -64,4 +64,29 @@ async function sendWhatsAppCode({ to, code }, env = process.env) {
   if (!r.ok) throw new Error(`WhatsApp API ${r.status}: ${(await r.text()).slice(0, 300)}`);
 }
 
-module.exports = { emailConfigured, whatsappConfigured, sendEmail, sendWhatsAppCode, normalisePhone };
+// Buletin Bulanan goes out from the Setiausaha Agung's mailbox, kept apart
+// from noreply@ so replies reach a person and the two daily limits are separate.
+// NEWSLETTER_SMTP_USER, NEWSLETTER_SMTP_PASS (sua@beliaselangor.com), optional
+// NEWSLETTER_FROM_NAME, NEWSLETTER_DAILY_LIMIT (default 90, Hostinger Free
+// Business Email allows 100 a day per mailbox).
+function newsletterConfigured(env = process.env) {
+  return Boolean(env.NEWSLETTER_SMTP_USER && env.NEWSLETTER_SMTP_PASS);
+}
+const newsletterFrom = (env = process.env) => env.NEWSLETTER_SMTP_USER || 'sua@beliaselangor.com';
+
+let newsTransport = null;
+async function sendNewsletterEmail({ to, subject, text, html, headers }, env = process.env) {
+  if (!newsletterConfigured(env)) throw new Error('Newsletter e-mail is not configured');
+  if (!newsTransport) {
+    const nodemailer = require('nodemailer');
+    const port = Number(env.SMTP_PORT) || 465;
+    newsTransport = nodemailer.createTransport({
+      host: env.SMTP_HOST || 'smtp.hostinger.com', port, secure: port === 465,
+      auth: { user: env.NEWSLETTER_SMTP_USER, pass: env.NEWSLETTER_SMTP_PASS },
+    });
+  }
+  const from = `"${env.NEWSLETTER_FROM_NAME || 'Setiausaha Agung MBS'}" <${env.NEWSLETTER_SMTP_USER}>`;
+  await newsTransport.sendMail({ from, to, subject, text, html, headers });
+}
+
+module.exports = { newsletterConfigured, newsletterFrom, sendNewsletterEmail, emailConfigured, whatsappConfigured, sendEmail, sendWhatsAppCode, normalisePhone };

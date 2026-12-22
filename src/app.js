@@ -20,6 +20,8 @@ const referral = require('./referral');
 const notify = require('./notify');
 const pwreset = require('./password-reset');
 const home = require('./home');
+const buletin = require('./newsletter');
+const perayaan = require('./perayaan');
 
 // Fixed flash messages, picked by code in the query string, so the URL can't
 // be used to put arbitrary text on our page.
@@ -49,6 +51,14 @@ const FLASH = {
   reset: ['ok', 'Kata laluan baru disimpan. Sila log masuk dengan kata laluan baru anda.'],
   appointed: ['ok', 'Mediator telah dilantik.'],
   unappointed: ['ok', 'Lantikan Mediator telah ditarik balik.'],
+  bsaved: ['ok', 'Buletin disimpan.'],
+  btest: ['ok', 'E-mel ujian telah dihantar ke e-mel anda. Semak peti masuk (dan folder spam).'],
+  bqueued: ['ok', 'Buletin sedang dihantar kepada ahli. Kemajuan dipaparkan di bawah.'],
+  bnews: ['ok', 'Senarai berita dikemas kini daripada beliaselangor.com.'],
+  bnewsfail: ['err', 'Berita dari beliaselangor.com tidak dapat dimuatkan. Cuba lagi sebentar.'],
+  bdeleted: ['ok', 'Draf buletin dipadam.'],
+  bexists: ['err', 'Buletin untuk bulan itu sudah ada.'],
+  bnomail: ['err', 'E-mel sua@ belum disambung. Tambah NEWSLETTER_SMTP_USER dan NEWSLETTER_SMTP_PASS di hPanel dahulu.'],
 };
 
 function safeNext(n) {
@@ -78,6 +88,12 @@ function createApp(db, {
     email: notify.emailConfigured(), whatsapp: notify.whatsappConfigured(),
     sendEmail: notify.sendEmail, sendWhatsAppCode: notify.sendWhatsAppCode,
   },
+  // Buletin Bulanan mailbox (sua@) and the Berita source; tests pass fakes.
+  newsletterMailer = {
+    configured: notify.newsletterConfigured(), from: notify.newsletterFrom(), send: notify.sendNewsletterEmail,
+    dailyLimit: Number(process.env.NEWSLETTER_DAILY_LIMIT) || 90,
+  },
+  fetchBerita = buletin.fetchBerita,
 } = {}) {
   if (sweepMs > 0) {
     setInterval(() => forum.sweepPending(db, moderator).catch((e) => console.error('[forum] sweep failed', e)), sweepMs).unref();
@@ -505,7 +521,11 @@ ${row('Daftar Portal Ahli', esc(fmtDb(p.created_at)))}</table>`
     : `<p>Profil anda belum lengkap. <a href="/profil">Lengkapkan sekarang</a> untuk mendaftar program.</p>
 <p class="small muted">Daftar Portal Ahli: ${esc(fmtDb(p.created_at))}</p>`}</div></div>
 ${recs.length ? `<h2 style="margin-top:24px">Program untuk anda</h2><div class="grid">${recs.map(programCard).join('')}</div>` : ''}
-<div class="card" style="margin-top:14px"><h2>Program saya</h2>${regs.length ? `<table><tr><th>Program</th><th>Tarikh</th><th>Status</th></tr>
+<div class="card" style="margin-top:14px"><form method="post" action="/akaun/buletin" class="row" style="justify-content:space-between;align-items:center;margin:0">
+${db.prepare('SELECT newsletter_opt_out FROM members WHERE id = ?').get(req.member.id).newsletter_opt_out
+    ? `<span><b>Buletin Bulanan MBS:</b> <span class="muted">tidak melanggan</span></span><input type="hidden" name="langgan" value="1"><button class="secondary" style="padding:6px 14px">Langgan</button>`
+    : `<span><b>Buletin Bulanan MBS:</b> dihantar ke ${esc(p.email || req.member.email)} setiap bulan</span><button class="secondary" style="padding:6px 14px">Berhenti melanggan</button>`}</form></div>
+<div class="card"><h2>Program saya</h2>${regs.length ? `<table><tr><th>Program</th><th>Tarikh</th><th>Status</th></tr>
 ${regs.map((r) => `<tr><td><a href="/program/${esc(r.slug)}">${esc(r.title)}</a></td><td>${esc(fmtDate(r.starts_at))}</td>
 <td>${r.status === 'attended' ? '<span class="pill ok">Hadir</span>' : '<span class="pill">Berdaftar</span>'}</td></tr>`).join('')}</table>`
       : '<p class="muted">Belum ada. <a href="/program">Lihat program</a>.</p>'}</div>
@@ -963,9 +983,7 @@ ${action}<p class="small muted">Ahli pasukan mendapat +${R.approvedTeam} mata bi
   app.use('/admin', requireMember, requireStaff);
   // Pentadbir Negeri (negeri mediator, above a daerah Mediator, below Admin) runs all
   // programs only; these pages stay with Admin (person 2026-12-19).
-  app.use(['/admin/ahli', '/admin/ahli.csv', '/admin/moderasi', '/admin/inisiatif', '/admin/mediator'], requireSuper);
-
-
+  app.use(['/admin/ahli', '/admin/ahli.csv', '/admin/moderasi', '/admin/inisiatif', '/admin/mediator', '/admin/buletin'], requireSuper);
   // Every /admin/program/:id/... page: the program must be one this person may manage.
   app.use('/admin/program/:id', (req, res, next) => {
     if (!/^\d+$/.test(req.params.id) || isSuper(req)) return next();
@@ -986,7 +1004,7 @@ ${rows.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}<
 <td>${p.registered}${p.capacity != null ? `/${p.capacity}` : ''}</td><td><a href="/admin/program/${p.id}">Urus</a> · <a href="/admin/program/${p.id}/kemaskini">Kemaskini</a></td></tr>`).join('')}</table></div>`
       : `<div class="card"><p class="muted" style="margin:0">${empty}</p></div>`;
     const buttons = med ? `<a class="btn" href="/admin/program/baru">+ Program baru</a>`
-      : `<a class="btn" href="/admin/program/baru">+ Program baru</a><a class="btn secondary" href="/admin/ahli">Senarai ahli</a><a class="btn secondary" href="/admin/moderasi">Moderasi forum (${forum.pendingCount(db)})</a><a class="btn secondary" href="/admin/inisiatif">Inisiatif</a><a class="btn secondary" href="/admin/mediator">Mediator</a>`;
+      : `<a class="btn" href="/admin/program/baru">+ Program baru</a><a class="btn secondary" href="/admin/ahli">Senarai ahli</a><a class="btn secondary" href="/admin/moderasi">Moderasi forum (${forum.pendingCount(db)})</a><a class="btn secondary" href="/admin/inisiatif">Inisiatif</a><a class="btn secondary" href="/admin/mediator">Mediator</a><a class="btn secondary" href="/admin/buletin">Buletin bulanan</a>`;
     render(req, res, 'Admin', `<p class="eyebrow">${!med ? 'Papan pentadbir' : med.id === null ? 'Pentadbir Negeri' : `Mediator · ${esc(med.label)}`}</p><h1>${med?.id ? `Program ${esc(med.label)}` : 'Urus program'}</h1>
 ${med ? `<p class="muted">Anda dilantik oleh Admin sebagai ${med.id === null ? 'Pentadbir Negeri' : 'Mediator'}. Anda boleh menambah dan mengurus program ${med.id ? `peringkat ${esc(med.label)} sahaja` : 'MBS peringkat negeri dan semua daerah'}.</p>` : ''}<p class="row">${buttons}</p>
 <h2 id="aktif">Program Aktif &amp; Akan Datang (${active.length})</h2>
@@ -1381,6 +1399,190 @@ tick();setInterval(tick,${Math.floor((WINDOW_SECONDS * 1000) / 3)});
     const qr = await QRCode.toDataURL(url, { margin: 1, width: 800, errorCorrectionLevel: 'M' });
     const attended = db.prepare(`SELECT COUNT(*) AS n FROM registrations WHERE program_id=? AND status='attended'`).get(p.id).n;
     res.set('Cache-Control', 'no-store').json({ qr, attended });
+  });
+
+  // ---------- Buletin Bulanan (src/newsletter.js) ----------
+  const mail = newsletterMailer;
+  const bStatus = { draft: ['Draf', ''], sending: ['Sedang dihantar', 'pts'], sent: ['Telah dihantar', 'ok'] };
+  const bPill = (st) => `<span class="pill ${bStatus[st][1]}">${bStatus[st][0]}</span>`;
+  const bGet = (req) => buletin.getIssue(db, req.params.id);
+  const bNotFound = (req, res) => render(req, res, 'Tidak dijumpai', '<p>Buletin tidak dijumpai.</p>', null, 404);
+  const monthOpts = (selected) => {
+    const now = buletin.suggestedMonth();
+    return [-1, 0, 1, 2].map((n) => buletin.addMonths(now, n)).map((m) => opt(m, buletin.monthLabel(m), selected)).join('');
+  };
+  const progressBox = (pr, limit) => {
+    const daysLeft = pr.queued ? Math.ceil(pr.queued / limit) : 0;
+    return `<div class="card soft"><h2>Penghantaran</h2><p class="big" style="margin:0">${pr.sent || 0} / ${pr.total || 0}</p>
+<p class="muted" style="margin:4px 0 0">${pr.queued ? `${pr.queued} lagi dalam giliran. Had peti e-mel ialah ${limit} e-mel sehari, jadi baki akan dihantar dalam masa lebih kurang ${daysLeft} hari.` : 'Semua e-mel telah diproses.'}${pr.failed ? ` <b>${pr.failed} gagal</b> selepas 3 cubaan.` : ''}</p></div>`;
+  };
+
+  app.get('/admin/buletin', (req, res) => {
+    const list = buletin.listIssues(db);
+    render(req, res, 'Buletin bulanan', `<p class="eyebrow">Papan pentadbir</p><h1>Buletin bulanan</h1>
+<p class="lead">E-mel bulanan kepada semua ahli, dihantar daripada ${esc(mail.from)}.</p>
+${mail.configured ? '' : `<div class="flash err">Peti e-mel ${esc(mail.from)} belum disambung. Tambah <b>NEWSLETTER_SMTP_USER</b> dan <b>NEWSLETTER_SMTP_PASS</b> dalam hPanel (Node.js &rarr; Environment variables). Draf dan pratonton tetap boleh dibuat.</div>`}
+<div class="card"><h2>Buletin baru</h2><form class="row" method="post" action="/admin/buletin/baru">
+<label style="margin:0">Edisi <select name="month">${monthOpts(buletin.suggestedMonth())}</select></label><button>Sediakan draf</button></form>
+<p class="hint" style="margin:8px 0 0">Draf diisi secara automatik: program bulan itu, berita terkini dari beliaselangor.com dan ringkasan bulan lalu. Anda boleh menyunting sebelum menghantar. Penerima sekarang: <b>${buletin.recipientCount(db)}</b> ahli.</p></div>
+<div class="card"><table><tr><th>Edisi</th><th>Tajuk</th><th>Status</th><th>Dihantar</th><th></th></tr>
+${list.map((n) => `<tr><td>${esc(buletin.monthLabel(n.month))}</td><td>${esc(n.subject)}</td><td>${bPill(n.status)}</td><td>${n.status === 'draft' ? '-' : `${n.sent}/${n.total}${n.failed ? ` <span class="muted">(${n.failed} gagal)</span>` : ''}`}</td>
+<td><a href="/admin/buletin/${n.id}">${n.status === 'draft' ? 'Sunting' : 'Lihat'}</a></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Belum ada buletin.</td></tr>'}</table></div>`);
+  });
+
+  app.post('/admin/buletin/baru', handle(async (req, res) => {
+    const month = buletin.validMonth(req.body.month) ? req.body.month : buletin.suggestedMonth();
+    const have = db.prepare('SELECT id FROM newsletters WHERE month = ?').get(month);
+    if (have) return res.redirect(`/admin/buletin/${have.id}?m=bexists`);
+    let berita = [], failed = false;
+    try { berita = await fetchBerita(); } catch (e) { failed = true; console.error('[buletin] berita fetch failed', e.message); }
+    const id = buletin.createIssue(db, { month, createdBy: req.member.id, berita });
+    res.redirect(`/admin/buletin/${id}${failed ? '?m=bnewsfail' : ''}`);
+  }));
+
+  app.get('/admin/buletin/:id', (req, res) => {
+    const n = bGet(req);
+    if (!n) return bNotFound(req, res);
+    const o = n.opts;
+    const check = (name, label, on) => `<label style="display:flex;gap:8px;font-weight:400"><input type="checkbox" name="${name}" value="1"${on ? ' checked' : ''}> ${label}</label>`;
+    const draft = n.status === 'draft';
+    const recipients = buletin.recipientCount(db);
+    const form = draft ? `<form class="card stack" method="post" action="/admin/buletin/${n.id}">
+<h2>Kandungan</h2>
+<label>Tajuk e-mel<input name="subject" maxlength="150" required value="${esc(n.subject)}"></label>
+<label>Kata aluan Setiausaha Agung<textarea name="intro" rows="9">${esc(n.intro)}</textarea><span class="hint">Baris kosong memulakan perenggan baru. Ucapan "Salam sejahtera (nama ahli)" ditambah secara automatik.</span></label>
+<label>Tandatangan<textarea name="signoff" rows="2">${esc(n.signoff)}</textarea></label>
+<fieldset><legend>Bahagian</legend>
+${check('points', 'Mata Belia ahli (baki mata setiap penerima)', o.points)}
+${check('programs', `Program ${esc(buletin.monthLabel(n.month))} (Kategori Umum sahaja)`, o.programs)}
+${check('berita', 'Berita terkini dari beliaselangor.com', o.berita)}
+${check('birthday', `Ucapan hari lahir kepada ahli yang lahir pada bulan ${esc(buletin.MONTHS[Number(n.month.slice(5)) - 1])} (${buletin.birthdayCount(db, n.month)} ahli, ikut tarikh lahir dalam MyKad)`, o.birthday)}
+${check('festive', 'Salam perayaan bulan ini', o.festive)}
+<label>Ucapan perayaan<textarea name="festiveText" rows="3" placeholder="Tiada perayaan dalam senarai untuk bulan ini">${esc(o.festiveText || '')}</textarea><span class="hint">Diisi automatik daripada senarai cuti umum Selangor. Satu baris = satu ucapan.${perayaan.forMonth(n.month).length ? ` Bulan ini: ${esc(perayaan.forMonth(n.month).map((c) => `${c.name} (${Number(c.date.slice(8))} haribulan)`).join(', '))}.` : ''}</span></label>
+${check('recap', `Imbas kembali ${esc(buletin.monthLabel(buletin.addMonths(n.month, -1)))} (angka program, kehadiran, ahli baru)`, o.recap)}</fieldset>
+<fieldset><legend>Berita yang dimasukkan</legend>
+${(o.beritaItems || []).map((b, i) => `<label style="display:flex;gap:8px;font-weight:400;align-items:flex-start"><input type="checkbox" name="news" value="${i}"${b.hidden ? '' : ' checked'} style="margin-top:4px"><span>${esc(b.title)} <span class="muted small">· ${esc(new Date(b.date).toLocaleDateString('ms-MY'))}</span></span></label>`).join('') || '<p class="muted small" style="margin:0">Tiada berita dimuatkan.</p>'}
+<button class="secondary" formaction="/admin/buletin/${n.id}/berita" style="margin-top:8px">Muat semula berita terkini</button></fieldset>
+<button>Simpan &amp; kemas kini pratonton</button></form>
+` : progressBox(buletin.progress(db, n.id), mail.dailyLimit);
+    const actions = draft ? `<div class="card"><h2>Hantar</h2>
+<form method="post" action="/admin/buletin/${n.id}/ujian" class="row" style="margin:0 0 12px"><button class="secondary"${mail.configured ? '' : ' disabled'}>Hantar e-mel ujian ke ${esc(req.member.email)}</button></form>
+<form method="post" action="/admin/buletin/${n.id}/hantar" onsubmit="return confirm('Hantar buletin ini kepada ${recipients} ahli? Selepas ini kandungan tidak boleh diubah.')">
+<button${mail.configured && recipients ? '' : ' disabled'}>Hantar kepada ${recipients} ahli</button></form>
+<p class="hint">Disimpan dahulu sebelum menghantar. Had ${mail.dailyLimit} e-mel sehari: ${recipients > mail.dailyLimit ? `${recipients} ahli akan menerima dalam masa lebih kurang ${Math.ceil(recipients / mail.dailyLimit)} hari.` : 'semua ahli menerima hari ini.'}</p>
+<form method="post" action="/admin/buletin/${n.id}/padam" onsubmit="return confirm('Padam draf ini?')"><button class="secondary" style="padding:4px 12px">Padam draf</button></form></div>`
+      : `<p><a class="btn secondary" href="/buletin/${esc(n.month)}" target="_blank">Versi web</a></p>`;
+    render(req, res, n.subject, `<p class="eyebrow"><a href="/admin/buletin">Buletin bulanan</a></p><h1>Edisi ${esc(buletin.monthLabel(n.month))}</h1><p>${bPill(n.status)}</p>
+<div class="split" style="grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)"><div>${form}${actions}</div>
+<div><div class="card" style="padding:0;overflow:hidden"><p class="small muted" style="margin:0;padding:10px 14px;border-bottom:1px solid var(--line)">Pratonton seperti yang diterima oleh <b>${esc(req.member.name)}</b>. Ucapan hari lahir dipaparkan di sini untuk semakan; ahli hanya menerimanya pada bulan lahir mereka.</p>
+<iframe src="/admin/buletin/${n.id}/pratonton" title="Pratonton buletin" style="width:100%;height:1400px;border:0;display:block"></iframe></div></div></div>`);
+  });
+
+  const bOpts = (n, body) => {
+    const keep = new Set([].concat(body.news ?? []).map(String));
+    return {
+      points: !!body.points, programs: !!body.programs, berita: !!body.berita, recap: !!body.recap,
+      birthday: !!body.birthday, festive: !!body.festive, festiveText: String(body.festiveText || '').slice(0, 1000),
+      beritaItems: (n.opts.beritaItems || []).map((b, i) => ({ ...b, hidden: !keep.has(String(i)) })),
+    };
+  };
+  const bSave = (n, body) => buletin.updateIssue(db, n.id, { subject: body.subject, intro: body.intro, signoff: body.signoff, opts: bOpts(n, body) });
+
+  app.post('/admin/buletin/:id', (req, res) => {
+    const n = bGet(req);
+    if (!n) return bNotFound(req, res);
+    bSave(n, req.body);
+    res.redirect(`/admin/buletin/${n.id}?m=bsaved`);
+  });
+
+  app.post('/admin/buletin/:id/berita', handle(async (req, res) => {
+    const n = bGet(req);
+    if (!n) return bNotFound(req, res);
+    bSave(n, req.body);
+    try {
+      const fresh = await fetchBerita();
+      const saved = buletin.getIssue(db, n.id);
+      buletin.updateIssue(db, n.id, { ...saved, opts: { ...saved.opts, beritaItems: fresh } });
+      res.redirect(`/admin/buletin/${n.id}?m=bnews`);
+    } catch (e) {
+      console.error('[buletin] berita fetch failed', e.message);
+      res.redirect(`/admin/buletin/${n.id}?m=bnewsfail`);
+    }
+  }));
+
+
+  // What the signed-in Admin would receive (draft: rendered now; sent: the frozen copy).
+  const bMessage = (req, n, member) => {
+    const base = origin(req);
+    const tpl = n.html ? { html: n.html, text: n.text } : buletin.render(db, n, { base });
+    return buletin.messageFor(db, n, member, { base, ...tpl, showBirthday: true });
+  };
+  app.get('/admin/buletin/:id/pratonton', (req, res) => {
+    const n = bGet(req);
+    if (!n) return res.sendStatus(404);
+    res.set('Cache-Control', 'no-store').type('html').send(bMessage(req, n, req.member).html);
+  });
+
+  app.post('/admin/buletin/:id/ujian', handle(async (req, res) => {
+    const n = bGet(req);
+    if (!n) return bNotFound(req, res);
+    if (!mail.configured) return res.redirect(`/admin/buletin/${n.id}?m=bnomail`);
+    const msg = bMessage(req, n, req.member);
+    await mail.send({ ...msg, subject: `[UJIAN] ${msg.subject}` });
+    buletin.logTest(db, n.id, req.member.email);
+    console.log(`[buletin] test of issue ${n.id} sent to ${req.member.email}`);
+    res.redirect(`/admin/buletin/${n.id}?m=btest`);
+  }));
+
+  app.post('/admin/buletin/:id/hantar', (req, res) => {
+    const n = bGet(req);
+    if (!n) return bNotFound(req, res);
+    if (!mail.configured) return res.redirect(`/admin/buletin/${n.id}?m=bnomail`);
+    const queued = buletin.queueIssue(db, n.id, { base: origin(req) });
+    console.log(`[buletin] ${req.member.email} queued issue ${n.id} (${n.month}) for ${queued} members`);
+    if (mail.kick) mail.kick();
+    res.redirect(`/admin/buletin/${n.id}?m=bqueued`);
+  });
+
+  app.post('/admin/buletin/:id/padam', (req, res) => {
+    db.prepare(`DELETE FROM newsletters WHERE id = ? AND status = 'draft'`).run(Number(req.params.id));
+    res.redirect('/admin/buletin?m=bdeleted');
+  });
+
+  // Unsubscribe and subscribe again, by the signed link in each e-mail (no sign-in needed).
+  // POST with List-Unsubscribe=One-Click comes from the mail app's own button.
+  const unsubPage = (req, res, id, out) => render(req, res, 'Buletin MBS', `<div class="card" style="max-width:560px;margin:auto;text-align:center">
+<p class="eyebrow">Buletin bulanan</p><h1 style="font-size:24px;text-transform:none">${out ? 'Anda telah berhenti melanggan' : 'Anda melanggan Buletin MBS'}</h1>
+<p>${out ? 'Anda tidak akan menerima Buletin Bulanan MBS lagi. E-mel penting akaun (seperti set semula kata laluan) tetap dihantar.' : 'Anda akan menerima Buletin Bulanan MBS setiap bulan.'}</p>
+<form method="post" action="/buletin/${out ? 'langgan' : 'berhenti'}/${esc(req.params.token)}"><button class="secondary">${out ? 'Langgan semula' : 'Berhenti melanggan'}</button></form></div>`);
+  app.get('/buletin/berhenti/:token', (req, res) => {
+    const id = buletin.memberFromToken(req.params.token);
+    if (!id) return render(req, res, 'Pautan tidak sah', '<p>Pautan ini tidak sah.</p>', null, 404);
+    buletin.setOptOut(db, id, true);
+    unsubPage(req, res, id, true);
+  });
+  for (const [path, out] of [['berhenti', true], ['langgan', false]]) {
+    app.post(`/buletin/${path}/:token`, (req, res) => {
+      const id = buletin.memberFromToken(req.params.token);
+      if (!id) return res.sendStatus(404);
+      buletin.setOptOut(db, id, out);
+      if (req.body['List-Unsubscribe'] === 'One-Click') return res.sendStatus(200);
+      unsubPage(req, res, id, out);
+    });
+  }
+  // Members can switch it from Akaun saya too.
+  app.post('/akaun/buletin', requireMember, (req, res) => {
+    buletin.setOptOut(db, req.member.id, req.body.langgan !== '1');
+    res.redirect('/akaun?m=profile');
+  });
+
+  // Web version of a sent issue: same content, no personal details.
+  app.get('/buletin/:month', (req, res) => {
+    const n = buletin.validMonth(req.params.month) && db.prepare(`SELECT id FROM newsletters WHERE month = ? AND status != 'draft'`).get(req.params.month);
+    if (!n) return render(req, res, 'Tidak dijumpai', '<p>Buletin tidak dijumpai.</p>', null, 404);
+    const issue = buletin.getIssue(db, n.id);
+    const html = buletin.personalise(issue.html, { name: 'ahli MBS', points: '-', unsubUrl: `${origin(req)}/akaun`, web: buletin.webUrl(origin(req), issue) });
+    res.type('html').send(html.replace(/<!--mata-->.*?<!--\/mata-->/s, ''));
   });
 
   app.use((req, res) => render(req, res, 'Tidak dijumpai', '<p>Halaman tidak dijumpai.</p>', null, 404));
