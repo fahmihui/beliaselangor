@@ -6,7 +6,8 @@
 // profile (IC valid and unique), by the new member's age from the IC birth
 // date (AGE_BANDS, person's choice 2026-12-21): 15-17 = 5, 18-20 = 4,
 // 21-24 = 3, 25-30 = 2, 31 and above = 1. Under 15 earns nothing (my reading).
-// Up to RATES.signupMonthlyCap new members a month.
+// No limit on how many new members one introducer is paid for (person's
+// choice 2026-12-22, replaces a cap of 10 a month).
 //
 // Rules against gaming: no self-referral, no pair referring each other, and
 // the introducer must have joined before the member. Members who joined
@@ -15,7 +16,6 @@
 const { UserError } = require('./errors');
 const { ageOn } = require('./pii');
 
-const RATES = { signupMonthlyCap: 10 };
 // [lowest age, highest age, points], youngest first.
 const AGE_BANDS = [[15, 17, 5], [18, 20, 4], [21, 24, 3], [25, 30, 2], [31, Infinity, 1]];
 const pointsForAge = (age) => AGE_BANDS.find(([lo, hi]) => age >= lo && age <= hi)?.[2] ?? 0;
@@ -81,13 +81,10 @@ const newMember = (db, id) => db.prepare(`SELECT id, name, referrer_id, birth_da
   FROM members WHERE id = ?`).get(id);
 
 // After a profile write. Pays once per new member, when the profile is
-// complete (IC verified and unique), up to the monthly cap.
+// complete (IC verified and unique).
 function onProfileSaved(db, memberId) {
   const m = newMember(db, memberId);
   if (!m?.referrer_id || m.deleted_at || !(m.ic_hash && m.gender && m.district_id && m.consent_at)) return;
-  const n = db.prepare(`SELECT COUNT(*) AS n FROM points_ledger WHERE member_id = ? AND source_type = 'referral_signup'
-    AND strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')`).get(m.referrer_id).n;
-  if (n >= RATES.signupMonthlyCap) return;
   if (!m.birth_date) return;
   const age = ageOn(m.birth_date), pts = pointsForAge(age);
   if (pts > 0) award(db, m.referrer_id, pts, `Perkenal ahli baru (${age} tahun): ${m.name}`, 'referral_signup', m.id);
@@ -117,4 +114,4 @@ function stats(db) {
   };
 }
 
-module.exports = { RATES, AGE_BANDS, pointsForAge, bandText, SOURCES, DETAIL_PROMPT, sourceName, parseReferral, onProfileSaved, introducedBy, myReferrals, stats };
+module.exports = { AGE_BANDS, pointsForAge, bandText, SOURCES, DETAIL_PROMPT, sourceName, parseReferral, onProfileSaved, introducedBy, myReferrals, stats };

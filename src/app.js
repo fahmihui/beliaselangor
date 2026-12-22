@@ -1200,7 +1200,7 @@ ${list.map((m) => `<tr><td>${esc(m.name)}</td><td>${esc(m.district_name)}</td><t
 ${st.sources.map((r) => `<tr><td>${esc(r.name)}</td><td>${r.n}</td><td>${Math.round((100 * r.n) / total)}%</td></tr>`).join('')}</table>` : '<p class="muted">Belum ada jawapan.</p>'}</div>
 <div class="card" style="margin:0"><h2 style="margin-top:0">Pengenal teratas</h2>${st.top.length ? `<table><tr><th>Ahli</th><th>Mendaftar</th><th>Hadir program</th></tr>
 ${st.top.map((r) => `<tr><td>${esc(r.name)} <span class="muted small">@${esc(r.username || '-')}</span></td><td>${r.joined}</td><td>${r.attended}</td></tr>`).join('')}</table>` : '<p class="muted">Belum ada.</p>'}</div></div>
-<p class="small muted">Mata pengenal bagi setiap ahli baru yang melengkapkan profil, ikut umur ahli baru: ${esc(referral.bandText())} (maks. ${referral.RATES.signupMonthlyCap} ahli sebulan).</p>
+<p class="small muted">Mata pengenal bagi setiap ahli baru yang melengkapkan profil, ikut umur ahli baru: ${esc(referral.bandText())}.</p>
 <p><a class="btn secondary" href="/admin/ahli">Kembali ke senarai ahli</a></p>`);
   });
 
