@@ -31,7 +31,8 @@ test('admin drafts, previews, tests and queues an issue; worker sends within the
     const id = Number(/\/admin\/buletin\/(\d+)/.exec(r.headers.get('location'))[1]);
     r = await fetch(`${t.base}/admin/buletin/${id}/pratonton`, { headers: h });
     const html = await r.text();
-    assert.match(html, /Salam sejahtera Urus Setia/);
+    assert.match(html, /Assalamualaikum &amp; Salam Sejahtera Urus Setia/);
+    assert.match(html, /Terima kasih atas sokongan/);
     assert.match(html, /PAT MBS Kali Ke-42/);
     assert.match(html, /Edisi Januari 2027/);
     assert.match(html, /Ikuti MBS di Facebook/);
@@ -50,13 +51,13 @@ test('admin drafts, previews, tests and queues an issue; worker sends within the
     await buletin.sendBatch(t.db, { send: async (m) => t.sent.push(m), base: 'https://ahli.contoh', dailyLimit: 10, gapMs: 0 });
     assert.equal(buletin.getIssue(t.db, id).status, 'sent');
     const toAli = t.sent.find((m) => m.to === 'ali@contoh.com');
-    assert.match(toAli.html, /Salam sejahtera Ali &lt;b&gt;/);
+    assert.match(toAli.html, /Salam Sejahtera Ali &lt;b&gt;/);
     assert.match(toAli.headers['List-Unsubscribe'], /\/buletin\/berhenti\//);
 
     // Sent issues are locked and have a web version without personal details.
     r = await fetch(`${t.base}/buletin/2027-01`);
     const web = await r.text();
-    assert.match(web, /Salam sejahtera ahli MBS/);
+    assert.match(web, /Salam Sejahtera ahli MBS/);
     assert.doesNotMatch(web, /mata<\/div>/);
   } finally { t.server.close(); }
 });

@@ -1451,7 +1451,8 @@ ${list.map((n) => `<tr><td>${esc(buletin.monthLabel(n.month))}</td><td>${esc(n.s
     const form = draft ? `<form class="card stack" method="post" action="/admin/buletin/${n.id}">
 <h2>Kandungan</h2>
 <label>Tajuk e-mel<input name="subject" maxlength="150" required value="${esc(n.subject)}"></label>
-<label>Kata aluan Setiausaha Agung<textarea name="intro" rows="9">${esc(n.intro)}</textarea><span class="hint">Baris kosong memulakan perenggan baru. Ucapan "Salam sejahtera (nama ahli)" ditambah secara automatik.</span></label>
+<label>Kata aluan Setiausaha Agung<textarea name="intro" rows="9">${esc(n.intro)}</textarea><span class="hint">Baris kosong memulakan perenggan baru. Ucapan "Assalamualaikum &amp; Salam Sejahtera (nama penuh ahli)," ditambah secara automatik.</span></label>
+<label>Penutup (selepas semua bahagian)<textarea name="outro" rows="6">${esc(o.outro || '')}</textarea></label>
 <label>Tandatangan<textarea name="signoff" rows="2">${esc(n.signoff)}</textarea></label>
 <fieldset><legend>Bahagian</legend>
 ${check('points', 'Mata Belia ahli (baki mata setiap penerima)', o.points)}
@@ -1460,7 +1461,9 @@ ${check('berita', 'Berita terkini dari beliaselangor.com', o.berita)}
 ${check('birthday', `Ucapan hari lahir kepada ahli yang lahir pada bulan ${esc(buletin.MONTHS[Number(n.month.slice(5)) - 1])} (${buletin.birthdayCount(db, n.month)} ahli, ikut tarikh lahir dalam MyKad)`, o.birthday)}
 ${check('festive', 'Salam perayaan bulan ini', o.festive)}
 <label>Ucapan perayaan<textarea name="festiveText" rows="3" placeholder="Tiada perayaan dalam senarai untuk bulan ini">${esc(o.festiveText || '')}</textarea><span class="hint">Diisi automatik daripada senarai cuti umum Selangor. Satu baris = satu ucapan.${perayaan.forMonth(n.month).length ? ` Bulan ini: ${esc(perayaan.forMonth(n.month).map((c) => `${c.name} (${Number(c.date.slice(8))} haribulan)`).join(', '))}.` : ''}</span></label>
-${check('recap', `Imbas kembali ${esc(buletin.monthLabel(buletin.addMonths(n.month, -1)))} (angka program, kehadiran, ahli baru)`, o.recap)}</fieldset>
+${check('recap', `Imbas kembali ${esc(buletin.monthLabel(buletin.addMonths(n.month, -1)))} (angka program, kehadiran, ahli baru)`, o.recap)}
+${check('recapSame', `Imbas kembali bulan terbitan sendiri (${esc(buletin.monthLabel(n.month))}), bukan bulan sebelumnya`, o.recapSame)}
+<label>Sorotan lain dalam Imbas kembali (satu baris setiap satu)<textarea name="recapExtra" rows="3">${esc(o.recapExtra || '')}</textarea></label></fieldset>
 <fieldset><legend>Berita yang dimasukkan</legend>
 ${(o.beritaItems || []).map((b, i) => `<label style="display:flex;gap:8px;font-weight:400;align-items:flex-start"><input type="checkbox" name="news" value="${i}"${b.hidden ? '' : ' checked'} style="margin-top:4px"><span>${esc(b.title)} <span class="muted small">· ${esc(new Date(b.date).toLocaleDateString('ms-MY'))}</span></span></label>`).join('') || '<p class="muted small" style="margin:0">Tiada berita dimuatkan.</p>'}
 <button class="secondary" formaction="/admin/buletin/${n.id}/berita" style="margin-top:8px">Muat semula berita terkini</button></fieldset>
@@ -1482,8 +1485,8 @@ ${(o.beritaItems || []).map((b, i) => `<label style="display:flex;gap:8px;font-w
   const bOpts = (n, body) => {
     const keep = new Set([].concat(body.news ?? []).map(String));
     return {
-      points: !!body.points, programs: !!body.programs, berita: !!body.berita, recap: !!body.recap,
-      birthday: !!body.birthday, festive: !!body.festive, festiveText: String(body.festiveText || '').slice(0, 1000),
+      points: !!body.points, programs: !!body.programs, berita: !!body.berita, recap: !!body.recap, recapSame: !!body.recapSame, recapExtra: String(body.recapExtra || '').slice(0, 1500),
+      outro: String(body.outro || '').slice(0, 3000), birthday: !!body.birthday, festive: !!body.festive, festiveText: String(body.festiveText || '').slice(0, 1000),
       beritaItems: (n.opts.beritaItems || []).map((b, i) => ({ ...b, hidden: !keep.has(String(i)) })),
     };
   };

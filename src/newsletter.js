@@ -31,8 +31,9 @@ function suggestedMonth(now = new Date()) {
   return myt.getUTCDate() > 15 ? addMonths(ym, 1) : ym;
 }
 
-const DEFAULT_SIGNOFF = 'Setiausaha Agung\nMajlis Belia Negeri Selangor';
-const defaultIntro = (ym) => `Assalamualaikum dan salam sejahtera.\n\nSelamat datang ke Buletin MBS edisi ${monthLabel(ym)}. Di dalam buletin ini anda akan menemui program yang dibuka untuk ahli bulan ini, berita terkini MBS dan ringkasan aktiviti bulan lalu.\n\nTeruskan menyertai program dan kumpul Mata Belia anda. Sebarang pertanyaan, balas sahaja e-mel ini.`;
+const DEFAULT_SIGNOFF = 'Ts. Ahmad Fahmi Adzha bin Mohd Nasarudin\nSetiausaha Agung\nMajlis Belia Negeri Selangor';
+const defaultIntro = (ym) => `Apa khabar? Buletin MBS edisi ${monthLabel(ym)} dah sampai!\n\nKali ini kami kongsikan program yang dibuka untuk ahli, berita terkini dan ringkasan aktiviti bulan lalu. Jom kita baca bersama-sama.`;
+const defaultOutro = () => `Kami menggalakkan anda membaca buletin ini untuk mengikuti perkembangan aktiviti, program dan peluang terkini MBS. Bersama-sama, kita terus memupuk kerjasama bermakna yang membuka pintu baharu kepada inovasi dan kecemerlangan belia Selangor.\n\nTerima kasih atas sokongan dan penglibatan berterusan anda.\n\nBelia Selangor Teguh & Mara Bersama`;
 
 // ---------- Data ----------
 
@@ -62,7 +63,7 @@ const recipientCount = (db) => db.prepare(`SELECT COUNT(*) AS n ${RECIPIENTS_SQL
 function createIssue(db, { month, createdBy, berita = [] }) {
   const r = db.prepare(`INSERT INTO newsletters (month, subject, intro, signoff, sections, created_by) VALUES (?,?,?,?,?,?)`)
     .run(month, `Buletin MBS · ${monthLabel(month)}`, defaultIntro(month), DEFAULT_SIGNOFF,
-      JSON.stringify({ programs: true, recap: true, berita: true, points: true, birthday: true, festive: perayaan.forMonth(month).length > 0, festiveText: perayaan.greetingText(month), beritaItems: berita }), createdBy ?? null);
+      JSON.stringify({ outro: defaultOutro(), programs: true, recap: true, berita: true, points: true, birthday: true, festive: perayaan.forMonth(month).length > 0, festiveText: perayaan.greetingText(month), beritaItems: berita }), createdBy ?? null);
   return Number(r.lastInsertRowid);
 }
 
@@ -84,9 +85,9 @@ function issuePrograms(db, month, now = new Date()) {
 }
 
 // The month before the issue, in numbers.
-function recap(db, month) {
-  const prev = addMonths(month, -1);
-  const a = monthStartIso(prev), b = monthStartIso(month);
+function recap(db, month, sameMonth = false) {
+  const prev = sameMonth ? month : addMonths(month, -1);
+  const a = monthStartIso(prev), b = monthStartIso(addMonths(prev, 1));
   const held = db.prepare(`SELECT p.id, p.title, p.audience,
       (SELECT COUNT(*) FROM registrations r WHERE r.program_id = p.id AND r.status = 'attended') AS attended
     FROM programs p WHERE p.status IN ('published','closed') AND p.starts_at >= ? AND p.starts_at < ? ORDER BY p.starts_at`).all(a, b);
@@ -141,14 +142,14 @@ function render(db, issue, { base, now = new Date() }) {
   const o = issue.opts || {};
   const label = monthLabel(issue.month);
   const programs = o.programs ? issuePrograms(db, issue.month, now) : [];
-  const rc = o.recap ? recap(db, issue.month) : null;
+  const extraLines = String(o.recapExtra || '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 8);
+  const rc = o.recap ? recap(db, issue.month, !!o.recapSame) : null;
   const berita = o.berita ? (o.beritaItems || []).filter((b) => !b.hidden) : [];
   const link = (p) => `${base}${p.short_code ? `/p/${p.short_code}` : `/program/${p.slug}`}`;
   const rows = [];
 
   rows.push(`<tr><td style="padding:28px 32px 6px;font-size:16px;line-height:1.6;color:${C.ink}">
-<p style="margin:0 0 14px;font-weight:700">Salam sejahtera {{NAMA}},</p>${para(issue.intro)}
-<p style="margin:18px 0 0;font-weight:700">${esc(issue.signoff || '').replace(/\n/g, '<br>')}</p></td></tr>`);
+<p style="margin:0 0 14px;font-weight:700">Assalamualaikum &amp; Salam Sejahtera {{NAMA}},</p>${para(issue.intro)}</td></tr>`);
 
   // Birthday wish: kept only in e-mails to members born in the issue month (see personalise()).
   if (o.birthday) rows.push(`<!--lahir--><tr><td class="px" style="padding:18px 32px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${C.yellow};border-radius:14px"><tr>
@@ -184,7 +185,7 @@ ${b.img ? `<td class="st" width="150" valign="top" style="padding:0 14px 0 0"><a
 
   // Always invite members to follow the MBS Facebook page (person 2026-12-21: no posts, keep the button).
   rows.push(`<tr><td class="px" style="padding:26px 32px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${C.soft};border:1px solid ${C.line};border-radius:14px"><tr>
-<td class="sb" style="padding:16px 20px;font-size:15px;color:${C.ink}"><b>Jom ikuti Majlis Belia Selangor</b><div style="font-size:13px;color:${C.muted}">Berita, gambar dan pengumuman program terkini.</div></td>
+<td class="sb" style="padding:16px 20px;font-size:15px;color:${C.ink}"><b>Jom ikuti perkembangan MBS</b><div style="font-size:13px;color:${C.muted}">Berita, gambar dan pengumuman program terkini.</div></td>
 <td class="sb" style="padding:16px 20px;white-space:nowrap" align="right">${button('https://www.facebook.com/majlisbeliaselangor', 'Ikuti MBS di Facebook')}</td></tr></table></td></tr>`);
 
   if (rc) {
@@ -192,8 +193,12 @@ ${b.img ? `<td class="st" width="150" valign="top" style="padding:0 14px 0 0"><a
     rows.push(heading(['Imbas kembali', `Sepanjang ${rc.label}`]));
     rows.push(`<tr><td style="padding:6px 32px"><table role="presentation" width="100%" cellspacing="6" cellpadding="0"><tr>
 ${stat(rc.programs, 'program')}${stat(rc.attended, 'kehadiran')}${stat(`+${rc.newMembers}`, 'ahli baru')}</tr></table>
-<p style="font-size:14px;color:${C.muted};margin:8px 0 0">Kini ${rc.totalMembers} ahli berdaftar di Portal Ahli MBS.${rc.highlights.length ? ` Antara program: ${esc(rc.highlights.map((p) => p.title).join(', '))}.` : ''}</p></td></tr>`);
+<p style="font-size:14px;color:${C.muted};margin:8px 0 0">Kini ${rc.totalMembers} ahli berdaftar di Portal Ahli MBS.${rc.highlights.length ? ` Antara program: ${esc(rc.highlights.map((p) => p.title).join(', '))}.` : ''}</p>${extraLines.length ? `<p style="font-size:14px;font-weight:700;color:${C.ink};margin:14px 0 4px">Sorotan lain</p><ul style="margin:0;padding-left:20px;font-size:15px;line-height:1.6;color:${C.ink}">${extraLines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}</td></tr>`);
   }
+
+  // Closing note and signature after the last section.
+  rows.push(`<tr><td class="px" style="padding:26px 32px 0;font-size:16px;line-height:1.6;color:${C.ink}">${para(o.outro)}
+<p style="margin:18px 0 0;font-weight:700">${esc(issue.signoff || '').replace(/\n/g, '<br>')}</p></td></tr>`);
 
   const html = `<!DOCTYPE html><html lang="ms"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(issue.subject)}</title>
 <style>@media only screen and (max-width:520px){.st{display:block!important;width:100%!important;padding:12px 12px 0!important}.st img{width:100%!important;max-width:320px!important;height:auto!important}.sb{display:block!important;width:auto!important}.px{padding-left:18px!important;padding-right:18px!important}}</style></head>
@@ -215,7 +220,7 @@ Majlis Belia Negeri Selangor · <a href="https://beliaselangor.com" style="color
 <a href="{{BERHENTI}}" style="color:${C.muted}">Berhenti melanggan buletin</a></div></td></tr>
 </table></td></tr></table></body></html>`;
 
-  const t = [`Salam sejahtera {{NAMA}},`, '', String(issue.intro || '').trim(), '', String(issue.signoff || '').trim(), ''];
+  const t = [`Assalamualaikum & Salam Sejahtera {{NAMA}},`, '', String(issue.intro || '').trim(), ''];
   if (o.birthday) t.push('<!--lahir-->SELAMAT HARI LAHIR, {{NAMA}}! Seluruh warga MBS mendoakan anda sihat, gembira dan terus maju.<!--/lahir-->');
   if (o.festive && String(o.festiveText || '').trim()) t.push('SALAM PERAYAAN', String(o.festiveText).trim(), '');
   if (o.points) t.push('MATA BELIA ANDA: {{MATA}} mata', `${base}/akaun`, '');
@@ -228,6 +233,8 @@ Majlis Belia Negeri Selangor · <a href="https://beliaselangor.com" style="color
   if (berita.length) { t.push('BERITA TERKINI'); berita.forEach((b) => t.push(`- ${b.title} ${b.link}`)); t.push(''); }
   t.push('Ikuti MBS di Facebook: https://www.facebook.com/majlisbeliaselangor', '');
   if (rc) t.push(`SEPANJANG ${rc.label.toUpperCase()}: ${rc.programs} program, ${rc.attended} kehadiran, ${rc.newMembers} ahli baru. Kini ${rc.totalMembers} ahli berdaftar.`, '');
+  if (rc && extraLines.length) t.push('Sorotan lain:', ...extraLines.map((l) => `- ${l}`), '');
+  t.push(String(o.outro || '').trim(), '', String(issue.signoff || '').trim(), '');
   t.push('--', 'Majlis Belia Negeri Selangor · https://beliaselangor.com', 'Versi web: {{WEB}}', 'Berhenti melanggan: {{BERHENTI}}');
   return { html, text: t.join('\n') };
 }
