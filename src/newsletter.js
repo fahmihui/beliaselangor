@@ -32,7 +32,7 @@ function suggestedMonth(now = new Date()) {
 }
 
 const DEFAULT_SIGNOFF = 'Ts. Ahmad Fahmi Adzha bin Mohd Nasarudin\nSetiausaha Agung\nMajlis Belia Negeri Selangor';
-const defaultIntro = (ym) => `Dengan penuh rasa teruja, kami menjemput anda membaca Buletin Bulanan Majlis Belia Negeri Selangor (MBS) edisi ${monthLabel(ym)}.\n\nEdisi kali ini memuatkan program yang dibuka kepada ahli, berita dan sorotan terkini serta ringkasan aktiviti bulan lalu, sebagai bukti komitmen kami merapatkan belia, badan gabungan dan masyarakat di seluruh Selangor.`;
+const defaultIntro = (ym) => `Apa khabar? Buletin MBS edisi ${monthLabel(ym)} dah sampai!\n\nKali ini kami kongsikan program yang dibuka untuk ahli, berita terkini dan ringkasan aktiviti bulan lalu. Jom kita baca bersama-sama.`;
 const defaultOutro = () => `Kami menggalakkan anda membaca buletin ini untuk mengikuti perkembangan aktiviti, program dan peluang terkini MBS. Bersama-sama, kita terus memupuk kerjasama bermakna yang membuka pintu baharu kepada inovasi dan kecemerlangan belia Selangor.\n\nTerima kasih atas sokongan dan penglibatan berterusan anda.\n\nBelia Selangor Teguh & Mara Bersama`;
 
 // ---------- Data ----------
@@ -184,7 +184,7 @@ ${b.img ? `<td class="st" width="150" valign="top" style="padding:0 14px 0 0"><a
 
   // Always invite members to follow the MBS Facebook page (person 2026-12-21: no posts, keep the button).
   rows.push(`<tr><td class="px" style="padding:26px 32px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${C.soft};border:1px solid ${C.line};border-radius:14px"><tr>
-<td class="sb" style="padding:16px 20px;font-size:15px;color:${C.ink}"><b>Jom ikuti Majlis Belia Selangor</b><div style="font-size:13px;color:${C.muted}">Berita, gambar dan pengumuman program terkini.</div></td>
+<td class="sb" style="padding:16px 20px;font-size:15px;color:${C.ink}"><b>Jom ikuti perkembangan MBS</b><div style="font-size:13px;color:${C.muted}">Berita, gambar dan pengumuman program terkini.</div></td>
 <td class="sb" style="padding:16px 20px;white-space:nowrap" align="right">${button('https://www.facebook.com/majlisbeliaselangor', 'Ikuti MBS di Facebook')}</td></tr></table></td></tr>`);
 
   if (rc) {
