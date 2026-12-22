@@ -36,10 +36,12 @@ test('admin drafts, previews, tests and queues an issue; worker sends within the
     assert.match(html, /Edisi Januari 2027/);
     assert.match(html, /Ikuti MBS di Facebook/);
 
-    r = await fetch(`${t.base}/admin/buletin/${id}/ujian`, form({}, h));
+    r = await fetch(`${t.base}/admin/buletin/${id}/ujian`, form({ to: 'sua@beliaselangor.com' }, h));
     assert.equal(t.sent.length, 1);
     assert.match(t.sent[0].subject, /^\[UJIAN\]/);
-    assert.equal(t.sent[0].to, 'admin@contoh.com');
+    assert.equal(t.sent[0].to, 'sua@beliaselangor.com');
+    await fetch(`${t.base}/admin/buletin/${id}/ujian`, form({ to: 'bukan-emel' }, h));
+    assert.equal(t.sent.length, 1);
 
     r = await fetch(`${t.base}/admin/buletin/${id}/hantar`, form({}, h));
     assert.equal(buletin.getIssue(t.db, id).status, 'sending');
