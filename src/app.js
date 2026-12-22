@@ -1451,7 +1451,8 @@ ${list.map((n) => `<tr><td>${esc(buletin.monthLabel(n.month))}</td><td>${esc(n.s
     const form = draft ? `<form class="card stack" method="post" action="/admin/buletin/${n.id}">
 <h2>Kandungan</h2>
 <label>Tajuk e-mel<input name="subject" maxlength="150" required value="${esc(n.subject)}"></label>
-<label>Kata aluan Setiausaha Agung<textarea name="intro" rows="9">${esc(n.intro)}</textarea><span class="hint">Baris kosong memulakan perenggan baru. Ucapan "Salam sejahtera (nama ahli)" ditambah secara automatik.</span></label>
+<label>Kata aluan Setiausaha Agung<textarea name="intro" rows="9">${esc(n.intro)}</textarea><span class="hint">Baris kosong memulakan perenggan baru. Ucapan "Assalamualaikum &amp; Salam Sejahtera (nama penuh ahli)," ditambah secara automatik.</span></label>
+<label>Penutup (selepas semua bahagian)<textarea name="outro" rows="6">${esc(o.outro || '')}</textarea></label>
 <label>Tandatangan<textarea name="signoff" rows="2">${esc(n.signoff)}</textarea></label>
 <fieldset><legend>Bahagian</legend>
 ${check('points', 'Mata Belia ahli (baki mata setiap penerima)', o.points)}
@@ -1483,7 +1484,7 @@ ${(o.beritaItems || []).map((b, i) => `<label style="display:flex;gap:8px;font-w
     const keep = new Set([].concat(body.news ?? []).map(String));
     return {
       points: !!body.points, programs: !!body.programs, berita: !!body.berita, recap: !!body.recap,
-      birthday: !!body.birthday, festive: !!body.festive, festiveText: String(body.festiveText || '').slice(0, 1000),
+      outro: String(body.outro || '').slice(0, 3000), birthday: !!body.birthday, festive: !!body.festive, festiveText: String(body.festiveText || '').slice(0, 1000),
       beritaItems: (n.opts.beritaItems || []).map((b, i) => ({ ...b, hidden: !keep.has(String(i)) })),
     };
   };

@@ -31,8 +31,9 @@ function suggestedMonth(now = new Date()) {
   return myt.getUTCDate() > 15 ? addMonths(ym, 1) : ym;
 }
 
-const DEFAULT_SIGNOFF = 'Setiausaha Agung\nMajlis Belia Negeri Selangor';
-const defaultIntro = (ym) => `Assalamualaikum dan salam sejahtera.\n\nSelamat datang ke Buletin MBS edisi ${monthLabel(ym)}. Di dalam buletin ini anda akan menemui program yang dibuka untuk ahli bulan ini, berita terkini MBS dan ringkasan aktiviti bulan lalu.\n\nTeruskan menyertai program dan kumpul Mata Belia anda. Sebarang pertanyaan, balas sahaja e-mel ini.`;
+const DEFAULT_SIGNOFF = 'Ts. Ahmad Fahmi Adzha bin Mohd Nasarudin\nSetiausaha Agung\nMajlis Belia Negeri Selangor';
+const defaultIntro = (ym) => `Dengan penuh rasa teruja, kami menjemput anda membaca Buletin Bulanan Majlis Belia Negeri Selangor (MBS) edisi ${monthLabel(ym)}.\n\nEdisi kali ini memuatkan program yang dibuka kepada ahli, berita dan sorotan terkini serta ringkasan aktiviti bulan lalu, sebagai bukti komitmen kami merapatkan belia, badan gabungan dan masyarakat di seluruh Selangor.`;
+const defaultOutro = () => `Kami menggalakkan anda membaca buletin ini untuk mengikuti perkembangan aktiviti, program dan peluang terkini MBS. Bersama-sama, kita terus memupuk kerjasama bermakna yang membuka pintu baharu kepada inovasi dan kecemerlangan belia Selangor.\n\nTerima kasih atas sokongan dan penglibatan berterusan anda.\n\nBelia Selangor Teguh & Mara Bersama`;
 
 // ---------- Data ----------
 
@@ -62,7 +63,7 @@ const recipientCount = (db) => db.prepare(`SELECT COUNT(*) AS n ${RECIPIENTS_SQL
 function createIssue(db, { month, createdBy, berita = [] }) {
   const r = db.prepare(`INSERT INTO newsletters (month, subject, intro, signoff, sections, created_by) VALUES (?,?,?,?,?,?)`)
     .run(month, `Buletin MBS · ${monthLabel(month)}`, defaultIntro(month), DEFAULT_SIGNOFF,
-      JSON.stringify({ programs: true, recap: true, berita: true, points: true, birthday: true, festive: perayaan.forMonth(month).length > 0, festiveText: perayaan.greetingText(month), beritaItems: berita }), createdBy ?? null);
+      JSON.stringify({ outro: defaultOutro(), programs: true, recap: true, berita: true, points: true, birthday: true, festive: perayaan.forMonth(month).length > 0, festiveText: perayaan.greetingText(month), beritaItems: berita }), createdBy ?? null);
   return Number(r.lastInsertRowid);
 }
 
@@ -147,8 +148,7 @@ function render(db, issue, { base, now = new Date() }) {
   const rows = [];
 
   rows.push(`<tr><td style="padding:28px 32px 6px;font-size:16px;line-height:1.6;color:${C.ink}">
-<p style="margin:0 0 14px;font-weight:700">Salam sejahtera {{NAMA}},</p>${para(issue.intro)}
-<p style="margin:18px 0 0;font-weight:700">${esc(issue.signoff || '').replace(/\n/g, '<br>')}</p></td></tr>`);
+<p style="margin:0 0 14px;font-weight:700">Assalamualaikum &amp; Salam Sejahtera {{NAMA}},</p>${para(issue.intro)}</td></tr>`);
 
   // Birthday wish: kept only in e-mails to members born in the issue month (see personalise()).
   if (o.birthday) rows.push(`<!--lahir--><tr><td class="px" style="padding:18px 32px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${C.yellow};border-radius:14px"><tr>
@@ -195,6 +195,10 @@ ${stat(rc.programs, 'program')}${stat(rc.attended, 'kehadiran')}${stat(`+${rc.ne
 <p style="font-size:14px;color:${C.muted};margin:8px 0 0">Kini ${rc.totalMembers} ahli berdaftar di Portal Ahli MBS.${rc.highlights.length ? ` Antara program: ${esc(rc.highlights.map((p) => p.title).join(', '))}.` : ''}</p></td></tr>`);
   }
 
+  // Closing note and signature after the last section.
+  rows.push(`<tr><td class="px" style="padding:26px 32px 0;font-size:16px;line-height:1.6;color:${C.ink}">${para(o.outro)}
+<p style="margin:18px 0 0;font-weight:700">${esc(issue.signoff || '').replace(/\n/g, '<br>')}</p></td></tr>`);
+
   const html = `<!DOCTYPE html><html lang="ms"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(issue.subject)}</title>
 <style>@media only screen and (max-width:520px){.st{display:block!important;width:100%!important;padding:12px 12px 0!important}.st img{width:100%!important;max-width:320px!important;height:auto!important}.sb{display:block!important;width:auto!important}.px{padding-left:18px!important;padding-right:18px!important}}</style></head>
 <body style="margin:0;padding:0;background:#f6efe9;font-family:Figtree,Segoe UI,Helvetica,Arial,sans-serif">
@@ -215,7 +219,7 @@ Majlis Belia Negeri Selangor · <a href="https://beliaselangor.com" style="color
 <a href="{{BERHENTI}}" style="color:${C.muted}">Berhenti melanggan buletin</a></div></td></tr>
 </table></td></tr></table></body></html>`;
 
-  const t = [`Salam sejahtera {{NAMA}},`, '', String(issue.intro || '').trim(), '', String(issue.signoff || '').trim(), ''];
+  const t = [`Assalamualaikum & Salam Sejahtera {{NAMA}},`, '', String(issue.intro || '').trim(), ''];
   if (o.birthday) t.push('<!--lahir-->SELAMAT HARI LAHIR, {{NAMA}}! Seluruh warga MBS mendoakan anda sihat, gembira dan terus maju.<!--/lahir-->');
   if (o.festive && String(o.festiveText || '').trim()) t.push('SALAM PERAYAAN', String(o.festiveText).trim(), '');
   if (o.points) t.push('MATA BELIA ANDA: {{MATA}} mata', `${base}/akaun`, '');
@@ -228,6 +232,7 @@ Majlis Belia Negeri Selangor · <a href="https://beliaselangor.com" style="color
   if (berita.length) { t.push('BERITA TERKINI'); berita.forEach((b) => t.push(`- ${b.title} ${b.link}`)); t.push(''); }
   t.push('Ikuti MBS di Facebook: https://www.facebook.com/majlisbeliaselangor', '');
   if (rc) t.push(`SEPANJANG ${rc.label.toUpperCase()}: ${rc.programs} program, ${rc.attended} kehadiran, ${rc.newMembers} ahli baru. Kini ${rc.totalMembers} ahli berdaftar.`, '');
+  t.push(String(o.outro || '').trim(), '', String(issue.signoff || '').trim(), '');
   t.push('--', 'Majlis Belia Negeri Selangor · https://beliaselangor.com', 'Versi web: {{WEB}}', 'Berhenti melanggan: {{BERHENTI}}');
   return { html, text: t.join('\n') };
 }
