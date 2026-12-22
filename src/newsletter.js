@@ -85,9 +85,9 @@ function issuePrograms(db, month, now = new Date()) {
 }
 
 // The month before the issue, in numbers.
-function recap(db, month) {
-  const prev = addMonths(month, -1);
-  const a = monthStartIso(prev), b = monthStartIso(month);
+function recap(db, month, sameMonth = false) {
+  const prev = sameMonth ? month : addMonths(month, -1);
+  const a = monthStartIso(prev), b = monthStartIso(addMonths(prev, 1));
   const held = db.prepare(`SELECT p.id, p.title, p.audience,
       (SELECT COUNT(*) FROM registrations r WHERE r.program_id = p.id AND r.status = 'attended') AS attended
     FROM programs p WHERE p.status IN ('published','closed') AND p.starts_at >= ? AND p.starts_at < ? ORDER BY p.starts_at`).all(a, b);
@@ -142,7 +142,7 @@ function render(db, issue, { base, now = new Date() }) {
   const o = issue.opts || {};
   const label = monthLabel(issue.month);
   const programs = o.programs ? issuePrograms(db, issue.month, now) : [];
-  const rc = o.recap ? recap(db, issue.month) : null;
+  const rc = o.recap ? recap(db, issue.month, !!o.recapSame) : null;
   const berita = o.berita ? (o.beritaItems || []).filter((b) => !b.hidden) : [];
   const link = (p) => `${base}${p.short_code ? `/p/${p.short_code}` : `/program/${p.slug}`}`;
   const rows = [];
