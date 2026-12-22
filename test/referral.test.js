@@ -88,14 +88,14 @@ test('introducer is locked once saved; self, mutual and newer-member referrals r
   assert.equal(members.getProfile(db, d).referral_source, 'media-sosial');
 });
 
-test('sign-up award is capped per month; deleting the new member keeps the ledger', () => {
+test('sign-up award has no monthly limit; deleting the new member keeps the ledger', () => {
   const db = openDb(':memory:');
   const a = introducer(db);
-  for (let i = 0; i < referral.RATES.signupMonthlyCap + 2; i++) signup(db, `n${i}@x.my`, { referral_source: 'ahli', referral_username: 'aiman.mbs' });
-  assert.equal(balance(db, a), P24 * referral.RATES.signupMonthlyCap);
+  for (let i = 0; i < 25; i++) signup(db, `n${i}@x.my`, { referral_source: 'ahli', referral_username: 'aiman.mbs' });
+  assert.equal(balance(db, a), P24 * 25);
   const n0 = db.prepare("SELECT id FROM members WHERE email = 'n0@x.my'").get().id;
   members.deleteAccount(db, n0);
-  assert.equal(balance(db, a), P24 * referral.RATES.signupMonthlyCap);
+  assert.equal(balance(db, a), P24 * 25);
   assert.equal(members.exportData(db, a).akaun.diperkenalkan_oleh.sumber, 'Media sosial');
 });
 
