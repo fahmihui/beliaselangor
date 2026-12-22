@@ -142,6 +142,7 @@ function render(db, issue, { base, now = new Date() }) {
   const o = issue.opts || {};
   const label = monthLabel(issue.month);
   const programs = o.programs ? issuePrograms(db, issue.month, now) : [];
+  const extraLines = String(o.recapExtra || '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 8);
   const rc = o.recap ? recap(db, issue.month, !!o.recapSame) : null;
   const berita = o.berita ? (o.beritaItems || []).filter((b) => !b.hidden) : [];
   const link = (p) => `${base}${p.short_code ? `/p/${p.short_code}` : `/program/${p.slug}`}`;
@@ -192,7 +193,7 @@ ${b.img ? `<td class="st" width="150" valign="top" style="padding:0 14px 0 0"><a
     rows.push(heading(['Imbas kembali', `Sepanjang ${rc.label}`]));
     rows.push(`<tr><td style="padding:6px 32px"><table role="presentation" width="100%" cellspacing="6" cellpadding="0"><tr>
 ${stat(rc.programs, 'program')}${stat(rc.attended, 'kehadiran')}${stat(`+${rc.newMembers}`, 'ahli baru')}</tr></table>
-<p style="font-size:14px;color:${C.muted};margin:8px 0 0">Kini ${rc.totalMembers} ahli berdaftar di Portal Ahli MBS.${rc.highlights.length ? ` Antara program: ${esc(rc.highlights.map((p) => p.title).join(', '))}.` : ''}</p></td></tr>`);
+<p style="font-size:14px;color:${C.muted};margin:8px 0 0">Kini ${rc.totalMembers} ahli berdaftar di Portal Ahli MBS.${rc.highlights.length ? ` Antara program: ${esc(rc.highlights.map((p) => p.title).join(', '))}.` : ''}</p>${extraLines.length ? `<p style="font-size:14px;font-weight:700;color:${C.ink};margin:14px 0 4px">Sorotan lain</p><ul style="margin:0;padding-left:20px;font-size:15px;line-height:1.6;color:${C.ink}">${extraLines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}</td></tr>`);
   }
 
   // Closing note and signature after the last section.
@@ -232,6 +233,7 @@ Majlis Belia Negeri Selangor · <a href="https://beliaselangor.com" style="color
   if (berita.length) { t.push('BERITA TERKINI'); berita.forEach((b) => t.push(`- ${b.title} ${b.link}`)); t.push(''); }
   t.push('Ikuti MBS di Facebook: https://www.facebook.com/majlisbeliaselangor', '');
   if (rc) t.push(`SEPANJANG ${rc.label.toUpperCase()}: ${rc.programs} program, ${rc.attended} kehadiran, ${rc.newMembers} ahli baru. Kini ${rc.totalMembers} ahli berdaftar.`, '');
+  if (rc && extraLines.length) t.push('Sorotan lain:', ...extraLines.map((l) => `- ${l}`), '');
   t.push(String(o.outro || '').trim(), '', String(issue.signoff || '').trim(), '');
   t.push('--', 'Majlis Belia Negeri Selangor · https://beliaselangor.com', 'Versi web: {{WEB}}', 'Berhenti melanggan: {{BERHENTI}}');
   return { html, text: t.join('\n') };
