@@ -116,3 +116,16 @@ test('points by the new member\'s age: 15-17 = 5, 18-20 = 4, 21-24 = 3, 25-30 = 
   }
   assert.match(svc.pointsHistory(db, a)[0].reason, /\(18 tahun\)/);
 });
+
+test('payMissing pays introductions left unpaid by the old cap, once', () => {
+  const db = openDb(':memory:');
+  const a = introducer(db);
+  for (let i = 0; i < 12; i++) signup(db, `m${i}@x.my`, { referral_source: 'ahli', referral_username: 'aiman.mbs' });
+  // As the old cap left it: the last two were never paid.
+  db.prepare("DELETE FROM points_ledger WHERE id IN (SELECT id FROM points_ledger WHERE source_type = 'referral_signup' ORDER BY id DESC LIMIT 2)").run();
+  assert.equal(balance(db, a), P24 * 10);
+  assert.equal(referral.payMissing(db), 2);
+  assert.equal(balance(db, a), P24 * 12);
+  assert.equal(referral.payMissing(db), 0);
+  assert.equal(balance(db, a), P24 * 12);
+});

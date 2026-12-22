@@ -90,6 +90,18 @@ function onProfileSaved(db, memberId) {
   if (pts > 0) award(db, m.referrer_id, pts, `Perkenal ahli baru (${age} tahun): ${m.name}`, 'referral_signup', m.id);
 }
 
+// Pays introducers for new members still unpaid, such as those above the old
+// cap of 10 a month. Runs at startup; the ledger's unique source row means
+// nobody is paid twice. Returns how many introductions were paid.
+function payMissing(db) {
+  const paid = () => db.prepare("SELECT COUNT(*) AS n FROM points_ledger WHERE source_type = 'referral_signup'").get().n;
+  const before = paid();
+  const ids = db.prepare(`SELECT id FROM members WHERE referrer_id IS NOT NULL AND deleted_at IS NULL
+    AND CAST(id AS TEXT) NOT IN (SELECT source_id FROM points_ledger WHERE source_type = 'referral_signup') ORDER BY id`).all();
+  for (const { id } of ids) onProfileSaved(db, id);
+  return paid() - before;
+}
+
 // For the member's account page.
 function introducedBy(db, memberId) {
   return db.prepare(`SELECT r.username, r.name FROM members m JOIN members r ON r.id = m.referrer_id WHERE m.id = ?`).get(memberId) || null;
@@ -114,4 +126,4 @@ function stats(db) {
   };
 }
 
-module.exports = { AGE_BANDS, pointsForAge, bandText, SOURCES, DETAIL_PROMPT, sourceName, parseReferral, onProfileSaved, introducedBy, myReferrals, stats };
+module.exports = { AGE_BANDS, pointsForAge, bandText, SOURCES, DETAIL_PROMPT, sourceName, parseReferral, onProfileSaved, payMissing, introducedBy, myReferrals, stats };
