@@ -11,6 +11,8 @@ if (made === 'reset') console.log(`Admin password for ${process.env.ADMIN_EMAIL}
 else if (made) console.log(`Created admin account ${process.env.ADMIN_EMAIL}`);
 const toppedUp = require('./referral').payMissing(db);
 if (toppedUp) console.log(`[perkenalan] paid ${toppedUp} introductions that had no points yet`);
+const cleaned = require('./members').cleanDeletedAccounts(db);
+if (cleaned) console.log(`[privasi] erased leftover personal data of ${cleaned} deleted account(s)`);
 const notify = require('./notify');
 const buletin = require('./newsletter');
 // Buletin Bulanan queue: sends within the sua@ mailbox's daily limit, every 10 minutes.

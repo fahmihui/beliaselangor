@@ -227,10 +227,40 @@ function exportData(db, memberId) {
   };
 }
 
+// Personal data that lives outside the members row: forum topic titles (and the
+// points reasons that quote them), the introducer's points reason (it holds the
+// new member's name and age), newsletter e-mail addresses and password reset
+// IPs. Rows, points and counts stay. Safe to run again. email: the address
+// before it was erased, to catch test newsletters. Returns rows changed.
+const TOPIC_REMOVED = 'Topik dipadam';
+const REFERRAL_REMOVED = 'Perkenal ahli baru (akaun dipadam)';
+function eraseTraces(db, memberId, email = null) {
+  let n = 0;
+  const run = (sql, ...args) => { n += Number(db.prepare(sql).run(...args).changes); };
+  run(`UPDATE points_ledger SET reason = ? WHERE reason != ?
+    AND source_type IN ('forum_topic','forum_active','forum_topic_reversal','forum_active_reversal')
+    AND source_id IN (SELECT CAST(id AS TEXT) FROM forum_threads WHERE member_id = ?)`, TOPIC_REMOVED, TOPIC_REMOVED, memberId);
+  run('UPDATE forum_threads SET title = ? WHERE member_id = ? AND title != ?', TOPIC_REMOVED, memberId, TOPIC_REMOVED);
+  run(`UPDATE points_ledger SET reason = ? WHERE source_type = 'referral_signup' AND source_id = ? AND reason != ?`,
+    REFERRAL_REMOVED, String(memberId), REFERRAL_REMOVED);
+  run(`UPDATE newsletter_sends SET email = '', error = NULL
+    WHERE (member_id = ? OR email = ? COLLATE NOCASE) AND (email != '' OR error IS NOT NULL)`, memberId, email);
+  run('DELETE FROM password_resets WHERE member_id = ?', memberId);
+  return n;
+}
+
+// Accounts deleted before eraseTraces existed. Runs at startup; does nothing
+// once they are clean. Returns how many accounts still had something to erase.
+function cleanDeletedAccounts(db) {
+  return tx(db, () => db.prepare('SELECT id FROM members WHERE deleted_at IS NOT NULL').all()
+    .filter(({ id }) => eraseTraces(db, id) > 0).length);
+}
+
 // PDPA right to withdraw: erase personal data but keep anonymous rows so
 // program attendance numbers and the points ledger still add up.
 function deleteAccount(db, memberId) {
   tx(db, () => {
+    const { email } = db.prepare('SELECT email FROM members WHERE id = ?').get(memberId);
     db.prepare(`UPDATE members SET name = 'Ahli dipadam', email = ?, phone = NULL, password_hash = '!', username = NULL, avatar = NULL, has_position = NULL,
       ic_enc = NULL, ic_hash = NULL, ic_last4 = NULL, birth_date = NULL, gender = NULL,
       affiliate_other = NULL, referral_detail = NULL, institution = NULL, field_of_study = NULL, education_level = NULL,
@@ -241,6 +271,7 @@ function deleteAccount(db, memberId) {
     db.prepare('DELETE FROM sessions WHERE member_id = ?').run(memberId);
     // Forum posts are their own words: take them down with the account.
     db.prepare(`UPDATE forum_posts SET status = 'removed', mod_by = 'deleted', body = '' WHERE member_id = ?`).run(memberId);
+    eraseTraces(db, memberId, email);
   });
 }
 
@@ -354,5 +385,5 @@ function recommendedPrograms(db, memberId, { limit = 6, nowIso = new Date().toIS
 
 module.exports = {
   CONSENT_VERSION, MBS_NAME, referenceData, parseProfile, parsePositions, parseUsername, memberPositions, positionsText, writeProfile, updateProfile, getProfile, isProfileComplete,
-  MBS_POSITION_SQL, VISIBLE_SQL, exportData, deleteAccount, listMembers, membershipStats, programInterests, setProgramInterests, matchingMemberCount, recommendedPrograms,
+  MBS_POSITION_SQL, VISIBLE_SQL, exportData, deleteAccount, cleanDeletedAccounts, listMembers, membershipStats, programInterests, setProgramInterests, matchingMemberCount, recommendedPrograms,
 };
