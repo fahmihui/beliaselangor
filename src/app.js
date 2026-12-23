@@ -1477,6 +1477,8 @@ ${check('programs', `Program ${esc(buletin.monthLabel(n.month))} (Kategori Umum 
 ${check('berita', 'Berita terkini dari beliaselangor.com', o.berita)}
 ${check('birthday', `Ucapan hari lahir kepada ahli yang lahir pada bulan ${esc(buletin.MONTHS[Number(n.month.slice(5)) - 1])} (${buletin.birthdayCount(db, n.month)} ahli, ikut tarikh lahir dalam MyKad)`, o.birthday)}
 ${check('festive', 'Salam perayaan bulan ini', o.festive)}
+<label>Poster (nama fail dalam public/img-buletin, pilihan)<input name="poster" value="${esc(o.poster || '')}" maxlength="80" placeholder="cth. natal-2026.jpg"></label>
+<label>Teks alternatif poster<input name="posterAlt" value="${esc(o.posterAlt || '')}" maxlength="120" placeholder="cth. Poster Selamat Hari Natal MBS"></label>
 <label>Ucapan perayaan<textarea name="festiveText" rows="3" placeholder="Tiada perayaan dalam senarai untuk bulan ini">${esc(o.festiveText || '')}</textarea><span class="hint">Diisi automatik daripada senarai cuti umum Selangor. Satu baris = satu ucapan.${perayaan.forMonth(n.month).length ? ` Bulan ini: ${esc(perayaan.forMonth(n.month).map((c) => `${c.name} (${Number(c.date.slice(8))} haribulan)`).join(', '))}.` : ''}</span></label>
 ${check('recap', `Imbas kembali ${esc(buletin.monthLabel(buletin.addMonths(n.month, -1)))} (angka program, kehadiran, ahli baru)`, o.recap)}
 ${check('recapSame', `Imbas kembali bulan terbitan sendiri (${esc(buletin.monthLabel(n.month))}), bukan bulan sebelumnya`, o.recapSame)}
@@ -1503,7 +1505,7 @@ ${(o.beritaItems || []).map((b, i) => `<label style="display:flex;gap:8px;font-w
     const keep = new Set([].concat(body.news ?? []).map(String));
     return {
       points: !!body.points, rules2027: !!body.rules2027, programs: !!body.programs, berita: !!body.berita, recap: !!body.recap, recapSame: !!body.recapSame, recapExtra: String(body.recapExtra || '').slice(0, 1500),
-      outro: String(body.outro || '').slice(0, 3000), birthday: !!body.birthday, festive: !!body.festive, festiveText: String(body.festiveText || '').slice(0, 1000),
+      outro: String(body.outro || '').slice(0, 3000), birthday: !!body.birthday, festive: !!body.festive, poster: String(body.poster || '').trim().slice(0, 80), posterAlt: String(body.posterAlt || '').trim().slice(0, 120), festiveText: String(body.festiveText || '').slice(0, 1000),
       beritaItems: (n.opts.beritaItems || []).map((b, i) => ({ ...b, hidden: !keep.has(String(i)) })),
     };
   };
