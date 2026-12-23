@@ -6,6 +6,9 @@ const svc = require('./programs');
 const board = require('./leaderboard');
 
 const SITE = (process.env.MAIN_SITE_URL || 'https://beliaselangor.com').replace(/\/+$/, '');
+// Article on the main site that explains how Mata Belia are counted. Its rates
+// are typed in by hand: update it when src/points-rules.js or referral.js change.
+const POINTS_GUIDE = `${SITE}/berita/cara-mata-belia-dikira/`;
 
 // ---------- Program terkini (already held) ----------
 // Published programs that have ended, newest first, that memberId may see.
@@ -129,7 +132,7 @@ function memberSummary(db, profile) {
   };
 }
 
-module.exports = {
+module.exports = { POINTS_GUIDE, 
   SITE, recentPrograms,
   latestNews, fetchNews, _setNews, orgs, directoryUrl, memberSummary,
 };
