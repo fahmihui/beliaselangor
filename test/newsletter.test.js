@@ -140,3 +140,14 @@ test('Januari 2027 issue explains the 2027 points rules', () => {
   const feb = buletin.getIssue(db, buletin.createIssue(db, { month: '2027-02' }));
   assert.equal(feb.opts.rules2027, false);
 });
+
+test('a poster file is shown only when its name is a plain image file', () => {
+  const db = openDb(':memory:');
+  const id = buletin.createIssue(db, { month: '2026-12' });
+  const issue = buletin.getIssue(db, id);
+  const html = (poster) => buletin.render(db, { ...issue, opts: { ...issue.opts, poster, posterAlt: 'Poster Natal' } }, { base: 'http://x' }).html;
+  assert.match(html('natal-2026.jpg'), /http:\/\/x\/img-buletin\/natal-2026\.jpg/);
+  assert.match(html('natal-2026.jpg'), /alt="Poster Natal"/);
+  assert.doesNotMatch(html('../secret.jpg'), /img-buletin/);
+  assert.doesNotMatch(html(''), /img-buletin/);
+});
