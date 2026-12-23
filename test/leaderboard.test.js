@@ -80,6 +80,7 @@ test('page: members only, shows top 20, own row below the cut, avatars and badan
     assert.doesNotMatch(html, /Ahli 21/, 'rank 21 is not shown');
     assert.match(html, /class="me"[\s\S]*Ahli 22[\s\S]*Anda/, 'own row shown below the cut');
     assert.match(html, /Badan Gabungan paling aktif[\s\S]*ABIM[\s\S]*GPMS/);
+    assert.match(html, /paling aktif[\s\S]*href="https:\/\/beliaselangor\.com\/berita\/cara-mata-belia-dikira\/"/);
     assert.match(html, /<svg[^>]*aria-label="Melayu, perempuan bertudung"/);
     r = await fetch(`${base}/papan-pendahulu?badan=gpms`, { headers: { cookie } });
     const gp = await r.text();

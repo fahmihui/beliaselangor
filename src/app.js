@@ -581,7 +581,7 @@ ${top.map(row).join('')}
 ${me && me.rank > board.PAGE ? `<tr><td colspan="5" class="small muted" style="text-align:center">...</td></tr>${row(me)}` : ''}</table>`
       : `<p class="muted">Belum ada mata dikumpul untuk pilihan ini.${old ? '' : ' Hadir program dan imbas QR untuk mula mengumpul.'}</p>`}
 ${!old && !me && top.length && !district && !affiliate ? '<p class="small muted" style="margin:12px 0 0">Anda belum ada mata tahun ini. Hadir program untuk masuk senarai.</p>' : ''}</div>
-${bodies.length ? `<div class="card"><h2>Badan Gabungan paling aktif</h2><p class="small muted" style="margin-top:0">Jumlah mata ahli setiap badan ${old ? `pada ${old.year}` : 'tahun ini'}.</p>
+${bodies.length ? `<div class="card"><h2>Badan Gabungan paling aktif</h2><p class="small muted" style="margin-top:0">Jumlah mata ahli setiap badan ${old ? `pada ${old.year}` : 'tahun ini'}. <a href="${home.POINTS_GUIDE}" target="_blank" rel="noopener">Cara mata dikira</a></p>
 <div class="bodies">${bodies.map((b) => `<div><b class="n">${b.rank}</b><span style="flex:1;min-width:0"><b>${esc(b.short)}</b><br><span class="small muted">${b.members} ahli</span></span><b>${b.points.toLocaleString('en-US')}</b></div>`).join('')}</div></div>` : ''}`);
   });
 
