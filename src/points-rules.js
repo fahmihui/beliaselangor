@@ -33,7 +33,7 @@ const SHARED = {
 const FORUM_2026 = { ...SHARED, topic: 10, active: 40, shortlisted: 100,
   approvedFounder: 300, approvedTeam: 50, completedFounder: 500, completedTeam: 150 };
 const FORUM_2027 = { ...SHARED, topic: 1, active: 5, shortlisted: 10,
-  approvedFounder: 30, approvedTeam: 50, completedFounder: 50, completedTeam: 150 };
+  approvedFounder: 30, approvedTeam: 5, completedFounder: 50, completedTeam: 15 };
 const forumRates = (now = Date.now()) => (now >= START_2027 ? FORUM_2027 : FORUM_2026);
 
 module.exports = { START_2027, PROGRAM_LEVELS, levelOf, levelLabel, usesLevels, forumRates };

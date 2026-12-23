@@ -26,7 +26,7 @@ const dated = (db, id, delta, when) => {
 test('forum rates switch at midnight Malaysia time on 1 January 2027', () => {
   assert.equal(rules.forumRates(Date.parse('2026-12-31T15:59:59Z')).topic, 10);
   const r = rules.forumRates(Date.parse('2026-12-31T16:00:00Z'));
-  assert.deepEqual([r.topic, r.topicMonthlyCap, r.active, r.activeRepliers, r.shortlisted, r.approvedFounder, r.completedFounder], [1, 3, 5, 5, 10, 30, 50]);
+  assert.deepEqual([r.topic, r.topicMonthlyCap, r.active, r.activeRepliers, r.shortlisted, r.approvedFounder, r.approvedTeam, r.completedFounder, r.completedTeam], [1, 3, 5, 5, 10, 30, 5, 50, 15]);
 });
 
 test('program points follow the Kategori Mata from 2027; 2026 programs keep typed points', () => {
