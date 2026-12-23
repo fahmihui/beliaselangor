@@ -81,6 +81,7 @@ test('HTTP: 2027 program form needs a Kategori Mata; admin list flags programs w
   try {
     let r = await fetch(`${base}/log-masuk`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ email: 'admin@x.my', password: 'password1' }) });
     const cookie = r.headers.get('set-cookie').split(';')[0];
+    assert.match(await (await fetch(`${base}/admin/program/baru`, { headers: { cookie } })).text(), /termasuk mesyuarat. Program besar seperti HBN ikut peringkatnya/);
     const send = (o) => fetch(`${base}/admin/program/baru`, { method: 'POST', redirect: 'manual', headers: { cookie },
       body: new URLSearchParams({ title: 'Baru', starts_at: '2027-03-01T09:00', ends_at: '2027-03-01T12:00', points: '10', ...o }) });
     r = await send({});

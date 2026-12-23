@@ -12,6 +12,8 @@
 const START_2027 = Date.parse('2027-01-01T00:00:00+08:00');
 
 // [code, label, points]
+// Jemputan Luar is only for representing MBS at small programs and meetings; a big one such
+// as HBN goes under its own level, e.g. Kebangsaan (person, 2026-12-23).
 const PROGRAM_LEVELS = [
   ['antarabangsa', 'Antarabangsa', 30],
   ['kebangsaan', 'Kebangsaan', 20],
