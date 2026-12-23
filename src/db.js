@@ -313,6 +313,7 @@ const ADDED_COLUMNS = {
     ['district_id', 'INTEGER REFERENCES districts(id)'],   // NULL = peringkat negeri
     ['created_by', 'INTEGER REFERENCES members(id)'],      // superadmin or mediator who added it
     ['audience', "TEXT NOT NULL DEFAULT 'umum'"],
+    ['points_level', 'TEXT'],                              // Kategori Mata from 2027 (src/points-rules.js); NULL = points typed by hand
     ['short_code', 'TEXT'],                                // pautan pendek /p/CODE (src/programs.js)          // Kategori Program: umum | berjawatan | jemputan (src/programs.js)
   ],
 };

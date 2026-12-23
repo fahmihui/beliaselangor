@@ -11,6 +11,7 @@ const forum = require('./forum');
 const moderation = require('./moderation');
 const rewards = require('./rewards');
 const board = require('./leaderboard');
+const rules = require('./points-rules');
 const { currentToken, issueTicket, verifyToken, WINDOW_SECONDS } = require('./checkin');
 const { esc, linkify, fmtDate, layout, programCard, audiencePill, initials } = require('./views');
 const avatars = require('./avatars');
@@ -500,7 +501,9 @@ ${profileFields(values, { icMasked: p.ic_last4 ? pii.maskIc(p.ic_last4) : null, 
   app.get('/akaun', requireMember, (req, res) => {
     const regs = svc.myRegistrations(db, req.member.id);
     const ledger = svc.pointsHistory(db, req.member.id);
-    const balance = svc.pointsBalance(db, req.member.id);
+    const start = board.yearStart(), year = start.ymd.slice(0, 4);
+    const balance = svc.pointsThisYear(db, req.member.id, start);
+    const past = svc.pointsPastYears(db, req.member.id, start);
     const ranked = board.standings(db, { since: board.yearStart().utc });
     const myRank = ranked.find((r) => r.member_id === req.member.id);
     const rankedCount = ranked.length;
@@ -510,7 +513,8 @@ ${profileFields(values, { icMasked: p.ic_last4 ? pii.maskIc(p.ic_last4) : null, 
     render(req, res, 'Akaun saya', `
 <p class="eyebrow">Akaun ahli</p><h1>${esc(p.name)}</h1>
 <div class="split">
-<div class="card soft" style="margin:0"><div class="eyebrow">Baki mata ganjaran</div><div class="big">${balance}</div>
+<div class="card soft" style="margin:0"><div class="eyebrow">Mata Belia ${year}</div><div class="big">${balance}</div>
+${past.map((y) => `<p style="margin:2px 0 0">Mata ${y.year}: <b>${y.points}</b> <span class="small muted">(kekal dalam rekod)</span></p>`).join('')}
 ${myRank ? `<p style="margin:6px 0 0">Kedudukan <b>ke-${myRank.rank}</b> daripada ${rankedCount} ahli tahun ini · <a href="/papan-pendahulu">Papan pendahulu</a></p>` : '<p class="small muted" style="margin:6px 0 0">Kumpul mata tahun ini untuk masuk <a href="/papan-pendahulu">papan pendahulu</a>.</p>'}</div>
 <div class="card" style="margin:0"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Profil</h2><a class="btn secondary" style="padding:6px 14px" href="/profil">Kemas kini</a></div>
 ${members.isProfileComplete(p) ? `<table class="kv">${p.username ? row('Nama pengguna', esc(p.username)) : ''}${row('No. MyKad', esc(pii.maskIc(p.ic_last4)))}${row('Jantina', esc(genderName(p.gender)))}
@@ -541,12 +545,15 @@ ${ledger.map((l) => `<tr><td>${esc(fmtDate(l.created_at.replace(' ', 'T') + (l.c
   // Members only: it shows other members' names.
   app.get('/papan-pendahulu', requireMember, (req, res) => {
     const start = board.yearStart();
+    const old = board.pastYear(req.query.tahun); // a finished year, e.g. ?tahun=2026
+    const range = old || { since: start.utc };
+    const lastYear = board.pastYear(Number(start.ymd.slice(0, 4)) - 1);
     const district = ref.districts.some((d) => d.code === req.query.daerah) ? req.query.daerah : '';
     const affiliate = ref.affiliates.some((a) => a.code === req.query.badan) ? req.query.badan : '';
-    const all = board.standings(db, { since: start.utc, district, affiliate });
+    const all = board.standings(db, { ...range, district, affiliate });
     const top = all.slice(0, board.PAGE);
     const me = all.find((r) => r.member_id === req.member.id);
-    const bodies = district || affiliate ? [] : board.affiliateStandings(db, { since: start.utc }).slice(0, 10);
+    const bodies = district || affiliate ? [] : board.affiliateStandings(db, range).slice(0, 10);
     const sinceText = new Date(`${start.ymd}T00:00:00+08:00`).toLocaleDateString('ms-MY', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'long', year: 'numeric' });
     const face = (r) => (r.avatar ? avatars.avatarSvg(r.avatar, 36)
       : `<span class="avatar" aria-hidden="true" style="width:36px;height:36px;font-size:12px;box-shadow:none">${esc(initials(r.name))}</span>`);
@@ -555,10 +562,10 @@ ${ledger.map((l) => `<tr><td>${esc(fmtDate(l.created_at.replace(' ', 'T') + (l.c
 <td><span class="who">${face(r)}<span>${esc(r.name)}${r.member_id === req.member.id ? ' <span class="pill ok">Anda</span>' : ''}</span></span></td>
 <td class="muted">${esc(r.district_name || '')}</td><td class="muted">${esc(r.affiliate_short || 'Individu')}</td>
 <td style="text-align:right"><b>${r.points.toLocaleString('en-US')}</b></td></tr>`;
-    const filters = `<form method="get" class="filters" style="margin-bottom:14px" aria-label="Tapis papan pendahulu">
+    const filters = `<form method="get" class="filters" style="margin-bottom:14px" aria-label="Tapis papan pendahulu">${old ? `<input type="hidden" name="tahun" value="${old.year}">` : ''}
 <select name="daerah" aria-label="Daerah"><option value="">Semua daerah</option>${ref.districts.map((d) => opt(d.code, d.name, district)).join('')}</select>
 <select name="badan" aria-label="Badan gabungan atau bersekutu"><option value="">Semua badan</option>${ref.affiliates.map((a) => opt(a.code, a.name, affiliate)).join('')}</select>
-<button class="secondary" style="padding:10px 18px">Tapis</button>${district || affiliate ? ' <a href="/papan-pendahulu" style="align-self:center">Set semula</a>' : ''}</form>`;
+<button class="secondary" style="padding:10px 18px">Tapis</button>${district || affiliate ? ` <a href="/papan-pendahulu${old ? `?tahun=${old.year}` : ''}" style="align-self:center">Set semula</a>` : ''}</form>`;
     render(req, res, 'Papan pendahulu', `<style>
 .rank{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;font-weight:800}.rank.top{background:var(--yellow)}
 .who{display:flex;align-items:center;gap:10px;font-weight:600}.who svg{flex-shrink:0;border-radius:50%}
@@ -566,15 +573,15 @@ tr.me td{background:#fff0ea}.board{overflow-x:auto}.board table{min-width:560px}
 .bodies{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
 .bodies div{display:flex;gap:12px;align-items:center;padding:12px 14px;border-radius:14px;background:var(--soft)}.bodies b.n{color:var(--deep);width:22px}
 </style>
-<p class="eyebrow">Mata Belia</p><h1>Papan pendahulu</h1>
-<p class="muted" style="margin-top:0">Kedudukan ikut mata yang dikumpul sejak ${esc(sinceText)}. Mata yang ditebus untuk ganjaran tidak mengurangkan kedudukan.</p>
+<p class="eyebrow">Mata Belia</p><h1>Papan pendahulu${old ? ` ${old.year}` : ''}</h1>
+<p class="muted" style="margin-top:0">${old ? `Kedudukan akhir ikut mata yang dikumpul sepanjang ${old.year}.` : `Kedudukan ikut mata yang dikumpul sejak ${esc(sinceText)}.`} Mata yang ditebus untuk ganjaran tidak mengurangkan kedudukan.${old ? ' <a href="/papan-pendahulu">Lihat tahun ini</a>' : lastYear ? ` <a href="/papan-pendahulu?tahun=${lastYear.year}">Lihat kedudukan ${lastYear.year}</a>` : ''}</p>
 ${filters}
 <div class="card board">${top.length ? `<table><tr><th>#</th><th>Ahli</th><th>Daerah</th><th>Badan</th><th style="text-align:right">Mata</th></tr>
 ${top.map(row).join('')}
 ${me && me.rank > board.PAGE ? `<tr><td colspan="5" class="small muted" style="text-align:center">...</td></tr>${row(me)}` : ''}</table>`
-      : '<p class="muted">Belum ada mata dikumpul untuk pilihan ini. Hadir program dan imbas QR untuk mula mengumpul.</p>'}
-${!me && top.length && !district && !affiliate ? '<p class="small muted" style="margin:12px 0 0">Anda belum ada mata tahun ini. Hadir program untuk masuk senarai.</p>' : ''}</div>
-${bodies.length ? `<div class="card"><h2>Badan Gabungan paling aktif</h2><p class="small muted" style="margin-top:0">Jumlah mata ahli setiap badan tahun ini.</p>
+      : `<p class="muted">Belum ada mata dikumpul untuk pilihan ini.${old ? '' : ' Hadir program dan imbas QR untuk mula mengumpul.'}</p>`}
+${!old && !me && top.length && !district && !affiliate ? '<p class="small muted" style="margin:12px 0 0">Anda belum ada mata tahun ini. Hadir program untuk masuk senarai.</p>' : ''}</div>
+${bodies.length ? `<div class="card"><h2>Badan Gabungan paling aktif</h2><p class="small muted" style="margin-top:0">Jumlah mata ahli setiap badan ${old ? `pada ${old.year}` : 'tahun ini'}.</p>
 <div class="bodies">${bodies.map((b) => `<div><b class="n">${b.rank}</b><span style="flex:1;min-width:0"><b>${esc(b.short)}</b><br><span class="small muted">${b.members} ahli</span></span><b>${b.points.toLocaleString('en-US')}</b></div>`).join('')}</div></div>` : ''}`);
   });
 
@@ -611,7 +618,7 @@ ${bodies.length ? `<div class="card"><h2>Badan Gabungan paling aktif</h2><p clas
 
     // Kad ringkas ahli: only the signed-in member ever sees their own card.
     const summary = sum ? `<div class="card hsum">
-<div><div class="eyebrow">Mata Belia saya</div><div class="big">${sum.balance.toLocaleString('en-US')}</div><a class="small" href="/akaun">Sejarah mata</a></div>
+<div><div class="eyebrow">Mata Belia saya · ${board.yearStart().ymd.slice(0, 4)}</div><div class="big">${sum.balance.toLocaleString('en-US')}</div><a class="small" href="/akaun">Sejarah mata</a></div>
 <div><div class="eyebrow">Kedudukan tahun ini</div><div class="big">${sum.rank ? `#${sum.rank}` : '-'}</div><span class="small muted">${sum.rank ? `daripada ${sum.rankedCount} ahli` : 'Hadir program untuk masuk senarai'}</span> · <a class="small" href="/papan-pendahulu">Papan pendahulu</a></div>
 <div><div class="eyebrow">Program dihadiri</div><div class="big">${sum.attended}</div><span class="small muted">${sum.referred ? `${sum.referred} rakan diperkenalkan` : 'Belum perkenalkan rakan'}</span></div>
 <div><div class="eyebrow">Profil lengkap</div><div class="big">${sum.profilePct}%</div><div class="bar" role="progressbar" aria-valuenow="${sum.profilePct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${sum.profilePct}%"></i></div>
@@ -721,7 +728,7 @@ ${orgBlock}`);
 <p><strong>Bila:</strong> ${esc(fmtDate(p.starts_at))} hingga ${esc(fmtDate(p.ends_at))}<br>
 <strong>Di mana:</strong> ${esc(p.location)}${p.district_name ? ` · Daerah ${esc(p.district_name)}` : ''}</p>
 ${members.programInterests(db, p.id).map((i) => `<span class="pill">${esc(i.name)}</span>`).join(' ')}
-<p>${audiencePill(p.audience)}${p.points ? `<span class="pill pts">+${p.points} mata bila hadir</span> ` : ''}
+<p>${audiencePill(p.audience)}${p.points_level ? `<span class="pill">${esc(rules.levelLabel(p.points_level))}</span> ` : ''}${p.points ? `<span class="pill pts">+${p.points} mata bila hadir</span> ` : ''}
 ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat</span>` : ''}</p>
 <div style="white-space:pre-wrap;overflow-wrap:anywhere">${linkify(p.description)}</div><hr>${action}
 ${shortUrl(req, p) ? `<p class="small muted" style="margin:14px 0 6px">${p.audience && p.audience !== 'umum' ? 'Pautan program (hanya ahli yang layak boleh buka)' : 'Kongsi program ini'}</p>${shareBox(shortUrl(req, p))}` : ''}
@@ -774,7 +781,7 @@ ${shortUrl(req, p) ? `<p class="small muted" style="margin:14px 0 6px">${p.audie
 <h3 style="margin:0 0 4px">${esc(c.name)}</h3><p class="muted small" style="margin:0 0 8px">${esc(c.description)}</p>
 <span class="pill">${c.threads} topik</span></a>`).join('')}</div>
 <div class="card" style="margin-top:14px"><h2>Topik terkini</h2>${latest.length
-    ? `<table>${latest.map(threadRow).join('')}</table>` : '<p class="muted">Belum ada topik. Jadi yang pertama!</p>'}</div>${rewardPath}${guidelines}`);
+    ? `<table>${latest.map(threadRow).join('')}</table>` : '<p class="muted">Belum ada topik. Jadi yang pertama!</p>'}</div>${rewardPath()}${guidelines}`);
   });
 
   app.get('/forum/k/:code', (req, res) => {
@@ -862,9 +869,8 @@ ${t.public && !t.locked ? (canPost(req.member)
   }));
 
   // ---------- Initiatives (from forum topics) ----------
-  const R = rewards.RATES;
   const stagePill = (s) => `<span class="pill ${s === 'completed' ? 'ok' : s === 'declined' ? '' : 'pts'}">${esc(rewards.STAGES[s])}</span>`;
-  const rewardPath = `<div class="card soft"><h3 style="margin:0 0 8px">Dari Idea ke Inisiatif: ganjaran Mata Belia</h3>
+  const rewardPath = (R = rules.forumRates()) => `<div class="card soft"><h3 style="margin:0 0 8px">Dari Idea ke Inisiatif: ganjaran Mata Belia</h3>
 <ol class="path">
 <li><b>+${R.topic}</b> Mulakan topik yang diluluskan <span class="muted small">(maksimum ${R.topicMonthlyCap} topik sebulan)</span></li>
 <li><b>+${R.active}</b> Topik aktif: ${R.activeRepliers} ahli lain membalas</li>
@@ -918,7 +924,7 @@ ${steps.map((s) => `<li class="${s.done ? 'done' : ''}"><b>${s.done ? '✓' : `+
 <p class="lead">Idea dari forum yang sedang diusahakan oleh belia Selangor. Sertai pasukan untuk menjayakannya.</p>
 <div class="grid">${list.map((i) => `<a class="card pcard" style="text-decoration:none;color:inherit" href="/inisiatif/${i.id}">
 ${stagePill(i.stage)}<h3>${esc(i.title)}</h3><div class="muted small">${esc(i.founder)}${i.district_name ? ` · ${esc(i.district_name)}` : ''} · ${i.team_size} ahli pasukan</div></a>`).join('')
-  || '<p class="muted">Belum ada inisiatif. Mulakan dengan topik di forum.</p>'}</div>${rewardPath}`);
+  || '<p class="muted">Belum ada inisiatif. Mulakan dengan topik di forum.</p>'}</div>${rewardPath()}`);
   });
 
   app.get('/inisiatif/:id', (req, res) => {
@@ -935,6 +941,7 @@ ${stagePill(i.stage)}<h3>${esc(i.title)}</h3><div class="muted small">${esc(i.fo
     } else if (open && mine?.role === 'team') {
       action = `<form method="post" action="/inisiatif/${i.id}/keluar"><button class="secondary">Keluar pasukan</button></form>`;
     } else if (open && !req.member) action = `<a class="btn" href="/log-masuk?next=/inisiatif/${i.id}">Log masuk untuk menyertai</a>`;
+    const R = rules.forumRates();
     render(req, res, i.title, `<p class="eyebrow"><a href="/inisiatif">Inisiatif belia</a></p>
 <h1 style="text-transform:none">${esc(i.title)}</h1><p>${stagePill(i.stage)} <span class="muted small">dari topik <a href="/forum/t/${i.thread_id}">${esc(i.thread_title)}</a></span></p>
 ${i.stage !== 'declined' ? `<ol class="stages">${order.map((s, n) => `<li class="${n <= at ? 'done' : ''}">${esc(rewards.STAGES[s])}</li>`).join('')}</ol>` : ''}
@@ -973,11 +980,11 @@ ${action}<p class="small muted">Ahli pasukan mendapat +${R.approvedTeam} mata bi
 <a class="btn secondary" href="/daftar-akaun?next=${encodeURIComponent(next)}">Daftar ahli baru</a></div>`);
     }
     const r = svc.checkIn(db, p.id, req.member.id, { token: req.query.t, ticket: req.query.ticket });
-    const balance = svc.pointsBalance(db, req.member.id);
+    const balance = svc.pointsThisYear(db, req.member.id);
     render(req, res, 'Kehadiran direkod', `<div class="card" style="text-align:center">
 <div style="width:72px;height:72px;border-radius:50%;background:var(--yellow);color:var(--red);font-size:40px;font-weight:900;display:grid;place-items:center;margin:0 auto 8px">✓</div><h2>${r.status === 'already' ? 'Kehadiran anda sudah direkodkan' : 'Kehadiran direkodkan!'}</h2>
 <p>${esc(p.title)}</p>${r.status === 'checked_in' && r.points ? `<p class="big">+${r.points} mata</p>` : ''}
-<p class="muted">Baki mata: ${balance}</p><a class="btn secondary" href="/akaun">Akaun saya</a></div>`);
+<p class="muted">Mata Belia tahun ini: ${balance}</p><a class="btn secondary" href="/akaun">Akaun saya</a></div>`);
   }));
 
   // ---------- Admin ----------
@@ -993,6 +1000,9 @@ ${action}<p class="small muted">Ahli pasukan mendapat +${R.approvedTeam} mata bi
     render(req, res, 'Tiada akses', `<p>Anda hanya boleh mengurus program ${esc(req.member.mediator.label)}.</p>`, null, 403);
   });
 
+  // A 2027 program saved before Kategori Mata existed: it keeps its old points until staff pick one.
+  const needsLevel = (p) => rules.usesLevels(p.starts_at) && !p.points_level;
+
   app.get('/admin', (req, res) => {
     const med = isSuper(req) ? null : req.member.mediator;
     // Active/upcoming first (soonest start on top); finished (end time passed) go to a separate list, latest first.
@@ -1001,7 +1011,7 @@ ${action}<p class="small muted">Ahli pasukan mendapat +${R.approvedTeam} mata bi
     const active = list.filter((p) => Date.parse(p.ends_at) >= now);
     const past = list.filter((p) => Date.parse(p.ends_at) < now).reverse();
     const table = (rows, empty) => rows.length ? `<div class="card"><table><tr><th>Program</th><th>Tarikh</th><th>Kategori</th><th>Status</th><th>Daftar</th><th></th></tr>
-${rows.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}</td><td>${esc(svc.audienceLabel(p.audience))}</td><td>${esc(p.status)}</td>
+${rows.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}</td><td>${esc(svc.audienceLabel(p.audience))}</td><td>${esc(p.status)}${needsLevel(p) ? ' <span class="pill pts">Pilih Kategori Mata</span>' : ''}</td>
 <td>${p.registered}${p.capacity != null ? `/${p.capacity}` : ''}</td><td><a href="/admin/program/${p.id}">Urus</a> · <a href="/admin/program/${p.id}/kemaskini">Kemaskini</a></td></tr>`).join('')}</table></div>`
       : `<div class="card"><p class="muted" style="margin:0">${empty}</p></div>`;
     const buttons = med ? `<a class="btn" href="/admin/program/baru">+ Program baru</a>`
@@ -1034,7 +1044,12 @@ ${svc.AUDIENCES.map(([c, label, hint]) => `<label style="display:flex;gap:8px;fo
 <label>Mula (waktu Malaysia)<input type="datetime-local" name="starts_at" required value="${esc(v.starts_at)}"></label>
 <label>Tamat (waktu Malaysia)<input type="datetime-local" name="ends_at" required value="${esc(v.ends_at)}"></label>
 <label>Kapasiti (kosongkan jika tiada had)<input type="number" min="1" name="capacity" value="${esc(v.capacity)}"></label>
-<label>Mata bila hadir<input type="number" min="0" name="points" value="${esc(v.points ?? 10)}"></label>
+<label id="mata-kat">Kategori Mata<select name="points_level"><option value="">Pilih kategori</option>${rules.PROGRAM_LEVELS.map(([c, label, pts]) => opt(c, `${label} (${pts} mata)`, v.points_level ?? (!v.id && med?.id ? 'daerah' : ''))).join('')}</select>
+<span class="hint">Program mulai 1 Januari 2027: mata bila hadir ikut kategori ini.</span></label>
+<label id="mata-manual">Mata bila hadir<input type="number" min="0" name="points" value="${esc(v.points ?? 10)}">
+<span class="hint">Untuk program pada tahun 2026 sahaja.</span></label>
+<script>(function(){var s=document.querySelector('[name=starts_at]'),k=document.getElementById('mata-kat'),m=document.getElementById('mata-manual');
+var upd=function(){var n=!s.value||s.value>='2027';k.hidden=!n;k.querySelector('select').required=n;m.hidden=n};s.addEventListener('input',upd);upd()})()</script>
 <label style="display:flex;gap:8px;font-weight:400"><input type="checkbox" name="allow_walk_in" value="1" ${v.allow_walk_in ? 'checked' : ''}> Benarkan peserta walk-in daftar masuk tanpa pendaftaran awal</label>
 <label>Status<select name="status">${opt('published', 'Terbit', v.status)}${opt('draft', 'Draf', v.status)}${v.id ? opt('closed', 'Ditutup', v.status) + opt('cancelled', 'Dibatalkan', v.status) : ''}</select></label>
 ${v.id ? '<p class="hint" style="margin:0">Pautan program dan kod QR kekal sama. Perubahan mata hanya untuk daftar masuk selepas ini.</p>' : ''}
@@ -1046,7 +1061,7 @@ ${v.id ? '<p class="hint" style="margin:0">Pautan program dan kod QR kekal sama.
     id: p.id, title: p.title, description: p.description, location: p.location, status: p.status, audience: p.audience,
     district: p.district_id ? db.prepare('SELECT code FROM districts WHERE id = ?').get(p.district_id)?.code : '',
     interests: members.programInterests(db, p.id).map((i) => i.code),
-    starts_at: toMyt(p.starts_at), ends_at: toMyt(p.ends_at), capacity: p.capacity ?? '', points: p.points, allow_walk_in: p.allow_walk_in,
+    starts_at: toMyt(p.starts_at), ends_at: toMyt(p.ends_at), capacity: p.capacity ?? '', points: p.points, points_level: p.points_level, allow_walk_in: p.allow_walk_in,
     poster_at: p.poster_at,
   });
 
@@ -1075,7 +1090,7 @@ ${v.id ? '<p class="hint" style="margin:0">Pautan program dan kod QR kekal sama.
       if (req.posterError) throw new auth.UserError(req.posterError);
       if (req.file?.size && !svc.posterOk(req.file.buffer)) throw new auth.UserError('Poster mesti gambar JPG, PNG atau WebP.');
       const body = scoped(req);
-      const id = svc.createProgram(db, { ...body, starts_at: myt(body.starts_at), ends_at: myt(body.ends_at) }, req.member.id);
+      const id = svc.createProgram(db, { ...body, starts_at: myt(body.starts_at), ends_at: myt(body.ends_at) }, req.member.id, { requireLevel: true });
       savePoster(req, id);
       res.redirect(`/admin/program/${id}?m=created`);
     } catch (e) {
@@ -1096,7 +1111,7 @@ ${v.id ? '<p class="hint" style="margin:0">Pautan program dan kod QR kekal sama.
       if (req.posterError) throw new auth.UserError(req.posterError);
       if (req.file?.size && !svc.posterOk(req.file.buffer)) throw new auth.UserError('Poster mesti gambar JPG, PNG atau WebP.');
       const body = scoped(req);
-      svc.updateProgram(db, p.id, { ...body, starts_at: myt(body.starts_at), ends_at: myt(body.ends_at) });
+      svc.updateProgram(db, p.id, { ...body, starts_at: myt(body.starts_at), ends_at: myt(body.ends_at) }, { requireLevel: true });
       savePoster(req, p.id);
       res.redirect(`/admin/program/${p.id}?m=updated`);
     } catch (e) {
@@ -1117,7 +1132,7 @@ ${shortUrl(req, p) ? `<div class="card"><h3 style="margin:0 0 8px">Pautan pendek
 <a class="btn secondary" href="/admin/program/${p.id}/kemaskini">Kemaskini program</a>
 <a class="btn secondary" href="/admin/program/${p.id}/peserta.csv">Muat turun senarai (CSV)</a>
 <a class="btn secondary" href="/program/${esc(p.slug)}">Halaman awam</a></p>
-<div class="card"><strong>${people.length}</strong> berdaftar · <strong>${attended}</strong> hadir · ${p.points} mata setiap peserta
+<div class="card"><strong>${people.length}</strong> berdaftar · <strong>${attended}</strong> hadir · ${p.points} mata setiap peserta${p.points_level ? ` (${esc(rules.levelLabel(p.points_level))})` : ''}${needsLevel(p) ? ` · <a href="/admin/program/${p.id}/kemaskini"><b>Pilih Kategori Mata 2027</b></a>` : ''}
 · <strong>${members.matchingMemberCount(db, p.id)}</strong> ahli berminat${p.district_name ? ` di Daerah ${esc(p.district_name)}` : ''}</div>
 <div class="card"><table><tr><th>Nama</th><th>Daerah</th><th>Badan</th><th>Telefon</th><th>Status</th><th></th></tr>
 ${people.map((a) => `<tr><td>${esc(a.name)}${a.walk_in ? ' <span class="pill">walk-in</span>' : ''}<div class="muted small">${esc(a.email)}</div></td><td>${esc(a.district_name)}</td><td class="small">${esc(a.affiliate_name)}</td><td>${esc(a.phone)}</td>
@@ -1316,7 +1331,7 @@ ${esc(labelText(p.mod_labels))}${p.mod_reason ? ` · ${esc(p.mod_reason)}` : ''}
     const list = rewards.listInitiatives(db, { stages: ['proposed', 'shortlisted', 'approved'] });
     const done = rewards.listInitiatives(db, { stages: ['completed', 'declined'] });
     const programs = svc.listPrograms(db, { includeAll: true }).filter((p) => Date.parse(p.starts_at) < Date.now());
-    const R = rewards.RATES;
+    const R = rules.forumRates();
     render(req, res, 'Inisiatif', `<p class="eyebrow">Papan pentadbir</p><h1>Inisiatif</h1>
 <p class="muted">Senarai pendek +${R.shortlisted} · Lulus +${R.approvedFounder} pengasas, +${R.approvedTeam} pasukan · Dilaksanakan +${R.completedFounder} pengasas, +${R.completedTeam} pasukan (program mesti ada sekurang-kurangnya ${R.completedMinAttendees} kehadiran QR).</p>
 ${list.map((i) => `<div class="card"><div class="row" style="justify-content:space-between"><div>${stagePill(i.stage)} <a href="/inisiatif/${i.id}"><strong>${esc(i.title)}</strong></a>

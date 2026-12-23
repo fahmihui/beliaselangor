@@ -9,7 +9,7 @@ const svc = require('../src/programs');
 const { currentToken } = require('../src/checkin');
 const { createApp } = require('../src/app');
 
-const R = rewards.RATES;
+const R = require('../src/points-rules').forumRates();
 const ok = async () => ({ decision: 'approve', labels: [], reason: 'OK', model: 'fake' });
 const hold = async () => ({ decision: 'flag', labels: ['spam'], reason: 'x', model: 'fake' });
 let ic = 500;

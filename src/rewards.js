@@ -1,32 +1,13 @@
 // Mata Belia for forum topics and the initiatives that grow out of them.
 //
-// The path ("Dari Idea ke Inisiatif"):
-//   1. Topik baru diluluskan          +10   (max 3 topics a month)
-//   2. Topik aktif: 5 ahli lain balas  +40
-//   3. Cadangan inisiatif disenarai pendek oleh MBS   +100 pengasas
-//   4. Inisiatif diluluskan MBS        +300 pengasas, +50 setiap ahli pasukan
-//   5. Inisiatif dilaksanakan (program berjalan, kehadiran QR)
-//                                      +500 pengasas, +150 setiap ahli pasukan
-// Rates are proposals sized against the draft points catalogue (half-day
-// programme 50, AJK 300, national representation 500). Every award is a
-// ledger row with a unique source, so nothing can be paid twice.
+// The path ("Dari Idea ke Inisiatif"): topic approved, topic active (5 other
+// members reply), initiative shortlisted, approved, carried out as a programme.
+// Rates per points year are in src/points-rules.js. Every award is a ledger
+// row with a unique source, so nothing can be paid twice.
 const { tx } = require('./db');
 const { UserError } = require('./errors');
 const svc = require('./programs');
-
-const RATES = {
-  topic: 10,
-  topicMonthlyCap: 3,
-  active: 40,
-  activeRepliers: 5,
-  shortlisted: 100,
-  approvedFounder: 300,
-  approvedTeam: 50,
-  completedFounder: 500,
-  completedTeam: 150,
-  completedMinAttendees: 10, // programme must have at least this many QR check-ins
-  teamMax: 10,
-};
+const { forumRates } = require('./points-rules');
 
 const STAGES = {
   proposed: 'Cadangan', shortlisted: 'Disenarai pendek', approved: 'Diluluskan',
@@ -38,12 +19,13 @@ const award = (db, memberId, delta, reason, type, id, by = null) =>
 
 // ---------- Topic points ----------
 
-// Called when a thread's first post becomes public.
+// Called when a thread's first post becomes public. Months are Malaysia time.
 function onTopicApproved(db, threadId) {
+  const RATES = forumRates();
   const t = db.prepare('SELECT * FROM forum_threads WHERE id = ?').get(threadId);
   if (!t) return;
   const thisMonth = db.prepare(`SELECT COUNT(*) AS n FROM points_ledger WHERE member_id = ? AND source_type = 'forum_topic'
-    AND delta > 0 AND strftime('%Y-%m', created_at) = strftime('%Y-%m', 'now')`).get(t.member_id).n;
+    AND delta > 0 AND strftime('%Y-%m', created_at, '+8 hours') = strftime('%Y-%m', 'now', '+8 hours')`).get(t.member_id).n;
   if (thisMonth >= RATES.topicMonthlyCap) return;
   award(db, t.member_id, RATES.topic, `Topik forum: ${t.title}`, 'forum_topic', threadId);
 }
@@ -59,6 +41,7 @@ function onTopicRemoved(db, threadId) {
 // Called when a reply becomes public. Distinct members with a complete
 // profile, other than the author, count; the author's own replies don't.
 function onReplyApproved(db, threadId) {
+  const RATES = forumRates();
   const t = db.prepare('SELECT * FROM forum_threads WHERE id = ?').get(threadId);
   const n = db.prepare(`SELECT COUNT(DISTINCT p.member_id) AS n FROM forum_posts p JOIN members m ON m.id = p.member_id
     WHERE p.thread_id = ? AND p.status = 'approved' AND p.member_id != ? AND m.ic_hash IS NOT NULL
@@ -115,6 +98,7 @@ function propose(db, memberId, threadId, f) {
 }
 
 function join(db, initiativeId, memberId) {
+  const RATES = forumRates();
   const i = getInitiative(db, initiativeId);
   if (!i || !['proposed', 'shortlisted', 'approved'].includes(i.stage)) throw new UserError('Inisiatif ini tidak menerima ahli pasukan.');
   if (i.team.some((m) => m.member_id === memberId)) return;
@@ -129,6 +113,7 @@ function leave(db, initiativeId, memberId) {
 // Admin moves an initiative along. Points are paid at each step.
 // An admin can't decide on an initiative they founded or are in the team of.
 function advance(db, initiativeId, adminId, action, { programId = null, note = '' } = {}) {
+  const RATES = forumRates();
   const i = getInitiative(db, initiativeId);
   if (!i) throw new UserError('Inisiatif tidak dijumpai.');
   if (i.team.some((m) => m.member_id === adminId)) throw new UserError('Anda tidak boleh meluluskan inisiatif yang anda sertai. Minta pentadbir lain.');
@@ -164,21 +149,27 @@ function advance(db, initiativeId, adminId, action, { programId = null, note = '
   });
 }
 
-// Points a member has earned (or can still earn) on one initiative, for the tracker.
+// Points a member has earned (or can still earn) on one initiative, for the
+// tracker. A finished step shows what was actually paid, whatever today's rate.
 function pathFor(db, threadId) {
+  const RATES = forumRates();
   const t = db.prepare('SELECT member_id FROM forum_threads WHERE id = ?').get(threadId);
-  const has = (type, id) => !!db.prepare('SELECT 1 FROM points_ledger WHERE source_type = ? AND source_id = ? AND delta > 0').get(type, String(id));
   const i = initiativeForThread(db, threadId);
+  const step = (label, rate, type, id) => {
+    const paid = id == null ? null
+      : db.prepare('SELECT delta FROM points_ledger WHERE source_type = ? AND source_id = ? AND delta > 0').get(type, String(id));
+    return { label, points: paid ? paid.delta : rate, done: !!paid };
+  };
   return [
-    { label: 'Topik diluluskan', points: RATES.topic, done: has('forum_topic', threadId) },
-    { label: `Topik aktif (${RATES.activeRepliers} ahli lain membalas)`, points: RATES.active, done: has('forum_active', threadId) },
-    { label: 'Cadangan inisiatif disenarai pendek', points: RATES.shortlisted, done: !!i && has('initiative_shortlisted', i.id) },
-    { label: 'Inisiatif diluluskan MBS', points: RATES.approvedFounder, done: !!i && has('initiative_approved', `${i.id}:${t.member_id}`) },
-    { label: 'Inisiatif dilaksanakan', points: RATES.completedFounder, done: !!i && has('initiative_completed', `${i.id}:${t.member_id}`) },
+    step('Topik diluluskan', RATES.topic, 'forum_topic', threadId),
+    step(`Topik aktif (${RATES.activeRepliers} ahli lain membalas)`, RATES.active, 'forum_active', threadId),
+    step('Cadangan inisiatif disenarai pendek', RATES.shortlisted, 'initiative_shortlisted', i?.id),
+    step('Inisiatif diluluskan MBS', RATES.approvedFounder, 'initiative_approved', i && `${i.id}:${t.member_id}`),
+    step('Inisiatif dilaksanakan', RATES.completedFounder, 'initiative_completed', i && `${i.id}:${t.member_id}`),
   ];
 }
 
 module.exports = {
-  RATES, STAGES, onTopicApproved, onTopicRemoved, onReplyApproved, getInitiative, initiativeForThread, listInitiatives,
+  STAGES, onTopicApproved, onTopicRemoved, onReplyApproved, getInitiative, initiativeForThread, listInitiatives,
   propose, join, leave, advance, pathFor,
 };
