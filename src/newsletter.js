@@ -15,6 +15,8 @@ const crypto = require('node:crypto');
 const { esc, fmtDate } = require('./views');
 const pii = require('./pii');
 const { pointsThisYear } = require('./programs');
+const pointRules = require('./points-rules');
+const referral = require('./referral');
 const perayaan = require('./perayaan');
 
 const MONTHS = ['Januari', 'Februari', 'Mac', 'April', 'Mei', 'Jun', 'Julai', 'Ogos', 'September', 'Oktober', 'November', 'Disember'];
@@ -64,7 +66,7 @@ const recipientCount = (db) => db.prepare(`SELECT COUNT(*) AS n ${RECIPIENTS_SQL
 function createIssue(db, { month, createdBy, berita = [] }) {
   const r = db.prepare(`INSERT INTO newsletters (month, subject, intro, signoff, sections, created_by) VALUES (?,?,?,?,?,?)`)
     .run(month, `Buletin MBS · ${monthLabel(month)}`, defaultIntro(month), DEFAULT_SIGNOFF,
-      JSON.stringify({ outro: defaultOutro(), programs: true, recap: true, berita: true, points: true, birthday: true, festive: perayaan.forMonth(month).length > 0, festiveText: perayaan.greetingText(month), beritaItems: berita }), createdBy ?? null);
+      JSON.stringify({ outro: defaultOutro(), rules2027: month === '2027-01', programs: true, recap: true, berita: true, points: true, birthday: true, festive: perayaan.forMonth(month).length > 0, festiveText: perayaan.greetingText(month), beritaItems: berita }), createdBy ?? null);
   return Number(r.lastInsertRowid);
 }
 
@@ -163,6 +165,24 @@ ${String(o.festiveText).split(/\n+/).map((l) => l.trim()).filter(Boolean).map((l
 <td class="sb" style="padding:16px 20px"><div style="font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:${C.red}">Mata Belia anda</div><div style="font-size:30px;font-weight:900;color:${C.deep}">{{MATA}} mata</div><div style="font-size:13px;color:${C.muted}">Ganjaran ditebus setiap tahun semasa Perhimpunan Agung Tahunan.</div></td>
 <td class="sb" style="padding:16px 20px;white-space:nowrap" align="right">${button(`${base}/akaun`, 'Akaun saya')}</td></tr></table></td></tr><!--/mata-->`);
 
+  if (o.rules2027) {
+    const R = pointRules.forumRates(pointRules.START_2027);
+    const row = (a, b) => `<tr><td style="padding:6px 0;border-top:1px solid ${C.line};font-size:15px;color:${C.ink}">${esc(a)}</td><td align="right" style="padding:6px 0 6px 12px;border-top:1px solid ${C.line};font-size:15px;font-weight:800;color:${C.deep};white-space:nowrap">${esc(b)}</td></tr>`;
+    const tbl = (title, rowsHtml) => `<div style="font-size:13px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:${C.red};margin:16px 0 4px">${esc(title)}</div><table role="presentation" width="100%" cellspacing="0" cellpadding="0">${rowsHtml}</table>`;
+    rows.push(heading(['Ganjaran ahli', 'Sistem Mata Belia 2027']));
+    rows.push(`<tr><td class="px" style="padding:6px 32px 0;font-size:15px;line-height:1.6;color:${C.ink}"><p style="margin:0">Mulai 1 Januari 2027, kiraan Mata Belia dimulakan semula. Mata yang anda kumpul pada 2026 kekal seperti sedia ada, dan mata baharu dikira mengikut kadar di bawah.</p>
+${tbl('Program mengikut kategori', pointRules.PROGRAM_LEVELS.map(([, label, pts]) => row(label, `${pts} mata`)).join(''))}
+<p style="margin:6px 0 0;font-size:13px;color:${C.muted}">Jemputan Luar hanya untuk wakil MBS ke program kecil dan mesyuarat. Program besar seperti HBN dikira mengikut tahapnya sendiri.</p>
+${tbl('Forum dan inisiatif', [
+      row(`Mulakan topik yang diluluskan (maksimum ${R.topicMonthlyCap} topik sebulan)`, `+${R.topic}`),
+      row(`Topik aktif: ${R.activeRepliers} ahli lain membalas`, `+${R.active}`),
+      row('Dijadikan cadangan inisiatif dan disenarai pendek oleh MBS', `+${R.shortlisted}`),
+      row('Inisiatif diluluskan MBS', `+${R.approvedFounder} (+${R.approvedTeam} setiap ahli pasukan)`),
+      row('Inisiatif dilaksanakan sebagai program', `+${R.completedFounder} (+${R.completedTeam} setiap ahli pasukan)`)].join(''))}
+${tbl('Perkenalkan ahli baharu', `${referral.AGE_BANDS.map(([lo, hi, pts]) => row(hi === Infinity ? `${lo} tahun ke atas` : `${lo}-${hi} tahun`, `${pts} mata`)).join('')}`)}
+<p style="margin:6px 0 0;font-size:13px;color:${C.muted}">Mata ikut umur ahli baharu yang anda perkenalkan. Kadar ini tidak berubah.</p></td></tr>`);
+  }
+
   if (o.programs) {
     rows.push(heading(['Program untuk ahli', `Program ${label}`]));
     rows.push(programs.length ? programs.map((p) => `<tr><td class="px" style="padding:8px 32px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border:1px solid ${C.line};border-radius:14px"><tr>
@@ -225,6 +245,12 @@ Majlis Belia Negeri Selangor · <a href="https://beliaselangor.com" style="color
   if (o.birthday) t.push('<!--lahir-->SELAMAT HARI LAHIR, {{NAMA}}! Seluruh warga MBS mendoakan anda sihat, gembira dan terus maju.<!--/lahir-->');
   if (o.festive && String(o.festiveText || '').trim()) t.push('SALAM PERAYAAN', String(o.festiveText).trim(), '');
   if (o.points) t.push('MATA BELIA ANDA: {{MATA}} mata', `${base}/akaun`, '');
+  if (o.rules2027) {
+    const R = pointRules.forumRates(pointRules.START_2027);
+    t.push('SISTEM MATA BELIA 2027', 'Mulai 1 Januari 2027 kiraan dimulakan semula; mata 2026 kekal.', 'Program:', ...pointRules.PROGRAM_LEVELS.map(([, l, p]) => `- ${l}: ${p} mata`),
+      'Forum dan inisiatif:', `- Topik diluluskan: +${R.topic} (maks ${R.topicMonthlyCap}/bulan)`, `- Topik aktif (${R.activeRepliers} balasan): +${R.active}`, `- Disenarai pendek: +${R.shortlisted}`,
+      `- Inisiatif diluluskan: +${R.approvedFounder} (+${R.approvedTeam} ahli pasukan)`, `- Inisiatif dilaksanakan: +${R.completedFounder} (+${R.completedTeam} ahli pasukan)`, '');
+  }
   if (o.programs) {
     t.push(`PROGRAM ${label.toUpperCase()}`);
     if (programs.length) programs.forEach((p) => t.push(`- ${p.title} (${fmtDate(p.starts_at)}${p.location ? `, ${p.location}` : ''}) ${link(p)}`));

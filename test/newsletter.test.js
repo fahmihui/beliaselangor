@@ -126,3 +126,17 @@ test('birthday wish only for members born in the issue month; festive greeting f
   assert.match(get(jun).html, /Selamat Tahun Baharu 2027/);
   assert.equal(buletin.birthdayCount(db, '2027-01'), 1);
 });
+
+test('Januari 2027 issue explains the 2027 points rules', () => {
+  const db = openDb(':memory:');
+  const issueId = buletin.createIssue(db, { month: '2027-01' });
+  const issue = buletin.getIssue(db, issueId);
+  assert.equal(issue.opts.rules2027, true);
+  const { html, text } = buletin.render(db, issue, { base: "http://x" });
+  assert.match(html, /Sistem Mata Belia 2027/);
+  assert.match(html, /Antarabangsa/);
+  assert.match(html, /Jemputan Luar, menjadi Wakil MBS/);
+  assert.match(text, /Inisiatif dilaksanakan: \+50 \(\+15 ahli pasukan\)/);
+  const feb = buletin.getIssue(db, buletin.createIssue(db, { month: '2027-02' }));
+  assert.equal(feb.opts.rules2027, false);
+});
