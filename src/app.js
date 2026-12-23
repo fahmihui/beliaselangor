@@ -1471,6 +1471,7 @@ ${list.map((n) => `<tr><td>${esc(buletin.monthLabel(n.month))}</td><td>${esc(n.s
 <label>Penutup (selepas semua bahagian)<textarea name="outro" rows="6">${esc(o.outro || '')}</textarea></label>
 <label>Tandatangan<textarea name="signoff" rows="2">${esc(n.signoff)}</textarea></label>
 <fieldset><legend>Bahagian</legend>
+${check('rules2027', 'Sistem Mata Belia 2027 (jadual kadar mata baharu)', o.rules2027)}
 ${check('points', 'Mata Belia ahli (baki mata setiap penerima)', o.points)}
 ${check('programs', `Program ${esc(buletin.monthLabel(n.month))} (Kategori Umum sahaja)`, o.programs)}
 ${check('berita', 'Berita terkini dari beliaselangor.com', o.berita)}
@@ -1501,7 +1502,7 @@ ${(o.beritaItems || []).map((b, i) => `<label style="display:flex;gap:8px;font-w
   const bOpts = (n, body) => {
     const keep = new Set([].concat(body.news ?? []).map(String));
     return {
-      points: !!body.points, programs: !!body.programs, berita: !!body.berita, recap: !!body.recap, recapSame: !!body.recapSame, recapExtra: String(body.recapExtra || '').slice(0, 1500),
+      points: !!body.points, rules2027: !!body.rules2027, programs: !!body.programs, berita: !!body.berita, recap: !!body.recap, recapSame: !!body.recapSame, recapExtra: String(body.recapExtra || '').slice(0, 1500),
       outro: String(body.outro || '').slice(0, 3000), birthday: !!body.birthday, festive: !!body.festive, festiveText: String(body.festiveText || '').slice(0, 1000),
       beritaItems: (n.opts.beritaItems || []).map((b, i) => ({ ...b, hidden: !keep.has(String(i)) })),
     };
