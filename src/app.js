@@ -1043,7 +1043,8 @@ ${svc.AUDIENCES.map(([c, label, hint]) => `<label style="display:flex;gap:8px;fo
 <div class="chips">${ref.interests.map((i) => `<label class="chip"><input type="checkbox" name="interests" value="${esc(i.code)}"${[].concat(v.interests ?? []).includes(i.code) ? ' checked' : ''}><span>${esc(i.name)}</span></label>`).join('')}</div></fieldset>
 <label>Mula (waktu Malaysia)<input type="datetime-local" name="starts_at" required value="${esc(v.starts_at)}"></label>
 <label>Tamat (waktu Malaysia)<input type="datetime-local" name="ends_at" required value="${esc(v.ends_at)}"></label>
-<label>Kapasiti (kosongkan jika tiada had)<input type="number" min="1" name="capacity" value="${esc(v.capacity)}"></label>
+<label>Kapasiti (kosongkan jika tiada had)<input type="number" min="1" name="capacity" placeholder="Contoh: 100" value="${esc(v.capacity)}">
+<span class="hint">Jumlah maksimum peserta. Contoh: isi 100 jika dewan muat 100 orang; pendaftaran ditutup sendiri apabila penuh.</span></label>
 <label id="mata-kat">Kategori Mata<select name="points_level"><option value="">Pilih kategori</option>${rules.PROGRAM_LEVELS.map(([c, label, pts]) => opt(c, `${label} (${pts} mata)`, v.points_level ?? (!v.id && med?.id ? 'daerah' : ''))).join('')}</select>
 <span class="hint">Program mulai 1 Januari 2027: mata bila hadir ikut kategori ini. <b>Jemputan Luar</b> hanya untuk wakil MBS ke program kecil-kecilan, termasuk mesyuarat. Program besar seperti HBN ikut peringkatnya, contohnya Kebangsaan.</span></label>
 <label id="mata-manual">Mata bila hadir<input type="number" min="0" name="points" value="${esc(v.points ?? 10)}">
