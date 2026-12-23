@@ -134,11 +134,12 @@ test('HTTP: admin creates program, QR json and CSV work', async () => {
       body: new URLSearchParams({ email: 'admin@x.my', password: 'password1', next: '/admin' }) });
     const cookie = r.headers.get('set-cookie').split(';')[0];
     r = await fetch(`${base}/admin/program/baru`, { method: 'POST', redirect: 'manual', headers: { cookie },
-      body: new URLSearchParams({ title: 'Forum Belia', starts_at: '2027-01-10T09:00', ends_at: '2027-01-10T13:00', points: '15', capacity: '' }) });
+      body: new URLSearchParams({ title: 'Forum Belia', starts_at: '2027-01-10T09:00', ends_at: '2027-01-10T13:00', points: '15', points_level: 'kebangsaan', capacity: '' }) });
     assert.equal(r.status, 302);
     const id = r.headers.get('location').match(/program\/(\d+)/)[1];
     const prog = svc.getProgram(db, id);
     assert.equal(prog.starts_at, '2027-01-10T01:00:00.000Z', 'entered as Malaysia time');
+    assert.equal(prog.points, 20, '2027 program: points come from the Kategori Mata, not the typed number');
     r = await fetch(`${base}/admin/program/${id}/qr.json`, { headers: { cookie } });
     const j = await r.json();
     assert.match(j.qr, /^data:image\/png;base64,/);

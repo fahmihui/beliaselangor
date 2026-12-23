@@ -119,7 +119,7 @@ function memberSummary(db, profile) {
   const attended = db.prepare(`SELECT COUNT(*) AS n FROM registrations WHERE member_id = ? AND status = 'attended'`).get(profile.id).n;
   const referred = db.prepare('SELECT COUNT(*) AS n FROM members WHERE referrer_id = ? AND deleted_at IS NULL').get(profile.id).n;
   return {
-    balance: svc.pointsBalance(db, profile.id),
+    balance: svc.pointsThisYear(db, profile.id),
     rank: mine?.rank || null,
     rankedCount: ranked.length,
     profilePct: Math.round((done / checks.length) * 100),

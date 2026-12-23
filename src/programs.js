@@ -4,6 +4,8 @@ const { UserError } = require('./errors');
 const { setProgramInterests, MBS_POSITION_SQL, VISIBLE_SQL } = require('./members');
 const { verifyToken, verifyTicket, checkinOpen } = require('./checkin');
 const { newShortCode } = require('./shortcode');
+const rules = require('./points-rules');
+const { yearStart } = require('./leaderboard');
 
 // ---------- Kategori Program (who may see and register) ----------
 // umum: everyone, signed in or not. berjawatan: members whose profile lists a
@@ -63,7 +65,9 @@ function slugify(s) {
 }
 
 // Checks the organiser's form and returns the column values shared by create and update.
-function programFields(db, p) {
+// Programs starting from 1 Jan 2027 take their points from the Kategori Mata;
+// requireLevel (the admin form) refuses to save one without it.
+function programFields(db, p, { requireLevel = false } = {}) {
   const title = String(p.title || '').trim();
   if (!title) throw new UserError('Sila isi tajuk program.');
   const starts = new Date(p.starts_at), ends = new Date(p.ends_at);
@@ -71,30 +75,32 @@ function programFields(db, p) {
   if (ends <= starts) throw new UserError('Masa tamat mesti selepas masa mula.');
   const capacity = p.capacity === '' || p.capacity == null ? null : parseInt(p.capacity, 10);
   if (capacity !== null && !(capacity > 0)) throw new UserError('Kapasiti mesti nombor positif.');
-  const points = parseInt(p.points ?? 0, 10);
+  const level = rules.usesLevels(starts) ? rules.levelOf(p.points_level) : null;
+  if (requireLevel && !level && rules.usesLevels(starts)) throw new UserError('Sila pilih Kategori Mata untuk program mulai 1 Januari 2027.');
+  const points = level ? level[2] : parseInt(p.points ?? 0, 10);
   if (!(points >= 0)) throw new UserError('Mata mesti 0 atau lebih.');
   const status = ['draft', 'published', 'closed', 'cancelled'].includes(p.status) ? p.status : 'published';
   // Optional: a district program (only that daerah's members see it recommended).
   const audience = AUDIENCES.some(([c]) => c === p.audience) ? p.audience : 'umum';
   const districtId = p.district ? db.prepare('SELECT id FROM districts WHERE code = ?').get(String(p.district))?.id ?? null : null;
   return { title, description: String(p.description || ''), location: String(p.location || ''),
-    starts_at: starts.toISOString(), ends_at: ends.toISOString(), capacity, points,
+    starts_at: starts.toISOString(), ends_at: ends.toISOString(), capacity, points, points_level: level?.[0] ?? null,
     allow_walk_in: p.allow_walk_in ? 1 : 0, status, district_id: districtId, audience };
 }
 
 // createdBy: the member who added it (kept for the record).
-function createProgram(db, p, createdBy = null) {
-  const f = programFields(db, p);
+function createProgram(db, p, createdBy = null, opts = {}) {
+  const f = programFields(db, p, opts);
   const title = f.title;
   let slug = slugify(title), n = 1;
   while (db.prepare('SELECT 1 FROM programs WHERE slug = ?').get(slug)) slug = `${slugify(title)}-${++n}`;
 
   return tx(db, () => {
     const r = db.prepare(`INSERT INTO programs
-      (slug, title, description, location, starts_at, ends_at, capacity, points, allow_walk_in, status, checkin_secret, district_id, created_by, audience, short_code)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      (slug, title, description, location, starts_at, ends_at, capacity, points, allow_walk_in, status, checkin_secret, district_id, created_by, audience, short_code, points_level)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       slug, f.title, f.description, f.location, f.starts_at, f.ends_at, f.capacity, f.points,
-      f.allow_walk_in, f.status, crypto.randomBytes(32).toString('hex'), f.district_id, createdBy, f.audience, newShortCode(db));
+      f.allow_walk_in, f.status, crypto.randomBytes(32).toString('hex'), f.district_id, createdBy, f.audience, newShortCode(db), f.points_level);
     const id = Number(r.lastInsertRowid);
     setProgramInterests(db, id, p.interests);
     return id;
@@ -103,13 +109,13 @@ function createProgram(db, p, createdBy = null) {
 
 // Edit a program. The slug stays the same so shared links and printed QR posters
 // keep working. A new points value counts only for check-ins from now on.
-function updateProgram(db, id, p) {
-  const f = programFields(db, p);
+function updateProgram(db, id, p, opts = {}) {
+  const f = programFields(db, p, opts);
   if (!db.prepare('SELECT 1 FROM programs WHERE id = ?').get(id)) throw new UserError('Program tidak dijumpai.');
   tx(db, () => {
     db.prepare(`UPDATE programs SET title = ?, description = ?, location = ?, starts_at = ?, ends_at = ?, capacity = ?,
-      points = ?, allow_walk_in = ?, status = ?, district_id = ?, audience = ? WHERE id = ?`).run(
-      f.title, f.description, f.location, f.starts_at, f.ends_at, f.capacity, f.points, f.allow_walk_in, f.status, f.district_id, f.audience, id);
+      points = ?, allow_walk_in = ?, status = ?, district_id = ?, audience = ?, points_level = ? WHERE id = ?`).run(
+      f.title, f.description, f.location, f.starts_at, f.ends_at, f.capacity, f.points, f.allow_walk_in, f.status, f.district_id, f.audience, f.points_level, id);
     setProgramInterests(db, id, p.interests);
   });
 }
@@ -281,6 +287,17 @@ function pointsBalance(db, memberId) {
   return db.prepare('SELECT COALESCE(SUM(delta),0) AS b FROM points_ledger WHERE member_id = ?').get(memberId).b;
 }
 
+// Points of the current points year (starts at 0 every 1 January), and the
+// totals of the years before it. Nothing is deleted at the turn of the year:
+// pointsBalance above still counts every row.
+function pointsThisYear(db, memberId, start = yearStart()) {
+  return db.prepare('SELECT COALESCE(SUM(delta),0) AS b FROM points_ledger WHERE member_id = ? AND created_at >= ?').get(memberId, start.utc).b;
+}
+function pointsPastYears(db, memberId, start = yearStart()) {
+  return db.prepare(`SELECT strftime('%Y', created_at, '+8 hours') AS year, SUM(delta) AS points FROM points_ledger
+    WHERE member_id = ? AND created_at < ? GROUP BY year ORDER BY year DESC`).all(memberId, start.utc);
+}
+
 function pointsHistory(db, memberId) {
   return db.prepare('SELECT * FROM points_ledger WHERE member_id = ? ORDER BY id DESC').all(memberId);
 }
@@ -303,5 +320,5 @@ function attendees(db, programId) {
 module.exports = {
   AUDIENCES, audienceLabel, VISIBLE_SQL, visibleArgs, hasMbsPosition, canView, invitees, invite, uninvite, inviteCandidates,
   createProgram, updateProgram, setPoster, removePoster, posterOk, getPoster, POSTER_MAX, listPrograms, getProgram, getRegistration, isFull, register, cancelRegistration,
-  checkIn, manualCheckIn, attendCandidates, addAttendees, awardPoints, pointsBalance, pointsHistory, myRegistrations, attendees,
+  checkIn, manualCheckIn, attendCandidates, addAttendees, awardPoints, pointsBalance, pointsThisYear, pointsPastYears, pointsHistory, myRegistrations, attendees,
 };

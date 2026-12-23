@@ -14,6 +14,7 @@
 const crypto = require('node:crypto');
 const { esc, fmtDate } = require('./views');
 const pii = require('./pii');
+const { pointsThisYear } = require('./programs');
 const perayaan = require('./perayaan');
 
 const MONTHS = ['Januari', 'Februari', 'Mac', 'April', 'Mei', 'Jun', 'Julai', 'Ogos', 'September', 'Oktober', 'November', 'Disember'];
@@ -261,7 +262,7 @@ const bornIn = (member, ym) => !!member.birth_date && member.birth_date.slice(5,
 const birthdayCount = (db, ym) => db.prepare(`SELECT COUNT(*) AS n ${RECIPIENTS_SQL} AND substr(birth_date, 6, 2) = ?`).get(ym.slice(5, 7)).n;
 
 function messageFor(db, issue, member, { base, html, text, showBirthday = null }) {
-  const points = db.prepare('SELECT COALESCE(SUM(delta),0) AS b FROM points_ledger WHERE member_id = ?').get(member.id).b;
+  const points = pointsThisYear(db, member.id);
   const unsubUrl = `${base}/buletin/berhenti/${unsubToken(member.id)}`;
   const vars = { name: member.name, points, unsubUrl, web: webUrl(base, issue), birthday: showBirthday ?? bornIn(member, issue.month) };
   return {

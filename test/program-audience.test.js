@@ -71,7 +71,7 @@ test('restricted program pages are hidden; admin sets Kategori and invites by na
     const cookie = as(admin).cookie;
     r = await fetch(`${base}/admin/program/baru`, { headers: { cookie } });
     assert.match(await r.text(), /Kategori Program[\s\S]*name="audience" value="jemputan"/);
-    r = await fetch(`${base}/admin/program/${khas}/kemaskini`, form(cookie, { title: 'Taklimat Pimpinan', starts_at: '2027-01-05T09:00', ends_at: '2027-01-05T12:00', points: '5', status: 'published', audience: 'umum' }));
+    r = await fetch(`${base}/admin/program/${khas}/kemaskini`, form(cookie, { title: 'Taklimat Pimpinan', starts_at: '2027-01-05T09:00', ends_at: '2027-01-05T12:00', points: '5', points_level: 'daerah', status: 'published', audience: 'umum' }));
     assert.equal(r.status, 302);
     assert.equal(svc.getProgram(db, khas).audience, 'umum');
 
