@@ -79,6 +79,9 @@ const EDUCATION_LEVELS = [
 
 const GENDERS = [['L', 'Lelaki'], ['P', 'Perempuan']];
 
+// Kaum: optional, answered by the member. Only totals are shown to admins.
+const RACES = [['melayu', 'Melayu'], ['cina', 'Cina'], ['india', 'India'], ['lain', 'Lain-lain']];
+
 // GUESS: starting forum categories. MBS can rename or add more.
 const FORUM_CATEGORIES = [
   ['umum', 'Sembang umum', 'Perbincangan bebas sesama belia Selangor.'],
@@ -111,4 +114,4 @@ const POSITIONS = [
 ];
 const MAX_POSITIONS = 3;
 
-module.exports = { DISTRICTS, AFFILIATES, INTERESTS, EDUCATION_LEVELS, GENDERS, FORUM_CATEGORIES, POSITIONS, MAX_POSITIONS };
+module.exports = { DISTRICTS, AFFILIATES, INTERESTS, EDUCATION_LEVELS, GENDERS, RACES, FORUM_CATEGORIES, POSITIONS, MAX_POSITIONS };

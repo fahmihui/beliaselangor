@@ -4,13 +4,13 @@
 const pii = require('./pii');
 const { tx } = require('./db');
 const { UserError } = require('./errors');
-const { EDUCATION_LEVELS, GENDERS, POSITIONS, MAX_POSITIONS } = require('./reference');
+const { EDUCATION_LEVELS, GENDERS, RACES, POSITIONS, MAX_POSITIONS } = require('./reference');
 const avatars = require('./avatars');
 const referral = require('./referral');
 
 // Bump when the privacy notice text in app.js changes; members who agreed to
 // an older version can be asked again.
-const CONSENT_VERSION = '2026-12-v1';
+const CONSENT_VERSION = '2026-12-v2';
 
 const asArray = (v) => (v == null || v === '' ? [] : Array.isArray(v) ? v : [v]);
 const clip = (v, n = 120) => String(v ?? '').trim().slice(0, n) || null;
@@ -22,6 +22,7 @@ function referenceData(db) {
     interests: db.prepare('SELECT * FROM interests WHERE active=1 ORDER BY name').all(),
     educationLevels: EDUCATION_LEVELS,
     genders: GENDERS,
+    races: RACES,
     positions: POSITIONS,
     maxPositions: MAX_POSITIONS,
     referralSources: referral.SOURCES,
@@ -48,6 +49,12 @@ function parseProfile(db, body, { memberId = null, hasIc = false, requireConsent
 
   if (!GENDERS.some(([c]) => c === body.gender)) throw new UserError('Sila pilih jantina.');
   out.gender = body.gender;
+
+  // Optional. Forms without the field leave what is stored alone.
+  if (body.race !== undefined) {
+    out.race = body.race || null;
+    if (out.race && !RACES.some(([c]) => c === out.race)) throw new UserError('Pilihan kaum tidak sah.');
+  }
 
   const district = db.prepare('SELECT id FROM districts WHERE code = ?').get(String(body.district || ''));
   if (!district) throw new UserError('Sila pilih daerah.');
@@ -137,7 +144,7 @@ function parseUsername(db, value, memberId) {
   return u;
 }
 
-const PROFILE_COLUMNS = ['ic_enc', 'ic_hash', 'ic_last4', 'birth_date', 'gender', 'district_id', 'affiliate_id',
+const PROFILE_COLUMNS = ['ic_enc', 'ic_hash', 'ic_last4', 'birth_date', 'gender', 'race', 'district_id', 'affiliate_id',
   'affiliate_other', 'education_level', 'institution', 'field_of_study', 'consent_version', 'consent_at', 'has_position',
   'referral_source', 'referral_detail', 'referrer_id'];
 
@@ -212,6 +219,7 @@ function exportData(db, memberId) {
     akaun: {
       nama: m.name, emel: m.email, nama_pengguna: m.username, telefon: m.phone, dicipta: m.created_at,
       no_ic: m.ic_enc ? pii.decryptIc(m.ic_enc) : null, tarikh_lahir: m.birth_date, jantina: m.gender,
+      kaum: RACES.find(([c]) => c === m.race)?.[1] || null,
       daerah: m.district_name, badan_gabungan: m.affiliate_name || m.affiliate_other,
       pendidikan: { tahap: m.education_level, institusi: m.institution, bidang: m.field_of_study },
       minat: m.interests.map((i) => i.name),
@@ -262,7 +270,7 @@ function deleteAccount(db, memberId) {
   tx(db, () => {
     const { email } = db.prepare('SELECT email FROM members WHERE id = ?').get(memberId);
     db.prepare(`UPDATE members SET name = 'Ahli dipadam', email = ?, phone = NULL, password_hash = '!', username = NULL, avatar = NULL, has_position = NULL,
-      ic_enc = NULL, ic_hash = NULL, ic_last4 = NULL, birth_date = NULL, gender = NULL,
+      ic_enc = NULL, ic_hash = NULL, ic_last4 = NULL, birth_date = NULL, gender = NULL, race = NULL,
       affiliate_other = NULL, referral_detail = NULL, institution = NULL, field_of_study = NULL, education_level = NULL,
       deleted_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`)
       .run(`dipadam-${memberId}@invalid`, memberId);
@@ -328,8 +336,17 @@ function membershipStats(db) {
     LEFT JOIN members m ON m.district_id = d.id AND m.deleted_at IS NULL GROUP BY d.id ORDER BY n DESC, d.name`).all();
   const affiliates = db.prepare(`SELECT a.name, COUNT(*) AS n FROM members m JOIN affiliates a ON a.id = m.affiliate_id
     WHERE m.deleted_at IS NULL GROUP BY a.id ORDER BY n DESC, a.name LIMIT 5`).all();
+  const raceCounts = Object.fromEntries(db.prepare(`SELECT m.race, COUNT(*) AS n ${live} AND m.race IS NOT NULL GROUP BY m.race`)
+    .all().map((r) => [r.race, r.n]));
+  const races = RACES.map(([code, name]) => ({ code, name, n: raceCounts[code] || 0 }));
+  // A member can pick several interests, so these don't add up to the member count.
+  const interests = db.prepare(`SELECT i.name, COUNT(m.id) AS n FROM interests i
+    LEFT JOIN member_interests mi ON mi.interest_id = i.id LEFT JOIN members m ON m.id = mi.member_id AND m.deleted_at IS NULL
+    WHERE i.active = 1 GROUP BY i.id ORDER BY n DESC, i.name`).all();
+  const withInterest = one(`SELECT COUNT(DISTINCT m.id) AS n FROM members m JOIN member_interests mi ON mi.member_id = m.id
+    JOIN interests i ON i.id = mi.interest_id AND i.active = 1 WHERE m.deleted_at IS NULL`).n;
   const ages = db.prepare(`SELECT m.birth_date FROM members m WHERE m.deleted_at IS NULL AND m.birth_date IS NOT NULL`).all();
-  return { ...t, monthly, districts, affiliates, birthDates: ages.map((r) => r.birth_date) };
+  return { ...t, monthly, districts, affiliates, races, interests, withInterest, birthDates: ages.map((r) => r.birth_date) };
 }
 
 // ---------- Matching members and programs ----------

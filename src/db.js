@@ -291,6 +291,7 @@ const ADDED_COLUMNS = {
     ['ic_last4', 'TEXT'],
     ['birth_date', 'TEXT'],        // YYYY-MM-DD, derived from IC
     ["gender", "TEXT CHECK (gender IN ('L','P'))"],
+    ['race', 'TEXT'],              // kaum: code from RACES, NULL = not answered
     ['district_id', 'INTEGER REFERENCES districts(id)'],
     ['affiliate_id', 'INTEGER REFERENCES affiliates(id)'],  // NULL = individu
     ['affiliate_other', 'TEXT'],   // free text when their body isn't listed

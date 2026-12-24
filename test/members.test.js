@@ -205,6 +205,53 @@ test('ensureAdmin creates the first admin once from env values', () => {
   assert.ok(auth.login(db, 'urusetia@x.my', 'rahsia-panjang-1'));
 });
 
+test('kaum: optional, validated, admins see percentages only', async () => {
+  const db = openDb(':memory:');
+  auth.createMember(db, { name: 'Admin', email: 'admin@x.my', password: 'password1', role: 'admin' });
+  const answers = ['melayu', 'melayu', 'melayu', 'cina', 'india', 'lain', '', undefined];
+  const ids = answers.map((race, i) => newMember(db, `k${i}@x.my`, { ...PROFILE, ic: `020315-10-52${10 + i}`, race }));
+  assert.throws(() => members.parseProfile(db, { ...PROFILE, ic: '020315-10-5299', race: 'x' }), /kaum/);
+
+  assert.deepEqual(members.membershipStats(db).races.map((r) => [r.name, r.n]),
+    [['Melayu', 3], ['Cina', 1], ['India', 1], ['Lain-lain', 1]]);
+  await withServer(db, async (base) => {
+    const cookie = await loginAs(base, 'admin@x.my');
+    const html = await (await fetch(`${base}/admin/ahli`, { headers: { cookie } })).text();
+    assert.match(html, /<span title="Melayu">Melayu<\/span>.*?50\.0% <small>\(3\)/);
+    assert.match(html, /<span title="Cina">Cina<\/span>.*?16\.7% <small>\(1\)/);
+    assert.match(html, /daripada 6 ahli yang menyatakan kaum\. 3 ahli belum/);
+    const csv = await (await fetch(`${base}/admin/ahli.csv`, { headers: { cookie } })).text();
+    assert.ok(!/melayu,|kaum/i.test(csv), 'not exported per member');
+  });
+
+  // A form without the field keeps the answer; an empty choice clears it.
+  const base = { name: 'K', gender: 'P', district: 'gombak' };
+  members.updateProfile(db, ids[3], base);
+  assert.equal(members.exportData(db, ids[3]).akaun.kaum, 'Cina');
+  members.updateProfile(db, ids[3], { ...base, race: '' });
+  assert.equal(members.getProfile(db, ids[3]).race, null);
+  members.deleteAccount(db, ids[0]);
+  assert.equal(members.getProfile(db, ids[0]).race, null);
+  assert.equal(members.membershipStats(db).races[0].n, 2);
+});
+
+test('dashboard: interests as a share of members who picked any', async () => {
+  const db = openDb(':memory:');
+  auth.createMember(db, { name: 'Admin', email: 'admin@x.my', password: 'password1', role: 'admin' });
+  const picks = [['digital', 'sukan'], ['digital'], [], ['sukan']];
+  const ids = picks.map((interests, i) => newMember(db, `m${i}@x.my`, { ...PROFILE, ic: `020315-10-53${10 + i}`, interests }));
+  members.deleteAccount(db, ids[3]);
+  const st = members.membershipStats(db);
+  assert.equal(st.withInterest, 2);
+  assert.deepEqual(st.interests.slice(0, 2).map((r) => r.n), [2, 1]);
+  await withServer(db, async (base) => {
+    const cookie = await loginAs(base, 'admin@x.my');
+    const html = await (await fetch(`${base}/admin/ahli`, { headers: { cookie } })).text();
+    assert.match(html, /Teknologi &amp; digital<\/span>.*?100\.0% <small>\(2\)/);
+    assert.match(html, /Sukan &amp; rekreasi<\/span>.*?50\.0% <small>\(1\)/);
+  });
+});
+
 test('HTTP: admin member list shows the 10 newest by default, search shows all, dashboard counts', async () => {
   const db = openDb(':memory:');
   auth.createMember(db, { name: 'Admin', email: 'admin@x.my', password: 'password1', role: 'admin' });

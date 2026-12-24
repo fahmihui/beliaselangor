@@ -160,6 +160,8 @@ ${icMasked
 <span class="hint">Untuk mengesahkan keahlian dan umur. Disimpan secara tersulit.</span></label>`}
 <div class="two"><label>Jantina<select name="gender" required>${opt('', 'Pilih', v.gender)}${ref.genders.map(([c, n]) => opt(c, n, v.gender)).join('')}</select></label>
 <label>No. telefon (WhatsApp)<input name="phone" inputmode="tel" maxlength="30" placeholder="012-345 6789" value="${esc(v.phone)}" autocomplete="tel"><span class="muted small" style="font-weight:400">Untuk set semula kata laluan melalui WhatsApp jika anda terlupa.</span></label></div>
+<label>Kaum (pilihan)<select name="race">${opt('', 'Tidak dinyatakan', v.race)}${ref.races.map(([c, n]) => opt(c, n, v.race)).join('')}</select>
+<span class="hint">Untuk statistik komposisi ahli sahaja. Urus setia hanya melihat jumlah dan peratusan, bukan jawapan anda.</span></label>
 </fieldset>
 <fieldset><legend>Keahlian MBS</legend>
 <label>Daerah<select name="district" required>${opt('', 'Pilih daerah', v.district)}${ref.districts.map((d) => opt(d.code, d.name, v.district)).join('')}</select></label>
@@ -463,7 +465,7 @@ ${newPasswordFields}<button class="block">Simpan kata laluan baru</button></form
 
   // Stored profile -> form values (codes).
   const profileValues = (p) => ({
-    name: p.name, phone: p.phone, gender: p.gender, district: p.district_code,
+    name: p.name, phone: p.phone, gender: p.gender, race: p.race, district: p.district_code,
     affiliate: p.affiliate_code || (p.affiliate_other ? 'lain' : ''), affiliate_other: p.affiliate_other,
     education_level: p.education_level, institution: p.institution, field_of_study: p.field_of_study, interests: p.interests,
     has_position: p.has_position == null ? '' : p.has_position ? 'ya' : 'tidak', positions: p.positions,
@@ -518,6 +520,7 @@ ${past.map((y) => `<p style="margin:2px 0 0">Mata ${y.year}: <b>${y.points}</b> 
 ${myRank ? `<p style="margin:6px 0 0">Kedudukan <b>ke-${myRank.rank}</b> daripada ${rankedCount} ahli tahun ini · <a href="/papan-pendahulu">Papan pendahulu</a></p>` : '<p class="small muted" style="margin:6px 0 0">Kumpul mata tahun ini untuk masuk <a href="/papan-pendahulu">papan pendahulu</a>.</p>'}</div>
 <div class="card" style="margin:0"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Profil</h2><a class="btn secondary" style="padding:6px 14px" href="/profil">Kemas kini</a></div>
 ${members.isProfileComplete(p) ? `<table class="kv">${p.username ? row('Nama pengguna', esc(p.username)) : ''}${row('No. MyKad', esc(pii.maskIc(p.ic_last4)))}${row('Jantina', esc(genderName(p.gender)))}
+${row('Kaum', esc(ref.races.find(([c]) => c === p.race)?.[1] || ''))}
 ${row('Daerah', esc(p.district_name))}${row('Badan', esc(p.affiliate_name || p.affiliate_other || 'Ahli individu'))}
 ${row('Jawatan', p.positions.length ? p.positions.map((r) => `${esc(r.title)} <span class="muted">· ${esc(r.org)}</span>`).join('<br>') : p.has_position === 0 ? 'Tiada' : '')}
 ${row('Pendidikan', esc([eduName(p.education_level), p.field_of_study, p.institution].filter(Boolean).join(', ')))}
@@ -1235,6 +1238,11 @@ ${st.top.map((r) => `<tr><td>${esc(r.name)} <span class="muted small">@${esc(r.u
     const maxMonth = Math.max(1, ...st.monthly.map((m) => m.n));
     const monthName = (ym) => new Date(`${ym}-15T00:00:00Z`).toLocaleDateString('ms-MY', { month: 'short', year: '2-digit', timeZone: 'UTC' });
     const bars = (rows, total) => rows.map(([label, n]) => `<div class="bar"><span>${esc(label)}</span><i><b style="width:${pct(n, total)}%"></b></i><em>${n}</em></div>`).join('');
+    const shareBars = (rows, total) => rows.map((r) => {
+      const share = ((100 * r.n) / total).toFixed(1);
+      return `<div class="bar wide"><span title="${esc(r.name)}">${esc(r.name)}</span><i><b style="width:${share}%"></b></i><em>${share}% <small>(${r.n})</small></em></div>`;
+    }).join('');
+    const raced = st.races.reduce((a, r) => a + r.n, 0); // members who answered
     const maxDistrict = Math.max(1, ...st.districts.map((d) => d.n));
     const delta = st.month - st.last_month;
     return `<section class="mstats">
@@ -1249,7 +1257,11 @@ ${st.top.map((r) => `<tr><td>${esc(r.name)} <span class="muted small">@${esc(r.u
 <div class="card"><h3>Ikut daerah</h3>${st.districts.map((d) => `<div class="bar"><span>${esc(d.name)}</span><i><b style="width:${Math.round((100 * d.n) / maxDistrict)}%"></b></i><em>${d.n}</em></div>`).join('')}</div>
 <div class="card"><h3>Jantina dan umur</h3>${bars([['Lelaki', st.male], ['Perempuan', st.female]], st.male + st.female)}
 <div style="height:10px"></div>${bars(ageBands, aged)}</div>
-<div class="card"><h3>Badan teratas</h3>${st.affiliates.length ? bars(st.affiliates.map((a) => [a.name, a.n]), st.affiliates[0].n) : '<p class="muted small">Belum ada.</p>'}
+<div class="card"><h3>Komposisi kaum</h3>${raced ? shareBars(st.races, raced) : '<p class="muted small">Belum ada jawapan.</p>'}
+<p class="small muted" style="margin:10px 0 0">${raced ? `Peratus daripada ${raced} ahli yang menyatakan kaum. ` : ''}${st.total - raced} ahli belum menyatakan.</p></div>
+<div class="card full"><h3>Minat &amp; kecenderungan</h3>${st.withInterest ? `<div class="barcols">${shareBars(st.interests, st.withInterest)}</div>` : '<p class="muted small">Belum ada jawapan.</p>'}
+<p class="small muted" style="margin:10px 0 0">${st.withInterest ? `Peratus daripada ${st.withInterest} ahli yang memilih minat. Seorang ahli boleh memilih lebih daripada satu, jadi jumlah boleh melebihi 100%. ` : ''}${st.total - st.withInterest} ahli belum memilih.</p></div>
+<div class="card full"><h3>Badan teratas</h3>${st.affiliates.length ? bars(st.affiliates.map((a) => [a.name, a.n]), st.affiliates[0].n) : '<p class="muted small">Belum ada.</p>'}
 <p class="small muted" style="margin:10px 0 0">${st.individu} ahli individu (tiada badan)</p></div>
 </div></section>`;
   };
