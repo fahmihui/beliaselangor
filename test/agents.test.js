@@ -67,6 +67,9 @@ test('Program page: browsers still get HTML, with head tags, valid JSON-LD, link
   assert.match(r.text, new RegExp(`<link rel="canonical" href="${SITE}/program">`));
   const g = ld(r.text)['@graph'];
   assert.ok(g[0].sameAs.length && g[0].email);
+  assert.equal(g[0].telephone, '+60199004732');
+  assert.equal(g[0].address.postalCode, '40000');
+  assert.match(r.text, /href="tel:\+60199004732"/);
   assert.deepEqual(g.filter((n) => n['@type'] === 'Event').map((n) => n.name), ['Larian </script> Belia']);
   assert.match(r.text, /href="https:\/\/beliaselangor\.com\/about\/"/);
   assert.match(r.text, /href="https:\/\/beliaselangor\.com\/contact\/"/);
