@@ -1,9 +1,9 @@
-// Notis Privasi (PDPA 2010, s.7). DRAFT written by the developer: MBS must
-// review it (and ideally have it checked) before real members sign up.
+// Notis Privasi (PDPA 2010, s.7). Version 2026-12-v2 approved by MBS, December 2026.
+// MBS must approve any later change to the text.
 // When the text changes in substance, bump CONSENT_VERSION in members.js.
 module.exports = `<div class="card" style="max-width:800px">
 <p class="eyebrow">Akta Perlindungan Data Peribadi 2010</p><h1 style="text-transform:none">Notis Privasi</h1>
-<p class="muted small">Versi 2026-12-v2 · DRAF, menunggu semakan Majlis Belia Negeri Selangor</p>
+<p class="muted small">Versi 2026-12-v2</p>
 
 <h3>1. Siapa kami</h3>
 <p>Platform ahli ini dikendalikan oleh Majlis Belia Negeri Selangor (MBS), pertubuhan berdaftar PPBM 0024/08, sebagai pengguna data di bawah Akta Perlindungan Data Peribadi 2010 (APDP).</p>
