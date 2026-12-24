@@ -23,6 +23,7 @@ const pwreset = require('./password-reset');
 const home = require('./home');
 const buletin = require('./newsletter');
 const perayaan = require('./perayaan');
+const agents = require('./agents');
 
 // Fixed flash messages, picked by code in the query string, so the URL can't
 // be used to put arbitrary text on our page.
@@ -104,6 +105,9 @@ function createApp(db, {
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
   app.use(express.static(require('node:path').join(__dirname, '..', 'public'), { maxAge: '7d' }));
+  // The portal's public address, for links read by search engines and AI agents.
+  const site = (baseUrl || agents.DEFAULT_URL).replace(/\/+$/, '');
+  agents.mount(app, db, { site, express });
   app.use(express.urlencoded({ extended: false }));
   app.use(auth.sessionMiddleware(db));
   // member.mediator = the MBS Daerah a non-admin may run programs for, or null.
@@ -120,7 +124,7 @@ function createApp(db, {
       // Members who joined before the question existed: ask them once.
       body = `<div class="flash ok">Soalan baru dalam profil: <b>Siapa perkenalkan MBS kepada anda?</b> <a href="/profil#perkenalan">Jawab sekarang</a></div>${body}`;
     }
-    res.status(status).type('html').send(layout({ title, member: req.member, flash: f, body }));
+    res.status(status).type('html').send(layout({ title, member: req.member, flash: f, body, head: status === 200 ? res.locals.head : undefined }));
   };
   const err = (msg) => ({ type: 'err', msg });
   const handle = (fn) => async (req, res, next) => {
@@ -141,7 +145,7 @@ function createApp(db, {
   const canManage = (req, p) => isSuper(req) || (!!req.member?.mediator && (req.member.mediator.id === null || p.district_id === req.member.mediator.id));
   const origin = (req) => baseUrl || `${req.protocol}://${req.get('host')}`;
 
-  app.get('/', (req, res) => res.redirect('/program'));
+  app.get('/', (req, res) => res.set('Link', agents.linkHeader('/program')).redirect('/program'));
 
   // ---------- Accounts and member profile ----------
   const ref = members.referenceData(db);
@@ -604,10 +608,19 @@ ${bodies.length ? `<div class="card"><h2>Badan Gabungan paling aktif</h2><p clas
     res.redirect('/program?m=deleted');
   });
 
-  app.get('/privasi', (req, res) => render(req, res, 'Notis Privasi', PRIVACY_NOTICE));
+  // Description and canonical URL of a public page.
+  const head = (path, description, jsonLd) => ({ description, canonical: `${site}${path}`, jsonLd });
+
+  app.get('/privasi', (req, res) => {
+    res.locals.head = head('/privasi', 'Notis Privasi Portal Ahli Majlis Belia Negeri Selangor: data yang dikumpul, tujuannya, perlindungan dan hak anda di bawah APDP 2010.');
+    render(req, res, 'Notis Privasi', PRIVACY_NOTICE);
+  });
 
   // ---------- Program listing and registration ----------
   app.get('/program', handle(async (req, res) => {
+    res.set('Link', agents.linkHeader('/program')).vary('Accept');
+    if (agents.wantsMarkdown(req)) return agents.sendMarkdown(res, agents.homeMd(db, site));
+    res.locals.head = head('/program', agents.DESCRIPTION, agents.homeLd(db, site));
     const me = req.member;
     const list = svc.listPrograms(db, { memberId: me?.id });
     const recs = me && members.isProfileComplete(me) ? members.recommendedPrograms(db, me.id) : [];
@@ -683,7 +696,7 @@ ${openList}
 ${pastBlock}
 ${ajakBlock}
 ${newsBlock}
-${orgBlock}`);
+${orgBlock}${agents.webMcpScript}`);
   }));
 
   // Poster image by program id. Drafts only for admins.
@@ -715,6 +728,12 @@ ${orgBlock}`);
     if (!allowed && !canManage(req, p)) {
       if (!req.member) return res.redirect(`/log-masuk?next=${encodeURIComponent(`/program/${p.slug}`)}`);
       return render(req, res, 'Tidak dijumpai', '<p>Program tidak dijumpai.</p>', null, 404);
+    }
+    // Pimpinan and Jemputan programs get no Markdown, description or JSON-LD.
+    if (agents.publicProgram(db, p.slug)) {
+      res.set('Link', agents.linkHeader(`/program/${p.slug}`)).vary('Accept');
+      if (agents.wantsMarkdown(req)) return agents.sendMarkdown(res, agents.programMd(site, p));
+      res.locals.head = head(`/program/${p.slug}`, agents.programDescription(p), agents.programLd(site, p));
     }
     const active = reg && reg.status !== 'cancelled';
     const ended = Date.parse(p.ends_at) < Date.now();
@@ -778,6 +797,7 @@ ${shortUrl(req, p) ? `<p class="small muted" style="margin:14px 0 6px">${p.audie
   app.get('/forum', (req, res) => {
     const cats = forum.listCategories(db);
     const latest = forum.listThreads(db, { limit: 15 });
+    res.locals.head = head('/forum', 'Forum Belia Majlis Belia Negeri Selangor: kongsi pandangan, idea dan pengalaman bersama belia Selangor.');
     render(req, res, 'Forum', `<p class="eyebrow">Komuniti</p><h1>Forum Belia</h1>
 <p class="lead">Kongsi pandangan, idea dan pengalaman bersama belia Selangor.</p><p>${newButton(req)}</p>
 <div class="grid">${cats.map((c) => `<a class="card pcard" style="text-decoration:none;color:inherit" href="/forum/k/${esc(c.code)}">
@@ -923,6 +943,7 @@ ${steps.map((s) => `<li class="${s.done ? 'done' : ''}"><b>${s.done ? '✓' : `+
 
   app.get('/inisiatif', (req, res) => {
     const list = rewards.listInitiatives(db, { stages: ['proposed', 'shortlisted', 'approved', 'completed'] });
+    res.locals.head = head('/inisiatif', 'Inisiatif belia Selangor: idea dari Forum Belia MBS yang sedang dicadangkan, diluluskan dan dilaksanakan.');
     render(req, res, 'Inisiatif belia', `<p class="eyebrow"><a href="/forum">Forum</a></p><h1>Inisiatif belia</h1>
 <p class="lead">Idea dari forum yang sedang diusahakan oleh belia Selangor. Sertai pasukan untuk menjayakannya.</p>
 <div class="grid">${list.map((i) => `<a class="card pcard" style="text-decoration:none;color:inherit" href="/inisiatif/${i.id}">
