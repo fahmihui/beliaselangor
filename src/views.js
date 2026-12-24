@@ -125,6 +125,8 @@ table.kv th{font-size:12px;width:38%}
   font-size:13px;font-weight:600;letter-spacing:0;padding:6px 10px;border-radius:10px;opacity:0;pointer-events:none;transform:translateY(-4px);transition:.15s}
 .avatar:hover::after,.avatar:focus-visible::after{opacity:1;transform:none}
 table.kv th{padding:7px 6px}
+footer{border-top:1px solid var(--line);padding:18px 20px 28px;text-align:center;font-size:13px;color:var(--muted)}
+footer nav{display:flex;gap:6px 18px;justify-content:center;flex-wrap:wrap;margin-bottom:6px}
 .avatar.pic{background:none;overflow:hidden;padding:0}.avatar.pic svg{display:block;width:40px;height:40px}
 .avatar.pic:hover,.avatar.pic:focus-visible{background:none;box-shadow:0 0 0 3px var(--red)}
 .lbl{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
@@ -141,6 +143,7 @@ table.kv th{padding:7px 6px}
 // Avatar initials: first letters of the first two words, skipping
 // bin/binti/a/l/a/p style connectors (no photo upload yet).
 const { avatarSvg } = require('./avatars');
+const agents = require('./agents');
 
 function initials(name) {
   const skip = new Set(['bin', 'binti', 'bt', 'bte', 'b.', 'a/l', 'a/p', 'al', 'ap', 'anak', 'ak', 'd/o', 's/o']);
@@ -148,7 +151,16 @@ function initials(name) {
   return (words.slice(0, 2).map((w) => [...w][0]).join('') || '?').toUpperCase();
 }
 
-function layout({ title, member, flash, body }) {
+// head: extra tags for public pages (description, canonical URL, JSON-LD object).
+const headTags = ({ description, canonical, jsonLd } = {}) => [
+  description && `<meta name="description" content="${esc(description)}">`,
+  canonical && `<link rel="canonical" href="${esc(canonical)}">`,
+  jsonLd && `<script type="application/ld+json">${agents.inScript(jsonLd)}</script>`,
+].filter(Boolean).map((t) => `\n${t}`).join('');
+
+const footer = `<footer><nav aria-label="Maklumat MBS"><a href="${esc(agents.LINKS.about)}">Tentang MBS</a><a href="${esc(agents.LINKS.contact)}">Hubungi kami</a><a href="mailto:${agents.EMAIL}">${agents.EMAIL}</a><a href="/privasi">Notis Privasi</a><a href="${esc(agents.LINKS.privacy)}">Dasar Privasi laman web</a></nav>Majlis Belia Negeri Selangor · PPBM 0024/08</footer>`;
+
+function layout({ title, member, flash, body, head }) {
   const nav = member
     ? `${member.role === 'admin' ? '<a href="/admin">Admin</a>' : member.mediator ? `<a href="/admin">${member.mediator.id === null ? 'Pentadbir Negeri' : 'Mediator'}</a>` : ''}<a class="avatar${member.avatar ? ' pic' : ''}" href="/akaun" aria-label="Akaun saya: ${esc(member.name)}" data-name="${esc(member.name)}">${member.avatar ? avatarSvg(member.avatar, 40) : esc(initials(member.name))}</a>
        <form method="post" action="/log-keluar" style="display:inline"><button class="secondary" style="padding:6px 14px">Log keluar</button></form>`
@@ -156,10 +168,10 @@ function layout({ title, member, flash, body }) {
   return `<!doctype html><html lang="ms"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="/favicon.png"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800;900&display=swap" rel="stylesheet"><title>${esc(title)} · Majlis Belia Negeri Selangor</title>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800;900&display=swap" rel="stylesheet"><title>${esc(title)} · Majlis Belia Negeri Selangor</title>${headTags(head)}
 <style>${CSS}</style></head><body>
 <header><div class="in"><a class="brand" href="/program"><img src="/logo-mbs.png" alt="" width="44" height="44"><span><small>Platform rasmi</small><b>Majlis Belia Negeri Selangor</b></span></a><a href="/program">Program</a><a href="/forum">Forum</a><a href="/papan-pendahulu">Kedudukan</a>${nav}</div></header>
-<main>${flash ? `<div class="flash ${flash.type}">${esc(flash.msg)}</div>` : ''}${body}</main></body></html>`;
+<main>${flash ? `<div class="flash ${flash.type}">${esc(flash.msg)}</div>` : ''}${body}</main>${footer}</body></html>`;
 }
 
 // Kategori Program badge; nothing for Umum.
