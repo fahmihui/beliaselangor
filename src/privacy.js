@@ -3,7 +3,7 @@
 // When the text changes in substance, bump CONSENT_VERSION in members.js.
 module.exports = `<div class="card" style="max-width:800px">
 <p class="eyebrow">Akta Perlindungan Data Peribadi 2010</p><h1 style="text-transform:none">Notis Privasi</h1>
-<p class="muted small">Versi 2026-12-v1 · DRAF, menunggu semakan Majlis Belia Negeri Selangor</p>
+<p class="muted small">Versi 2026-12-v2 · DRAF, menunggu semakan Majlis Belia Negeri Selangor</p>
 
 <h3>1. Siapa kami</h3>
 <p>Platform ahli ini dikendalikan oleh Majlis Belia Negeri Selangor (MBS), pertubuhan berdaftar PPBM 0024/08, sebagai pengguna data di bawah Akta Perlindungan Data Peribadi 2010 (APDP).</p>
@@ -11,6 +11,7 @@ module.exports = `<div class="card" style="max-width:800px">
 <h3>2. Data yang kami kumpul</h3>
 <ul>
 <li>Nama, No. MyKad, jantina, tarikh lahir (diambil daripada No. MyKad), e-mel dan nombor telefon.</li>
+<li>Kaum, jika anda memilih untuk menyatakannya. Digunakan untuk statistik komposisi ahli sahaja; urus setia hanya melihat jumlah dan peratusan.</li>
 <li>Daerah, badan gabungan atau bersekutu anda.</li>
 <li>Maklumat pendidikan serta minat dan kecenderungan anda.</li>
 <li>Rekod pendaftaran program, kehadiran dan mata ganjaran.</li>

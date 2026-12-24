@@ -113,6 +113,7 @@ function memberSummary(db, profile) {
     ['Nama pengguna', !!profile.username],
     ['Avatar', !!profile.avatar],
     ['No. telefon', !!profile.phone],
+    ['Kaum', !!profile.race],
     ['Pendidikan', !!profile.education_level],
     ['Minat', profile.interests?.length > 0],
     ['Jawatan', profile.has_position != null],
