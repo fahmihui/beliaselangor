@@ -10,6 +10,10 @@ const { version } = require('../package.json');
 const DEFAULT_URL = 'https://ahli.beliaselangor.com';
 const ORG = 'Majlis Belia Negeri Selangor';
 const EMAIL = 'majlisbeliaselangor@gmail.com';
+const PHONE = '+60199004732';
+const PHONE_TEXT = '+60 19-900 4732';
+const STREET = 'Aras 4 & 5, Kompleks Belia dan Kebudayaan Negeri Selangor, Lot 4, Jalan 7/52, Seksyen 7';
+const ADDRESS = `${STREET}, 40000 Shah Alam, Selangor`;
 // Same profiles as the Organization data on beliaselangor.com (keep in step).
 const SAME_AS = [
   'https://www.facebook.com/majlisbeliaselangor', 'https://www.instagram.com/mbs.selangor',
@@ -71,7 +75,9 @@ const pagesMd = (site) => `- [Program](${site}/program): program belia yang dibu
 - [Notis Privasi](${site}/privasi): cara data ahli dikumpul dan dilindungi`;
 const aboutMd = `- [Tentang MBS](${LINKS.about}): latar belakang organisasi
 - [Hubungi MBS](${LINKS.contact}): saluran rasmi
-- E-mel: ${EMAIL}`;
+- E-mel: ${EMAIL}
+- Telefon: ${PHONE_TEXT}
+- Alamat: ${ADDRESS}`;
 
 const llmsTxt = (db, site) => `# Portal Ahli ${ORG}
 
@@ -143,9 +149,10 @@ const eventLd = (site, p) => ({
 });
 const orgLd = () => ({
   '@type': ['Organization', 'NGO'], '@id': orgId, name: ORG, alternateName: ['MBS', 'Majlis Belia Selangor'],
-  url: `${home.SITE}/`, logo: `${home.SITE}/wp-content/uploads/2026/01/LOGO-MBNS.png`, email: EMAIL,
+  url: `${home.SITE}/`, logo: `${home.SITE}/wp-content/uploads/2026/01/LOGO-MBNS.png`, email: EMAIL, telephone: PHONE,
+  address: { '@type': 'PostalAddress', streetAddress: STREET, postalCode: '40000', addressLocality: 'Shah Alam', addressRegion: 'Selangor', addressCountry: 'MY' },
   areaServed: { '@type': 'State', name: 'Selangor' },
-  contactPoint: { '@type': 'ContactPoint', contactType: 'general enquiries', email: EMAIL, url: LINKS.contact },
+  contactPoint: { '@type': 'ContactPoint', contactType: 'general enquiries', email: EMAIL, telephone: PHONE, url: LINKS.contact },
   sameAs: SAME_AS,
 });
 const homeLd = (db, site) => ({
@@ -285,6 +292,6 @@ const sendMarkdown = (res, text) => res.type('text/markdown').send(text);
 const linkHeader = (path) => `</llms.txt>; rel="describedby"; type="text/plain", <${path}>; rel="alternate"; type="text/markdown", </sitemap.xml>; rel="sitemap"; type="application/xml"`;
 
 module.exports = {
-  DEFAULT_URL, DESCRIPTION, EMAIL, LINKS, mount, wantsMarkdown, sendMarkdown, linkHeader, inScript, webMcpScript,
+  DEFAULT_URL, DESCRIPTION, EMAIL, PHONE, PHONE_TEXT, ADDRESS, LINKS, mount, wantsMarkdown, sendMarkdown, linkHeader, inScript, webMcpScript,
   homeMd, programMd, homeLd, programLd, programDescription, publicProgram,
 };

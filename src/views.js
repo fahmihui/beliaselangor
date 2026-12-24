@@ -160,7 +160,7 @@ const headTags = ({ description, canonical, jsonLd } = {}) => [
   jsonLd && `<script type="application/ld+json">${agents.inScript(jsonLd)}</script>`,
 ].filter(Boolean).map((t) => `\n${t}`).join('');
 
-const footer = `<footer><nav aria-label="Maklumat MBS"><a href="${esc(agents.LINKS.about)}">Tentang MBS</a><a href="${esc(agents.LINKS.contact)}">Hubungi kami</a><a href="mailto:${agents.EMAIL}">${agents.EMAIL}</a><a href="/privasi">Notis Privasi</a><a href="${esc(agents.LINKS.privacy)}">Dasar Privasi laman web</a></nav>Majlis Belia Negeri Selangor · PPBM 0024/08</footer>`;
+const footer = `<footer><nav aria-label="Maklumat MBS"><a href="${esc(agents.LINKS.about)}">Tentang MBS</a><a href="${esc(agents.LINKS.contact)}">Hubungi kami</a><a href="mailto:${agents.EMAIL}">${agents.EMAIL}</a><a href="tel:${agents.PHONE}">${agents.PHONE_TEXT}</a><a href="/privasi">Notis Privasi</a><a href="${esc(agents.LINKS.privacy)}">Dasar Privasi laman web</a></nav>Majlis Belia Negeri Selangor · PPBM 0024/08<br>${esc(agents.ADDRESS)}</footer>`;
 
 function layout({ title, member, flash, body, head }) {
   const nav = member
