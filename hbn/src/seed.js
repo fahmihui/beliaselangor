@@ -98,7 +98,7 @@ const EDITIONS = {
       { title: 'Rakan Bumi, Muzik, Digital', items: [['Tanam pokok dan plogging', 'Tree planting and plogging'], ['Busking dan persembahan artis', 'Busking and artist performances'], ['Pertandingan video TikTok', 'TikTok video contest']] },
     ],
     photos: [],
-    posters: posters(2024, 5, mbs),
+    posters: posters(2024, 4, mbs),
     galleryNote: ['Gambar hari acara 2024 belum dikumpulkan. Hubungi MBS jika anda menyimpannya.', 'Event photos from 2024 have not been collected yet. Contact MBS if you have any.'],
     links: [[['Video sorotan', 'Highlight video'], 'https://beliaselangor.com/arkib-video/sorotan-hari-belia-negara-peringkat-negeri-selangor-2024-ikbn-peretak-kuala-kubu-bharu/']],
   },
