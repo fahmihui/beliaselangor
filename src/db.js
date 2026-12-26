@@ -84,6 +84,18 @@ CREATE INDEX IF NOT EXISTS idx_pwreset_secret ON password_resets(secret_hash);
 CREATE INDEX IF NOT EXISTS idx_pwreset_member ON password_resets(member_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_pwreset_ip ON password_resets(ip, created_at);
 
+-- Links that confirm an e-mail address (src/email-verify.js). Only hashes are kept.
+CREATE TABLE IF NOT EXISTS email_links (
+  id          INTEGER PRIMARY KEY,
+  member_id   INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  email       TEXT NOT NULL,          -- the address being confirmed
+  secret_hash TEXT NOT NULL UNIQUE,
+  created_at  TEXT NOT NULL,
+  expires_at  TEXT NOT NULL,
+  used_at     TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_email_links_member ON email_links(member_id, created_at);
+
 CREATE TABLE IF NOT EXISTS programs (
   id             INTEGER PRIMARY KEY,
   slug           TEXT NOT NULL UNIQUE,
@@ -316,6 +328,8 @@ const ADDED_COLUMNS = {
     ['referral_source', 'TEXT'],   // how they heard of MBS: code from referral.SOURCES
     ['referral_detail', 'TEXT'],   // e.g. which platform or school
     ['referrer_id', 'INTEGER REFERENCES members(id)'],  // introducer, when referral_source = 'ahli'
+    ['email_pending', 'INTEGER'],       // see src/email-verify.js; NULL = nothing to confirm
+    ['guardian_consent_at', 'TEXT'],    // under 18: when the parent/guardian consent was ticked
     ['newsletter_opt_out', 'INTEGER'],  // 1 = berhenti melanggan Buletin Bulanan
   ],
   programs: [

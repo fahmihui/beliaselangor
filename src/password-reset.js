@@ -94,6 +94,8 @@ function completeWithToken(db, { token, password, confirm }) {
   const row = findToken(db, token);
   if (!row) throw new UserError('Pautan ini tidak sah atau sudah tamat tempoh. Minta pautan baru.');
   checkPasswords(password, confirm);
+  // The link reached this inbox, so the address is confirmed too.
+  db.prepare('UPDATE members SET email_pending = NULL WHERE id = ?').run(row.member_id);
   return finish(db, row, password);
 }
 
