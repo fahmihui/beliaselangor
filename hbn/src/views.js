@@ -30,7 +30,7 @@ const T = {
   source: ['Maklumat edisi lepas diambil daripada hebahan rasmi MBS dan JBSN Selangor.', 'Past edition details come from official MBS and JBSN Selangor announcements.'],
   past: ['Edisi terdahulu', 'Past editions'], all: ['Semua edisi', 'All editions'], full: ['Buka arkib', 'Open the archive'],
   date: ['Tarikh', 'Date'], venue: ['Lokasi', 'Venue'], theme: ['Tema', 'Theme'], hours: ['Waktu', 'Hours'],
-  gallery: ['Galeri', 'Gallery'], posters: ['Poster', 'Posters'], activities: ['Pengisian', 'Activities'], districts: ['Semarak HBN di daerah', 'Semarak HBN in the districts'],
+  gallery: ['Galeri', 'Gallery'], posters: ['Poster', 'Posters'], maps: ['Pelan lantai', 'Floor plans'], activities: ['Pengisian', 'Activities'], districts: ['Semarak HBN di daerah', 'Semarak HBN in the districts'],
   links: ['Album dan video', 'Albums and videos'], photosBy: ['Gambar:', 'Photos:'], soon: ['Akan diumumkan', 'To be announced'],
   register: ['Daftar sekarang', 'Register now'], see: ['Lihat atur cara', 'See the programme'], skip: ['Terus ke kandungan', 'Skip to content'],
   empty: ['Atur cara akan disiarkan di sini.', 'The programme will be posted here.'],
@@ -141,6 +141,7 @@ ${sec(t('links'), d.links.length ? `<ul class="lk">${d.links.filter((l) => safeU
 ${sec(t('activities'), d.groups.length ? `<div class="grp">${d.groups.map((g) => `<div><h3>${L(g.title)}</h3><ul>${g.items.map((x) => `<li>${L(x)}</li>`).join('')}</ul></div>`).join('')}</div>` : '', 'pengisian')}
 ${sec(t('programme'), programmeList(d, lang) + (d.programmeNote ? `<p class="mut note">${L(d.programmeNote)}</p>` : ''), 'atur-cara')}
 ${sec(t('districts'), d.districts.length ? `<ul class="sch ds">${d.districts.map((r) => `<li><h3>${L(r[0])}</h3><time>${L(r[1])}</time><span>${L(r[2])}</span></li>`).join('')}</ul>` : '', 'daerah')}
+${sec(t('maps'), d.maps?.length ? `<div class="gal mp">${d.maps.map((m) => `<figure><a href="${esc(m.src)}">${img(m, pick(m.title, lang))}</a><figcaption>${L(m.title)}</figcaption></figure>`).join('')}</div>` : '', 'pelan')}
 ${sec(t('posters'), d.posters.length ? shots(d.posters, 'po', 'poster') : '', 'poster')}`;
 }
 
