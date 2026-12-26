@@ -323,6 +323,14 @@ CREATE TABLE IF NOT EXISTS newsletter_sends (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_ns_member ON newsletter_sends(newsletter_id, member_id) WHERE member_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_ns_status ON newsletter_sends(status);
 CREATE INDEX IF NOT EXISTS idx_ns_sent ON newsletter_sends(sent_at);
+-- Answers to an issue's poll: one per member, who may change it. choice counts from 1.
+CREATE TABLE IF NOT EXISTS newsletter_votes (
+  newsletter_id INTEGER NOT NULL REFERENCES newsletters(id) ON DELETE CASCADE,
+  member_id     INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  choice        INTEGER NOT NULL,
+  voted_at      TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (newsletter_id, member_id)
+);
 CREATE INDEX IF NOT EXISTS idx_fp_member ON forum_posts(member_id, created_at);
 `;
 

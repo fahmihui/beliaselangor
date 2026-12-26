@@ -162,3 +162,65 @@ test('an announcement box needs both a title and text', () => {
   assert.match(both.text, /PENGUMUMAN: E-sijil <baharu>/);
   assert.doesNotMatch(out({ noticeTitle: 'Sahaja tajuk' }).html, /Pengumuman/);
 });
+
+test('poll: a link never votes by itself, one vote per member, drafts and forged links are refused', async () => {
+  const t = await setup();
+  try {
+    const h = { cookie: t.cookie };
+    const id = buletin.createIssue(t.db, { month: '2027-01' });
+    await fetch(`${t.base}/admin/buletin/${id}`, form({ subject: 'Januari', pollQuestion: 'Mahu <aplikasi>?', pollText: 'Belum diputuskan.', pollOptions: 'Ya\nTidak' }, h));
+    const token = buletin.pollToken(id, t.ali), url = `${t.base}/buletin/undi/${token}`;
+    const results = () => buletin.pollResults(t.db, buletin.getIssue(t.db, id)).options.map((o) => o.votes);
+
+    assert.match(await (await fetch(url)).text(), /Ini pratonton/);
+    assert.equal((await fetch(url, form({ pilih: '1' }))).status, 400);
+    assert.deepEqual(results(), [0, 0]);
+
+    buletin.queueIssue(t.db, id, { base: 'https://ahli.contoh' });
+    const sent = [];
+    await buletin.sendBatch(t.db, { send: async (m) => sent.push(m), base: 'https://ahli.contoh', gapMs: 0 });
+    const mail = sent.find((m) => m.to === 'ali@contoh.com');
+    assert.match(mail.html, /Mahu &lt;aplikasi&gt;\?/);
+    assert.ok(mail.html.includes(`https://ahli.contoh/buletin/undi/${token}?pilih=2`));
+    assert.ok(mail.text.includes(`- Tidak: https://ahli.contoh/buletin/undi/${token}?pilih=2`));
+
+    const page = await (await fetch(`${url}?pilih=2`)).text();
+    assert.match(page, /value="2" required checked/);
+    assert.deepEqual(results(), [0, 0]);
+    assert.match(await (await fetch(url, form({ pilih: '2' }))).text(), /telah direkodkan: <b>Tidak/);
+    assert.deepEqual(results(), [0, 1]);
+    await fetch(url, form({ pilih: '1' }));
+    assert.deepEqual(results(), [1, 0]);
+    for (const pilih of ['3', '0', 'x', '1.5']) assert.equal((await fetch(url, form({ pilih }))).status, 400);
+    assert.deepEqual(results(), [1, 0]);
+
+    const forged = token.replace(`.${t.ali}.`, `.${t.admin}.`);
+    assert.equal((await fetch(`${t.base}/buletin/undi/${forged}`, form({ pilih: '1' }))).status, 404);
+    assert.match(await (await fetch(`${t.base}/admin/buletin/${id}`, { headers: h })).text(), /1 ahli telah mengundi/);
+
+    // The web version carries no one's token; its link asks for a sign-in.
+    const web = await (await fetch(`${t.base}/buletin/2027-01`)).text();
+    assert.match(web, /\/buletin\/2027-01\/undi\?pilih=1/);
+    assert.doesNotMatch(web, /buletin\/undi\//);
+    let r = await fetch(`${t.base}/buletin/2027-01/undi?pilih=2`, { redirect: 'manual' });
+    assert.match(r.headers.get('location'), /^\/log-masuk\?next=/);
+    r = await fetch(`${t.base}/buletin/2027-01/undi?pilih=2`, { redirect: 'manual', headers: h });
+    assert.equal(r.headers.get('location'), `/buletin/undi/${buletin.pollToken(id, t.admin)}?pilih=2`);
+
+    const members = require('../src/members');
+    const { edisi, soalan, jawapan } = members.exportData(t.db, t.ali).undian_buletin[0];
+    assert.deepEqual([edisi, soalan, jawapan], ['2027-01', 'Mahu <aplikasi>?', 'Ya']);
+    members.deleteAccount(t.db, t.ali);
+    assert.deepEqual(results(), [0, 0]);
+    assert.equal((await fetch(url, form({ pilih: '1' }))).status, 404);
+  } finally { t.server.close(); }
+});
+
+test('no poll is shown without a question and two answers', () => {
+  const db = openDb(':memory:');
+  const issue = buletin.getIssue(db, buletin.createIssue(db, { month: '2027-02' }));
+  const html = (o) => buletin.render(db, { ...issue, opts: { ...issue.opts, ...o } }, { base: 'http://x' }).html;
+  assert.doesNotMatch(html({}), /Tinjauan ahli/);
+  assert.doesNotMatch(html({ pollQuestion: 'Soalan?', pollOptions: 'Ya\nYa' }), /Tinjauan ahli/);
+  assert.match(html({ pollQuestion: 'Soalan?', pollOptions: 'Ya\nTidak' }), /Tinjauan ahli/);
+});

@@ -1742,6 +1742,10 @@ ${list.map((n) => `<tr><td>${esc(buletin.monthLabel(n.month))}</td><td>${esc(n.s
     res.redirect(`/admin/buletin/${id}${failed ? '?m=bnewsfail' : ''}`);
   }));
 
+  const pollBox = (r) => r ? `<div class="card"><h2>Keputusan tinjauan</h2><p style="margin:0 0 8px"><b>${esc(r.question)}</b></p>
+${r.options.map((x) => { const pct = r.total ? Math.round(x.votes / r.total * 100) : 0; return `<div class="bar wide"><span>${esc(x.label)}</span><i><b style="width:${pct}%"></b></i><em>${x.votes} (${pct}%)</em></div>`; }).join('')}
+<p class="hint" style="margin:8px 0 0">${r.total} ahli telah mengundi. Hanya jumlah dipaparkan, bukan jawapan setiap ahli.</p></div>` : '';
+
   app.get('/admin/buletin/:id', (req, res) => {
     const n = bGet(req);
     if (!n) return bNotFound(req, res);
@@ -1764,6 +1768,9 @@ ${check('birthday', `Ucapan hari lahir kepada ahli yang lahir pada bulan ${esc(b
 ${check('festive', 'Salam perayaan bulan ini', o.festive)}
 <label>Pengumuman: tajuk (pilihan)<input name="noticeTitle" value="${esc(o.noticeTitle || '')}" maxlength="120"></label>
 <label>Pengumuman: isi<textarea name="noticeText" rows="5">${esc(o.noticeText || '')}</textarea><span class="hint">Kotak kuning selepas salam perayaan. Kosongkan tajuk atau isi untuk menyembunyikannya.</span></label>
+<label>Tinjauan ahli: soalan (pilihan)<input name="pollQuestion" value="${esc(o.pollQuestion || '')}" maxlength="160"></label>
+<label>Tinjauan ahli: keterangan<textarea name="pollText" rows="4">${esc(o.pollText || '')}</textarea></label>
+<label>Tinjauan ahli: jawapan (satu baris satu jawapan, 2 hingga 4)<textarea name="pollOptions" rows="3">${esc(o.pollOptions || '')}</textarea><span class="hint">Ahli menekan jawapan dalam e-mel dan mengesahkannya di Portal Ahli. Satu undian setiap ahli. Kosongkan soalan untuk menyembunyikannya.</span></label>
 <label>Poster (nama fail dalam public/img-buletin, pilihan)<input name="poster" value="${esc(o.poster || '')}" maxlength="80" placeholder="cth. natal-2026.jpg"></label>
 <label>Teks alternatif poster<input name="posterAlt" value="${esc(o.posterAlt || '')}" maxlength="120" placeholder="cth. Poster Selamat Hari Natal MBS"></label>
 <label>Ucapan perayaan<textarea name="festiveText" rows="3" placeholder="Tiada perayaan dalam senarai untuk bulan ini">${esc(o.festiveText || '')}</textarea><span class="hint">Diisi automatik daripada senarai cuti umum Selangor. Satu baris = satu ucapan.${perayaan.forMonth(n.month).length ? ` Bulan ini: ${esc(perayaan.forMonth(n.month).map((c) => `${c.name} (${Number(c.date.slice(8))} haribulan)`).join(', '))}.` : ''}</span></label>
@@ -1774,7 +1781,7 @@ ${check('recapSame', `Imbas kembali bulan terbitan sendiri (${esc(buletin.monthL
 ${(o.beritaItems || []).map((b, i) => `<label style="display:flex;gap:8px;font-weight:400;align-items:flex-start"><input type="checkbox" name="news" value="${i}"${b.hidden ? '' : ' checked'} style="margin-top:4px"><span>${esc(b.title)} <span class="muted small">· ${esc(new Date(b.date).toLocaleDateString('ms-MY'))}</span></span></label>`).join('') || '<p class="muted small" style="margin:0">Tiada berita dimuatkan.</p>'}
 <button class="secondary" formaction="/admin/buletin/${n.id}/berita" style="margin-top:8px">Muat semula berita terkini</button></fieldset>
 <button>Simpan &amp; kemas kini pratonton</button></form>
-` : progressBox(buletin.progress(db, n.id), mail.dailyLimit);
+` : progressBox(buletin.progress(db, n.id), mail.dailyLimit) + pollBox(buletin.pollResults(db, n));
     const actions = draft ? `<div class="card"><h2>Hantar</h2>
 <form method="post" action="/admin/buletin/${n.id}/ujian" class="row" style="margin:0 0 12px;align-items:center"><input type="email" name="to" required value="${esc(mail.from)}" aria-label="Hantar ujian ke" style="flex:1;min-width:220px"><button class="secondary"${mail.configured ? '' : ' disabled'}>Hantar e-mel ujian</button></form>
 <form method="post" action="/admin/buletin/${n.id}/hantar" onsubmit="return confirm('Hantar buletin ini kepada ${recipients} ahli? Selepas ini kandungan tidak boleh diubah.')">
@@ -1792,7 +1799,8 @@ ${(o.beritaItems || []).map((b, i) => `<label style="display:flex;gap:8px;font-w
     const keep = new Set([].concat(body.news ?? []).map(String));
     return {
       points: !!body.points, rules2027: !!body.rules2027, programs: !!body.programs, berita: !!body.berita, recap: !!body.recap, recapSame: !!body.recapSame, recapExtra: String(body.recapExtra || '').slice(0, 1500),
-      outro: String(body.outro || '').slice(0, 3000), birthday: !!body.birthday, festive: !!body.festive, noticeTitle: String(body.noticeTitle || '').trim().slice(0, 120), noticeText: String(body.noticeText || '').trim().slice(0, 2000), poster: String(body.poster || '').trim().slice(0, 80), posterAlt: String(body.posterAlt || '').trim().slice(0, 120), festiveText: String(body.festiveText || '').slice(0, 1000),
+      outro: String(body.outro || '').slice(0, 3000), birthday: !!body.birthday, festive: !!body.festive, noticeTitle: String(body.noticeTitle || '').trim().slice(0, 120), noticeText: String(body.noticeText || '').trim().slice(0, 2000),
+      pollQuestion: String(body.pollQuestion || '').trim().slice(0, 160), pollText: String(body.pollText || '').trim().slice(0, 1000), pollOptions: String(body.pollOptions || '').trim().slice(0, 400), poster: String(body.poster || '').trim().slice(0, 80), posterAlt: String(body.posterAlt || '').trim().slice(0, 120), festiveText: String(body.festiveText || '').slice(0, 1000),
       beritaItems: (n.opts.beritaItems || []).map((b, i) => ({ ...b, hidden: !keep.has(String(i)) })),
     };
   };
@@ -1883,6 +1891,41 @@ ${(o.beritaItems || []).map((b, i) => `<label style="display:flex;gap:8px;font-w
       unsubPage(req, res, id, out);
     });
   }
+  // Poll in an issue. The signed link in the e-mail opens this page without signing in;
+  // only the button (POST) saves the answer.
+  app.use('/buletin/undi', (req, res, next) => { res.set({ 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' }); next(); });
+  const pollPage = (req, res, { issue, memberId }, { picked = null, saved = false, error = '' } = {}) => {
+    const poll = buletin.pollOf(issue.opts), mine = buletin.getVote(db, issue.id, memberId);
+    const choice = picked ?? mine;
+    render(req, res, 'Tinjauan ahli', `<div class="card" style="max-width:560px;margin:auto">
+<p class="eyebrow">Tinjauan ahli · Buletin ${esc(buletin.monthLabel(issue.month))}</p><h1 style="font-size:24px;text-transform:none">${esc(poll.question)}</h1>
+${issue.status === 'draft' ? '<div class="flash err">Ini pratonton. Undian hanya dikira selepas buletin dihantar kepada ahli.</div>' : ''}
+${error ? `<div class="flash err" role="alert">${esc(error)}</div>` : ''}
+${saved ? `<div class="flash ok" role="status">Terima kasih! Undian anda telah direkodkan: <b>${esc(poll.options[mine - 1])}</b></div>` : ''}
+<form method="post" action="/buletin/undi/${esc(req.params.token)}" class="stack"><fieldset><legend>Jawapan anda</legend>
+${poll.options.map((l, i) => `<label style="display:flex;gap:10px;align-items:center;font-weight:700;padding:8px 0"><input type="radio" name="pilih" value="${i + 1}" required${choice === i + 1 ? ' checked' : ''}> ${esc(l)}</label>`).join('')}</fieldset>
+<button>${mine ? 'Tukar undian' : 'Hantar undian'}</button></form>
+<p class="hint">Satu undian setiap ahli. Anda boleh menukar jawapan melalui pautan yang sama. MBS hanya melihat jumlah undian, bukan jawapan setiap ahli.</p></div>`, null, error ? 400 : 200);
+  };
+  const badPollLink = (req, res) => render(req, res, 'Pautan tidak sah', '<p>Pautan tinjauan ini tidak sah.</p>', null, 404);
+  app.get('/buletin/undi/:token', (req, res) => {
+    const v = buletin.voterFromToken(db, req.params.token);
+    if (!v) return badPollLink(req, res);
+    pollPage(req, res, v, { picked: Number(req.query.pilih) || null });
+  });
+  app.post('/buletin/undi/:token', (req, res) => {
+    const v = buletin.voterFromToken(db, req.params.token);
+    if (!v) return badPollLink(req, res);
+    if (buletin.vote(db, v.issue, v.memberId, req.body.pilih)) return pollPage(req, res, v, { saved: true });
+    pollPage(req, res, v, { error: v.issue.status === 'draft' ? 'Undian pratonton tidak disimpan.' : 'Sila pilih satu jawapan.' });
+  });
+  // The web version has no personal link, so its buttons ask the member to sign in.
+  app.get('/buletin/:month/undi', requireMember, (req, res) => {
+    const n = db.prepare(`SELECT id FROM newsletters WHERE month = ? AND status != 'draft'`).get(req.params.month);
+    if (!n) return badPollLink(req, res);
+    res.redirect(`/buletin/undi/${buletin.pollToken(n.id, req.member.id)}?pilih=${Number(req.query.pilih) || ''}`);
+  });
+
   // Members can switch it from Akaun saya too.
   app.post('/akaun/buletin', requireMember, (req, res) => {
     buletin.setOptOut(db, req.member.id, req.body.langgan !== '1');
@@ -1894,7 +1937,7 @@ ${(o.beritaItems || []).map((b, i) => `<label style="display:flex;gap:8px;font-w
     const n = buletin.validMonth(req.params.month) && db.prepare(`SELECT id FROM newsletters WHERE month = ? AND status != 'draft'`).get(req.params.month);
     if (!n) return render(req, res, 'Tidak dijumpai', '<p>Buletin tidak dijumpai.</p>', null, 404);
     const issue = buletin.getIssue(db, n.id);
-    const html = buletin.personalise(issue.html, { name: 'ahli MBS', points: '-', unsubUrl: `${origin(req)}/akaun`, web: buletin.webUrl(origin(req), issue) });
+    const html = buletin.personalise(issue.html, { name: 'ahli MBS', points: '-', unsubUrl: `${origin(req)}/akaun`, pollUrl: `${buletin.webUrl(origin(req), issue)}/undi`, web: buletin.webUrl(origin(req), issue) });
     res.type('html').send(html.replace(/<!--mata-->.*?<!--\/mata-->/s, ''));
   });
 
