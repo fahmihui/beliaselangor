@@ -1771,6 +1771,7 @@ ${check('festive', 'Salam perayaan bulan ini', o.festive)}
 <label>Tinjauan ahli: soalan (pilihan)<input name="pollQuestion" value="${esc(o.pollQuestion || '')}" maxlength="160"></label>
 <label>Tinjauan ahli: keterangan<textarea name="pollText" rows="4">${esc(o.pollText || '')}</textarea></label>
 <label>Tinjauan ahli: jawapan (satu baris satu jawapan, 2 hingga 4)<textarea name="pollOptions" rows="3">${esc(o.pollOptions || '')}</textarea><span class="hint">Ahli menekan jawapan dalam e-mel dan mengesahkannya di Portal Ahli. Satu undian setiap ahli. Kosongkan soalan untuk menyembunyikannya.</span></label>
+<label>Peringatan kemas kini profil (pilihan)<textarea name="profileText" rows="4">${esc(o.profileText || '')}</textarea><span class="hint">Dipaparkan dengan butang ke halaman Profil. Kosongkan untuk menyembunyikannya.</span></label>
 <label>Poster (nama fail dalam public/img-buletin, pilihan)<input name="poster" value="${esc(o.poster || '')}" maxlength="80" placeholder="cth. natal-2026.jpg"></label>
 <label>Teks alternatif poster<input name="posterAlt" value="${esc(o.posterAlt || '')}" maxlength="120" placeholder="cth. Poster Selamat Hari Natal MBS"></label>
 <label>Ucapan perayaan<textarea name="festiveText" rows="3" placeholder="Tiada perayaan dalam senarai untuk bulan ini">${esc(o.festiveText || '')}</textarea><span class="hint">Diisi automatik daripada senarai cuti umum Selangor. Satu baris = satu ucapan.${perayaan.forMonth(n.month).length ? ` Bulan ini: ${esc(perayaan.forMonth(n.month).map((c) => `${c.name} (${Number(c.date.slice(8))} haribulan)`).join(', '))}.` : ''}</span></label>
@@ -1800,7 +1801,8 @@ ${(o.beritaItems || []).map((b, i) => `<label style="display:flex;gap:8px;font-w
     return {
       points: !!body.points, rules2027: !!body.rules2027, programs: !!body.programs, berita: !!body.berita, recap: !!body.recap, recapSame: !!body.recapSame, recapExtra: String(body.recapExtra || '').slice(0, 1500),
       outro: String(body.outro || '').slice(0, 3000), birthday: !!body.birthday, festive: !!body.festive, noticeTitle: String(body.noticeTitle || '').trim().slice(0, 120), noticeText: String(body.noticeText || '').trim().slice(0, 2000),
-      pollQuestion: String(body.pollQuestion || '').trim().slice(0, 160), pollText: String(body.pollText || '').trim().slice(0, 1000), pollOptions: String(body.pollOptions || '').trim().slice(0, 400), poster: String(body.poster || '').trim().slice(0, 80), posterAlt: String(body.posterAlt || '').trim().slice(0, 120), festiveText: String(body.festiveText || '').slice(0, 1000),
+      pollQuestion: String(body.pollQuestion || '').trim().slice(0, 160), pollText: String(body.pollText || '').trim().slice(0, 1000), pollOptions: String(body.pollOptions || '').trim().slice(0, 400),
+      profileText: String(body.profileText || '').trim().slice(0, 1000), poster: String(body.poster || '').trim().slice(0, 80), posterAlt: String(body.posterAlt || '').trim().slice(0, 120), festiveText: String(body.festiveText || '').slice(0, 1000),
       beritaItems: (n.opts.beritaItems || []).map((b, i) => ({ ...b, hidden: !keep.has(String(i)) })),
     };
   };
