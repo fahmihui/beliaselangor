@@ -14,6 +14,7 @@ Platform for Majlis Belia Negeri Selangor (beliaselangor.com): program registrat
 - **Member directory** (`/admin/ahli`): filter by daerah, badan, minat, jantina; CSV export (no IC numbers). The dashboard above the list includes *Komposisi kaum* (Melayu, Cina, India, Lain-lain) as a percentage of members who answered. Kaum is optional and only ever shown to admins as totals: it is not in the list, the filters or the CSV. *Minat & kecenderungan* shows each interest as a percentage of members who picked any (several allowed).
 - **QR check-in**: an organiser opens *Buka skrin QR daftar masuk* on a laptop/tablet at the venue. The QR changes every 30 seconds, so a photo forwarded on WhatsApp stops working within about a minute. Members scan it with their phone camera and get points straight away. Members who scan while signed out get 15 minutes to sign in or sign up.
 - **Points rules by year** (`src/points-rules.js`): from 1 January 2027 (Malaysia time) a program's points come from its Kategori Mata and the forum rates change by themselves. Pages show the current year's points; earlier years stay in the ledger, on Akaun saya, and at `/papan-pendahulu?tahun=2026`.
+- **E-sijil** (`src/certificates.js`, `/semak-sijil`, `/admin/tandatangan`): a PDF certificate for members marked present, for programs from 1 January 2027 with "Beri e-sijil" ticked, once the program has ended. Each has a random serial number and a QR code that opens a public check page. The Presiden's name and signature are kept in the database with a start date (Admin only); nothing is issued until one is added. Font: Lexend (OFL, `src/fonts`).
 - **Points ledger**: append-only `points_ledger` table; balance = sum of rows. Each check-in can award points only once (database unique key).
 - **Admin** (`/admin`): create programs, see registrations and attendance, mark someone present by hand, download the list as CSV (opens in Excel).
 
@@ -22,7 +23,7 @@ Platform for Majlis Belia Negeri Selangor (beliaselangor.com): program registrat
 - **No. MyKad** is stored only encrypted (AES-256-GCM, `src/pii.js`). A keyed hash blocks duplicate accounts; staff see the last 4 digits only, and no CSV contains it. Birth date (for age) is derived from the IC at sign-up.
 - Sign-up requires ticking the **Notis Privasi** (`/privasi`); the version and time agreed are stored.
 - Members can **correct** their profile, **download** all their data as JSON, and **delete** their account (personal fields erased, with their forum topics, newsletter addresses, password reset records and name in the introducer's points history; attendance and points rows kept without a name so totals still add up).
-- MBS has approved the privacy notice in `src/privacy.js` (version 2026-12-v3). MBS must approve any later change to the text.
+- MBS has approved the privacy notice in `src/privacy.js` (version 2026-12-v4). MBS must approve any later change to the text.
 
 ## Forum moderation (Claude)
 

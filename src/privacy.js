@@ -1,9 +1,9 @@
-// Notis Privasi (PDPA 2010, s.7). Version 2026-12-v3 approved by MBS, December 2026.
+// Notis Privasi (PDPA 2010, s.7). Version 2026-12-v4 approved by MBS, December 2026.
 // MBS must approve any later change to the text.
 // When the text changes in substance, bump CONSENT_VERSION in members.js.
 module.exports = `<div class="card" style="max-width:800px">
 <p class="eyebrow">Akta Perlindungan Data Peribadi 2010</p><h1 style="text-transform:none">Notis Privasi</h1>
-<p class="muted small">Versi 2026-12-v3</p>
+<p class="muted small">Versi 2026-12-v4</p>
 
 <h3>1. Siapa kami</h3>
 <p>Platform ahli ini dikendalikan oleh Majlis Belia Negeri Selangor (MBS), pertubuhan berdaftar PPBM 0024/08, sebagai pengguna data di bawah Akta Perlindungan Data Peribadi 2010 (APDP).</p>
@@ -21,6 +21,7 @@ module.exports = `<div class="card" style="max-width:800px">
 <ul>
 <li>Mengesahkan keahlian dan kelayakan umur untuk program belia.</li>
 <li>Mendaftar dan merekod kehadiran program, serta mengurus mata ganjaran.</li>
+<li>Mengeluarkan e-sijil kepada peserta yang hadir dan membolehkan e-sijil itu disahkan.</li>
 <li>Mencadangkan program yang sepadan dengan minat dan daerah anda.</li>
 <li>Laporan statistik tanpa nama kepada pihak berkuasa dan penaja.</li>
 </ul>
@@ -30,9 +31,10 @@ module.exports = `<div class="card" style="max-width:800px">
 
 <h3>5. Pendedahan</h3>
 <p>Kami tidak menjual data anda. Data hanya didedahkan kepada urus setia program MBS, badan gabungan anda (bagi program anjuran bersama) atau pihak berkuasa jika dikehendaki undang-undang.</p>
+<p>Jika anda menerima e-sijil, sesiapa yang mempunyai no. siri atau mengimbas kod QR pada e-sijil itu boleh melihat nama anda, nama program, tarikh program dan no. siri di halaman Semak e-sijil. Ini membolehkan pihak seperti sekolah atau majikan mengesahkan bahawa e-sijil itu tulen. Maklumat lain tidak dipaparkan.</p>
 
 <h3>6. Hak anda</h3>
-<p>Anda boleh melihat dan membetulkan profil di halaman <a href="/profil">Profil saya</a>, memuat turun semua data anda di <a href="/akaun">Akaun saya</a>, dan memadam akaun pada bila-bila masa. Rekod kehadiran dan mata disimpan tanpa nama selepas akaun dipadam.</p>
+<p>Anda boleh melihat dan membetulkan profil di halaman <a href="/profil">Profil saya</a>, memuat turun semua data anda di <a href="/akaun">Akaun saya</a>, dan memadam akaun pada bila-bila masa. Rekod kehadiran dan mata disimpan tanpa nama selepas akaun dipadam. E-sijil anda turut dipadam bersama akaun dan tidak lagi boleh disahkan.</p>
 
 <h3>7. Ahli di bawah 18 tahun</h3>
 <p>Keahlian dibuka kepada mereka yang berumur 15 tahun dan ke atas. Jika anda berumur bawah 18 tahun, ibu, bapa atau penjaga anda perlu bersetuju dengan keahlian anda dan pemprosesan data peribadi anda mengikut notis ini. Kami merekod tarikh dan masa persetujuan itu sahaja. Ibu, bapa atau penjaga boleh menghubungi urus setia MBS untuk melihat, membetulkan atau memadam data anak jagaan mereka.</p>
