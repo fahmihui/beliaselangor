@@ -151,3 +151,14 @@ test('a poster file is shown only when its name is a plain image file', () => {
   assert.doesNotMatch(html('../secret.jpg'), /img-buletin/);
   assert.doesNotMatch(html(''), /img-buletin/);
 });
+
+test('an announcement box needs both a title and text', () => {
+  const db = openDB();
+  function openDB() { return openDb(':memory:'); }
+  const issue = buletin.getIssue(db, buletin.createIssue(db, { month: '2027-01' }));
+  const out = (o) => buletin.render(db, { ...issue, opts: { ...issue.opts, ...o } }, { base: 'http://x' });
+  const both = out({ noticeTitle: 'E-sijil <baharu>', noticeText: 'Isi pengumuman.' });
+  assert.match(both.html, /E-sijil &lt;baharu&gt;/);
+  assert.match(both.text, /PENGUMUMAN: E-sijil <baharu>/);
+  assert.doesNotMatch(out({ noticeTitle: 'Sahaja tajuk' }).html, /Pengumuman/);
+});

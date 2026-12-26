@@ -164,6 +164,8 @@ function render(db, issue, { base, now = new Date() }) {
 ${String(o.festiveText).split(/\n+/).map((l) => l.trim()).filter(Boolean).map((l) => `<div style="font-weight:700;margin-top:4px">${esc(l)}</div>`).join('')}</td></tr></table></td></tr>`);
   const poster = /^[\w.-]+\.(jpe?g|png)$/i.test(String(o.poster || '')) ? o.poster : '';
   if (poster) rows.push(`<tr><td class="px" style="padding:18px 32px 0"><img src="${esc(base)}/img-buletin/${esc(poster)}" width="536" alt="${esc(o.posterAlt || 'Poster MBS')}" style="display:block;width:100%;max-width:536px;height:auto;border-radius:14px;border:0"></td></tr>`);
+  if (String(o.noticeTitle || '').trim() && String(o.noticeText || '').trim()) rows.push(`<tr><td class="px" style="padding:18px 32px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${C.yellow};border-radius:14px"><tr>
+<td style="padding:18px 22px;font-size:15px;line-height:1.6;color:${C.ink}"><div style="font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:${C.deep}">Pengumuman</div><div style="font-size:21px;font-weight:900;color:${C.deep};margin:2px 0 8px">${esc(o.noticeTitle)}</div>${para(o.noticeText)}</td></tr></table></td></tr>`);
   if (o.points) rows.push(`<!--mata--><tr><td style="padding:18px 32px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${C.soft};border:1px solid ${C.line};border-radius:14px"><tr>
 <td class="sb" style="padding:16px 20px"><div style="font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:${C.red}">Mata Belia anda</div><div style="font-size:30px;font-weight:900;color:${C.deep}">{{MATA}} mata</div><div style="font-size:13px;color:${C.muted}">Ganjaran ditebus setiap tahun semasa Perhimpunan Agung Tahunan.</div></td>
 <td class="sb" style="padding:16px 20px;white-space:nowrap" align="right">${button(`${base}/akaun`, 'Akaun saya')}</td></tr></table></td></tr><!--/mata-->`);
@@ -247,6 +249,7 @@ Majlis Belia Negeri Selangor · <a href="https://beliaselangor.com" style="color
   const t = [`Assalamualaikum & Salam Sejahtera {{NAMA}},`, '', String(issue.intro || '').trim(), ''];
   if (o.birthday) t.push('<!--lahir-->SELAMAT HARI LAHIR, {{NAMA}}! Seluruh warga MBS mendoakan anda sihat, gembira dan terus maju.<!--/lahir-->');
   if (o.festive && String(o.festiveText || '').trim()) t.push('SALAM PERAYAAN', String(o.festiveText).trim(), '');
+  if (String(o.noticeTitle || '').trim() && String(o.noticeText || '').trim()) t.push(`PENGUMUMAN: ${String(o.noticeTitle).trim()}`, String(o.noticeText).trim(), '');
   if (poster) t.push(`${o.posterAlt || 'Poster MBS'}: ${base}/img-buletin/${poster}`, '');
   if (o.points) t.push('MATA BELIA ANDA: {{MATA}} mata', `${base}/akaun`, '');
   if (o.rules2027) {
