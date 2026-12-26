@@ -25,6 +25,7 @@ const home = require('./home');
 const buletin = require('./newsletter');
 const perayaan = require('./perayaan');
 const agents = require('./agents');
+const certs = require('./certificates');
 
 // Fixed flash messages, picked by code in the query string, so the URL can't
 // be used to put arbitrary text on our page.
@@ -65,6 +66,9 @@ const FLASH = {
   bnews: ['ok', 'Senarai berita dikemas kini daripada beliaselangor.com.'],
   bnewsfail: ['err', 'Berita dari beliaselangor.com tidak dapat dimuatkan. Cuba lagi sebentar.'],
   bdeleted: ['ok', 'Draf buletin dipadam.'],
+  signeradded: ['ok', 'Tandatangan disimpan. Buka contoh e-sijil untuk menyemaknya.'],
+  signerremoved: ['ok', 'Tandatangan dipadam.'],
+  certchanged: ['ok', 'E-sijil dikemas kini.'],
   bexists: ['err', 'Buletin untuk bulan itu sudah ada.'],
   bnomail: ['err', 'E-mel sua@ belum disambung. Tambah NEWSLETTER_SMTP_USER dan NEWSLETTER_SMTP_PASS di hPanel dahulu.'],
 };
@@ -649,6 +653,8 @@ ${profileFields(values, { icMasked: p.ic_last4 ? pii.maskIc(p.ic_last4) : null, 
     const ranked = board.standings(db, { since: board.yearStart().utc });
     const myRank = ranked.find((r) => r.member_id === req.member.id);
     const rankedCount = ranked.length;
+    certs.issueDue(db, { memberId: req.member.id });
+    const sijil = certs.forMember(db, req.member.id);
     const p = members.getProfile(db, req.member.id);
     const recs = members.isProfileComplete(p) ? members.recommendedPrograms(db, req.member.id, { limit: 3 }) : [];
     const row = (k, v) => `<tr><th style="width:38%">${k}</th><td>${v || '<span class="muted">-</span>'}</td></tr>`;
@@ -677,6 +683,10 @@ ${db.prepare('SELECT newsletter_opt_out FROM members WHERE id = ?').get(req.memb
 ${regs.map((r) => `<tr><td><a href="/program/${esc(r.slug)}">${esc(r.title)}</a></td><td>${esc(fmtDate(r.starts_at))}</td>
 <td>${r.status === 'attended' ? '<span class="pill ok">Hadir</span>' : '<span class="pill">Berdaftar</span>'}</td></tr>`).join('')}</table>`
       : '<p class="muted">Belum ada. <a href="/program">Lihat program</a>.</p>'}</div>
+<div class="card" id="e-sijil"><h2>E-sijil saya</h2>${sijil.length ? `<table>
+${sijil.map((c) => `<tr><td><b>${esc(c.title)}</b><br>${esc(certs.dateText(c.starts_at, c.ends_at))}<div class="muted small">No. siri ${esc(c.serial)}</div></td>
+<td style="text-align:right"><a class="btn secondary" style="padding:6px 14px;white-space:nowrap" href="${certPdf(c)}">Muat turun</a></td></tr>`).join('')}</table>`
+      : '<p class="muted">Belum ada. E-sijil keluar di sini selepas program tamat, jika anda ditanda hadir. Untuk program mulai 1 Januari 2027 yang menyediakan e-sijil.</p>'}</div>
 <div class="card"><h2>Sejarah mata</h2>${ledger.length ? `<table><tr><th>Tarikh</th><th>Butiran</th><th>Mata</th></tr>
 ${ledger.map((l) => `<tr><td>${esc(fmtDate(l.created_at.replace(' ', 'T') + (l.created_at.includes('Z') ? '' : 'Z')))}</td><td>${esc(l.reason)}</td>
 <td>${l.delta > 0 ? '+' : ''}${l.delta}</td></tr>`).join('')}</table>` : '<p class="muted">Hadir program untuk kumpul mata.</p>'}</div>
@@ -732,8 +742,45 @@ ${bodies.length ? `<div class="card"><h2>Badan Gabungan paling aktif</h2><p clas
     res.set('Cache-Control', 'no-store').attachment('data-saya-mbs.json').json(members.exportData(db, req.member.id));
   });
 
+  // ---------- E-sijil (src/certificates.js) ----------
+  const certPdf = (c) => `/e-sijil/${c.serial}.pdf`;
+  const sendPdf = (res, filename, buf) => res.set({ 'Cache-Control': 'no-store', 'Content-Type': 'application/pdf',
+    'Content-Disposition': `inline; filename="${filename}"`, 'X-Content-Type-Options': 'nosniff' }).send(buf);
+  // The member's own certificate, or any certificate of a program this person manages.
+  app.get('/e-sijil/:serial.pdf', requireMember, handle(async (req, res) => {
+    const c = certs.getBySerial(db, req.params.serial);
+    const mine = c && c.member_id === req.member.id && !c.cancelled_at;
+    if (!mine && !(c && canManage(req, c))) return render(req, res, 'Tidak dijumpai', '<p>E-sijil tidak dijumpai.</p>', null, 404);
+    sendPdf(res, `e-sijil-${c.slug}.pdf`, await certs.pdfFor(db, c, origin(req)));
+  }));
+
+  // Public check page: the QR code on every e-sijil opens /semak-sijil/<no. siri>.
+  const checkForm = (value = '') => `<form class="row" method="get" action="/semak-sijil"><input name="no" required value="${esc(value)}" placeholder="Contoh: MBS-2027-K7M2Q9XA" aria-label="No. siri e-sijil" style="flex:1;min-width:220px"><button>Semak</button></form>`;
+  app.get('/semak-sijil', (req, res) => {
+    if (req.query.no) return res.redirect(`/semak-sijil/${encodeURIComponent(certs.normaliseSerial(req.query.no) || String(req.query.no).slice(0, 40))}`);
+    render(req, res, 'Semak e-sijil', `<div class="card" style="max-width:620px;margin:auto"><h1 style="text-transform:none">Semak e-sijil</h1>
+<p>Masukkan no. siri di penjuru kanan bawah e-sijil, atau imbas kod QR padanya.</p>${checkForm()}</div>`);
+  });
+  app.get('/semak-sijil/:serial', (req, res) => {
+    res.set({ 'X-Robots-Tag': 'noindex', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+    const c = certs.getBySerial(db, req.params.serial);
+    const box = (inner) => `<div class="card" style="max-width:620px;margin:auto">${inner}</div>`;
+    if (!c) {
+      return render(req, res, 'E-sijil tidak dijumpai', box(`<p><span class="pill warn">Tidak dijumpai</span></p><h1 style="text-transform:none">Tiada e-sijil dengan no. siri ini</h1>
+<p>Semak semula no. siri dan cuba lagi. Jika masih tidak dijumpai, e-sijil itu tidak dikeluarkan oleh MBS atau pemiliknya telah memadam akaun.</p>${checkForm(req.params.serial)}`), null, 404);
+    }
+    if (c.cancelled_at) {
+      return render(req, res, 'E-sijil dibatalkan', box(`<p><span class="pill warn">Dibatalkan</span></p><h1 style="text-transform:none">E-sijil ini telah dibatalkan</h1>
+<p>No. siri ${esc(c.serial)} tidak lagi sah. Sila <a href="${esc(agents.LINKS.contact)}">hubungi MBS</a> untuk maklumat lanjut.</p>`));
+    }
+    const row = (k, v) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`;
+    render(req, res, 'E-sijil sah', box(`<p><span class="pill ok">✓ Sah</span></p><h1 style="text-transform:none">E-sijil ini dikeluarkan oleh MBS</h1>
+<p>Pastikan butiran di bawah sama dengan e-sijil yang anda terima.</p>
+<table class="kv">${row('Nama', c.name)}${row('Program', c.title)}${row('Tarikh', certs.dateText(c.starts_at, c.ends_at))}${row('No. siri', c.serial)}</table>`));
+  });
+
   const deletePage = `<div class="card" style="max-width:560px"><h1 style="text-transform:none">Padam akaun</h1>
-<p>Nama, e-mel, telefon, No. IC, profil dan minat anda akan dipadam serta-merta. Rekod kehadiran dan mata disimpan tanpa nama untuk statistik program dan tidak boleh dipulihkan.</p>
+<p>Nama, e-mel, telefon, No. IC, profil dan minat anda akan dipadam serta-merta. Rekod kehadiran dan mata disimpan tanpa nama untuk statistik program dan tidak boleh dipulihkan. E-sijil anda juga dipadam dan tidak lagi boleh disemak; muat turun dahulu jika anda perlukannya.</p>
 <form class="stack" method="post" action="/akaun/padam"><label>Masukkan kata laluan untuk sahkan<input type="password" name="password" required autocomplete="current-password"></label>
 <button>Padam akaun saya</button></form><p><a href="/akaun">Batal</a></p></div>`;
   app.get('/akaun/padam', requireMember, (req, res) => render(req, res, 'Padam akaun', deletePage));
@@ -873,6 +920,8 @@ ${orgBlock}${agents.webMcpScript}`);
     }
     const active = reg && reg.status !== 'cancelled';
     const ended = Date.parse(p.ends_at) < Date.now();
+    if (ended && reg?.status === 'attended') certs.issueDue(db, { memberId: req.member.id });
+    const sijil = ended && req.member && certs.forMember(db, req.member.id).find((c) => c.program_id === p.id);
     let action;
     if (p.status !== 'published' || ended) action = '<p class="muted">Pendaftaran ditutup.</p>';
     else if (reg?.status === 'attended') action = '<p><span class="pill ok">Anda telah hadir</span></p>';
@@ -888,7 +937,7 @@ ${orgBlock}${agents.webMcpScript}`);
 ${members.programInterests(db, p.id).map((i) => `<span class="pill">${esc(i.name)}</span>`).join(' ')}
 <p>${audiencePill(p.audience)}${p.points_level ? `<span class="pill">${esc(rules.levelLabel(p.points_level))}</span> ` : ''}${p.points ? `<span class="pill pts">+${p.points} mata bila hadir</span> ` : ''}
 ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat</span>` : ''}</p>
-<div style="white-space:pre-wrap;overflow-wrap:anywhere">${linkify(p.description)}</div><hr>${action}
+<div style="white-space:pre-wrap;overflow-wrap:anywhere">${linkify(p.description)}</div><hr>${action}${sijil ? `<p><span class="pill ok">Anda telah hadir</span></p><p><a class="btn" href="${certPdf(sijil)}">Muat turun e-sijil</a></p>` : ''}
 ${shortUrl(req, p) ? `<p class="small muted" style="margin:14px 0 6px">${p.audience && p.audience !== 'umum' ? 'Pautan program (hanya ahli yang layak boleh buka)' : 'Kongsi program ini'}</p>${shareBox(shortUrl(req, p))}` : ''}
 <p class="muted">Pada hari program, imbas kod QR di kaunter pendaftaran untuk merekod kehadiran dan dapatkan mata.</p></div>`);
   });
@@ -1154,7 +1203,7 @@ ${action}<p class="small muted">Ahli pasukan mendapat +${R.approvedTeam} mata bi
   app.use('/admin', requireMember, requireStaff);
   // Pentadbir Negeri (negeri mediator, above a daerah Mediator, below Admin) runs all
   // programs only; these pages stay with Admin (person 2026-12-19).
-  app.use(['/admin/ahli', '/admin/ahli.csv', '/admin/moderasi', '/admin/inisiatif', '/admin/mediator', '/admin/buletin', '/admin/perkenalan'], requireSuper);
+  app.use(['/admin/ahli', '/admin/ahli.csv', '/admin/moderasi', '/admin/inisiatif', '/admin/mediator', '/admin/buletin', '/admin/perkenalan', '/admin/tandatangan'], requireSuper);
   // Every /admin/program/:id/... page: the program must be one this person may manage.
   app.use('/admin/program/:id', (req, res, next) => {
     if (!/^\d+$/.test(req.params.id) || isSuper(req)) return next();
@@ -1178,7 +1227,7 @@ ${rows.map((p) => `<tr><td>${esc(p.title)}</td><td>${esc(fmtDate(p.starts_at))}<
 <td>${p.registered}${p.capacity != null ? `/${p.capacity}` : ''}</td><td><a href="/admin/program/${p.id}">Urus</a> · <a href="/admin/program/${p.id}/kemaskini">Kemaskini</a></td></tr>`).join('')}</table></div>`
       : `<div class="card"><p class="muted" style="margin:0">${empty}</p></div>`;
     const buttons = med ? `<a class="btn" href="/admin/program/baru">+ Program baru</a>`
-      : `<a class="btn" href="/admin/program/baru">+ Program baru</a><a class="btn secondary" href="/admin/ahli">Senarai ahli</a><a class="btn secondary" href="/admin/moderasi">Moderasi forum (${forum.pendingCount(db)})</a><a class="btn secondary" href="/admin/inisiatif">Inisiatif</a><a class="btn secondary" href="/admin/mediator">Mediator</a><a class="btn secondary" href="/admin/buletin">Buletin bulanan</a>`;
+      : `<a class="btn" href="/admin/program/baru">+ Program baru</a><a class="btn secondary" href="/admin/ahli">Senarai ahli</a><a class="btn secondary" href="/admin/moderasi">Moderasi forum (${forum.pendingCount(db)})</a><a class="btn secondary" href="/admin/inisiatif">Inisiatif</a><a class="btn secondary" href="/admin/mediator">Mediator</a><a class="btn secondary" href="/admin/buletin">Buletin bulanan</a><a class="btn secondary" href="/admin/tandatangan">Tandatangan e-sijil</a>`;
     render(req, res, 'Admin', `<p class="eyebrow">${!med ? 'Papan pentadbir' : med.id === null ? 'Pentadbir Negeri' : `Mediator · ${esc(med.label)}`}</p><h1>${med?.id ? `Program ${esc(med.label)}` : 'Urus program'}</h1>
 ${med ? `<p class="muted">Anda dilantik oleh Admin sebagai ${med.id === null ? 'Pentadbir Negeri' : 'Mediator'}. Anda boleh menambah dan mengurus program ${med.id ? `peringkat ${esc(med.label)} sahaja` : 'MBS peringkat negeri dan semua daerah'}.</p>` : ''}<p class="row">${buttons}</p>
 <h2 id="aktif">Program Aktif &amp; Akan Datang (${active.length})</h2>
@@ -1212,8 +1261,9 @@ ${svc.AUDIENCES.map(([c, label, hint]) => `<label style="display:flex;gap:8px;fo
 <span class="hint">Program mulai 1 Januari 2027: mata bila hadir ikut kategori ini. <b>Jemputan Luar</b> hanya untuk wakil MBS ke program kecil-kecilan, termasuk mesyuarat. Program besar seperti HBN ikut peringkatnya, contohnya Kebangsaan.</span></label>
 <label id="mata-manual">Mata bila hadir<input type="number" min="0" name="points" value="${esc(v.points ?? 10)}">
 <span class="hint">Untuk program pada tahun 2026 sahaja.</span></label>
-<script>(function(){var s=document.querySelector('[name=starts_at]'),k=document.getElementById('mata-kat'),m=document.getElementById('mata-manual');
-var upd=function(){var n=!s.value||s.value>='2027';k.hidden=!n;k.querySelector('select').required=n;m.hidden=n};s.addEventListener('input',upd);upd()})()</script>
+<label id="e-sijil" style="display:flex;gap:8px;font-weight:400;align-items:flex-start"><input type="checkbox" name="certificate" value="1"${(v.certificate ?? v.title === undefined) ? ' checked' : ''} style="margin-top:4px"><span><b>Beri e-sijil kepada peserta yang hadir</b><br><span class="hint">E-sijil keluar dalam akaun ahli selepas program tamat. Buang tanda ini untuk mesyuarat atau program yang tidak perlu sijil.</span></span></label>
+<script>(function(){var s=document.querySelector('[name=starts_at]'),k=document.getElementById('mata-kat'),m=document.getElementById('mata-manual'),e=document.getElementById('e-sijil');
+var upd=function(){var n=!s.value||s.value>='2027';k.hidden=!n;k.querySelector('select').required=n;m.hidden=n;e.hidden=!n};s.addEventListener('input',upd);upd()})()</script>
 <label style="display:flex;gap:8px;font-weight:400"><input type="checkbox" name="allow_walk_in" value="1" ${v.allow_walk_in ? 'checked' : ''}> Benarkan peserta walk-in daftar masuk tanpa pendaftaran awal</label>
 <label>Status<select name="status">${opt('published', 'Terbit', v.status)}${opt('draft', 'Draf', v.status)}${v.id ? opt('closed', 'Ditutup', v.status) + opt('cancelled', 'Dibatalkan', v.status) : ''}</select></label>
 ${v.id ? '<p class="hint" style="margin:0">Pautan program dan kod QR kekal sama. Perubahan mata hanya untuk daftar masuk selepas ini.</p>' : ''}
@@ -1225,11 +1275,12 @@ ${v.id ? '<p class="hint" style="margin:0">Pautan program dan kod QR kekal sama.
     id: p.id, title: p.title, description: p.description, location: p.location, status: p.status, audience: p.audience,
     district: p.district_id ? db.prepare('SELECT code FROM districts WHERE id = ?').get(p.district_id)?.code : '',
     interests: members.programInterests(db, p.id).map((i) => i.code),
-    starts_at: toMyt(p.starts_at), ends_at: toMyt(p.ends_at), capacity: p.capacity ?? '', points: p.points, points_level: p.points_level, allow_walk_in: p.allow_walk_in,
+    starts_at: toMyt(p.starts_at), ends_at: toMyt(p.ends_at), capacity: p.capacity ?? '', points: p.points, points_level: p.points_level, allow_walk_in: p.allow_walk_in, certificate: p.certificate,
     poster_at: p.poster_at,
   });
 
   // Poster upload: kept in memory, then checked and stored by svc.setPoster.
+  const signatureUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: certs.SIGNATURE_MAX, files: 1, fields: 10 } }).single('image');
   const posterUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: svc.POSTER_MAX, files: 1, fields: 40 } }).single('poster');
   const withPoster = (handler) => (req, res, next) => posterUpload(req, res, (e) => {
     if (e) {
@@ -1289,6 +1340,11 @@ ${v.id ? '<p class="hint" style="margin:0">Pautan program dan kod QR kekal sama.
     if (!p) return render(req, res, 'Tidak dijumpai', '<p>Program tidak dijumpai.</p>', null, 404);
     const people = svc.attendees(db, p.id);
     const attended = people.filter((a) => a.status === 'attended').length;
+    certs.issueDue(db, { programId: p.id });
+    const sijil = new Map(certs.forProgram(db, p.id).map((c) => [c.member_id, c]));
+    const certForm = (c, action, label) => `<form method="post" action="/admin/program/${p.id}/e-sijil/${c.id}/${action}"><button class="secondary" style="padding:4px 10px">${label}</button></form>`;
+    const certCell = (c) => (!c ? '' : `<div class="row" style="gap:6px">${c.cancelled_at ? `<span class="pill warn">E-sijil dibatalkan</span>${certForm(c, 'pulih', 'Pulihkan')}`
+      : `<a href="${certPdf(c)}">E-sijil</a>${c.name !== c.current_name ? certForm(c, 'nama', 'Guna nama terkini') : ''}${certForm(c, 'batal', 'Batalkan')}`}</div>`);
     render(req, res, p.title, `<h1>${esc(p.title)}</h1>
 <p>${audiencePill(p.audience) || '<span class="pill">Umum</span>'}</p>
 ${shortUrl(req, p) ? `<div class="card"><h3 style="margin:0 0 8px">Pautan pendek program</h3>${shareBox(shortUrl(req, p))}<p class="hint" style="margin:8px 0 0">Kongsi pautan ini di WhatsApp, poster atau media sosial.${p.audience && p.audience !== 'umum' ? ' Program ini terhad: hanya ahli yang layak boleh membukanya.' : ''}</p></div>` : ''}
@@ -1297,13 +1353,23 @@ ${shortUrl(req, p) ? `<div class="card"><h3 style="margin:0 0 8px">Pautan pendek
 <a class="btn secondary" href="/admin/program/${p.id}/peserta.csv">Muat turun senarai (CSV)</a>
 <a class="btn secondary" href="/program/${esc(p.slug)}">Halaman awam</a></p>
 <div class="card"><strong>${people.length}</strong> berdaftar · <strong>${attended}</strong> hadir · ${p.points} mata setiap peserta${p.points_level ? ` (${esc(rules.levelLabel(p.points_level))})` : ''}${needsLevel(p) ? ` · <a href="/admin/program/${p.id}/kemaskini"><b>Pilih Kategori Mata 2027</b></a>` : ''}
-· <strong>${members.matchingMemberCount(db, p.id)}</strong> ahli berminat${p.district_name ? ` di Daerah ${esc(p.district_name)}` : ''}</div>
+· <strong>${members.matchingMemberCount(db, p.id)}</strong> ahli berminat${p.district_name ? ` di Daerah ${esc(p.district_name)}` : ''}${certs.available(p.starts_at) ? `<br>E-sijil: ${certNote(p, sijil.size)}` : ''}</div>
 <div class="card"><table><tr><th>Nama</th><th>Daerah</th><th>Badan</th><th>Telefon</th><th>Status</th><th></th></tr>
 ${people.map((a) => `<tr><td>${esc(a.name)}${a.walk_in ? ' <span class="pill">walk-in</span>' : ''}<div class="muted small">${esc(a.email)}</div></td><td>${esc(a.district_name)}</td><td class="small">${esc(a.affiliate_name)}</td><td>${esc(a.phone)}</td>
 <td>${a.status === 'attended' ? '<span class="pill ok">Hadir</span>' : 'Berdaftar'}</td>
-<td>${a.status === 'attended' ? '' : `<form method="post" action="/admin/program/${p.id}/hadir/${a.member_id}"><button class="secondary" style="padding:4px 10px">Tanda hadir</button></form>`}</td></tr>`).join('')}
+<td>${a.status === 'attended' ? certCell(sijil.get(a.member_id)) : `<form method="post" action="/admin/program/${p.id}/hadir/${a.member_id}"><button class="secondary" style="padding:4px 10px">Tanda hadir</button></form>`}</td></tr>`).join('')}
 </table></div>${addAttendCard(p, req.query.tambah)}${p.audience === 'jemputan' ? inviteCard(p, req.query.cari) : ''}`);
   });
+
+  const certNote = (p, issued) => {
+    if (!p.certificate) return `<b>tidak diberi</b>${issued ? ` (${issued} yang sudah dikeluarkan masih sah)` : ''}`;
+    if (!certs.signerFor(db, p.starts_at)) return '<span class="pill warn">Menunggu tandatangan Presiden</span> Admin perlu menambahnya sebelum e-sijil boleh dikeluarkan.';
+    return Date.parse(p.ends_at) < Date.now() ? `<b>${issued}</b> dikeluarkan` : 'dikeluarkan selepas program tamat kepada peserta yang hadir';
+  };
+  app.post('/admin/program/:id/e-sijil/:certId/:action', handle((req, res) => {
+    certs.change(db, Number(req.params.id), Number(req.params.certId), req.params.action);
+    res.redirect(`/admin/program/${req.params.id}?m=certchanged`);
+  }));
 
   // Add members who came but never registered (walk-ins who missed the QR), any time,
   // also after the program ended. Shows name, daerah and jawatan only, so a Mediator can use it.
@@ -1362,6 +1428,52 @@ ${list.map((m) => `<tr><td>${esc(m.name)}</td><td>${esc(m.district_name)}</td><t
         a.status, a.walk_in ? 'Ya' : '', a.checked_in_at]));
     sendCsv(res, `peserta-${p.slug}.csv`, rows);
   });
+
+  // ---------- Tandatangan e-sijil (Admin only) ----------
+  const dayText = (ymd) => certs.dateText(`${ymd}T00:00:00+08:00`, `${ymd}T00:00:00+08:00`);
+  const signerPage = (v = {}) => {
+    const list = certs.listSigners(db), today = certs.mytDay();
+    const current = list.find((s) => s.effective_from <= today);
+    const state = (s) => (s === current ? '<span class="pill ok">Semasa</span>' : s.effective_from > today ? '<span class="pill pts">Akan datang</span>' : '<span class="pill">Terdahulu</span>');
+    return `<p class="eyebrow"><a href="/admin">Papan pentadbir</a></p><h1>Tandatangan e-sijil</h1>
+<p class="muted">Nama dan tandatangan Presiden dicetak pada setiap e-sijil, mengikut tarikh mula program. E-sijil yang sudah dikeluarkan tidak berubah.</p>
+<div class="card">${list.length ? `<table><tr><th>Presiden</th><th>Tandatangan</th><th>Berkuat kuasa</th><th></th></tr>
+${list.map((s) => `<tr><td><b>${esc(s.name)}</b><br>${state(s)}</td><td><img src="/admin/tandatangan/${s.id}/gambar" alt="Tandatangan ${esc(s.name)}" style="max-width:180px;max-height:70px;display:block"></td>
+<td>${esc(dayText(s.effective_from))}<div class="muted small">${s.used} e-sijil</div></td>
+<td><div class="row"><a class="btn secondary" style="padding:6px 14px" href="/admin/tandatangan/${s.id}/contoh.pdf" target="_blank">Contoh e-sijil</a>${s.used ? '' : `<form method="post" action="/admin/tandatangan/${s.id}/padam"><button class="secondary" style="padding:6px 14px">Padam</button></form>`}</div></td></tr>`).join('')}</table>`
+    : '<p style="margin:0"><b>Belum ada tandatangan.</b> E-sijil tidak dikeluarkan sehingga tandatangan Presiden ditambah.</p>'}</div>
+<div class="card" style="max-width:620px"><h2>${list.length ? 'Tukar penandatangan' : 'Tambah tandatangan Presiden'}</h2>
+<form class="stack" method="post" enctype="multipart/form-data" action="/admin/tandatangan">
+<label>Nama penuh Presiden<input name="name" required maxlength="100" value="${esc(v.name)}" placeholder="Seperti yang akan dicetak pada e-sijil"></label>
+<label>Gambar tandatangan<input type="file" name="image" required accept="image/png,image/jpeg"><span class="hint">PNG latar lutsinar paling sesuai. JPG berlatar putih juga boleh. Potong ruang kosong di sekeliling tandatangan. Maksimum 2 MB.</span></label>
+<label>Berkuat kuasa mulai<input type="date" name="effective_from" required value="${esc(v.effective_from || (list.length ? today : '2027-01-01'))}"><span class="hint">Program yang bermula pada atau selepas tarikh ini guna tandatangan ini. Program sebelumnya kekal dengan Presiden terdahulu.</span></label>
+<button>Simpan</button></form></div>`;
+  };
+  app.get('/admin/tandatangan', (req, res) => render(req, res, 'Tandatangan e-sijil', signerPage()));
+  app.post('/admin/tandatangan', (req, res, next) => signatureUpload(req, res, async (e) => {
+    try {
+      if (e) throw new auth.UserError(e.code === 'LIMIT_FILE_SIZE' ? 'Gambar tandatangan terlalu besar (had 2 MB).' : 'Muat naik gambar gagal.');
+      await certs.addSigner(db, { ...req.body, image: req.file?.buffer }, req.member.id);
+      res.redirect('/admin/tandatangan?m=signeradded');
+    } catch (x) {
+      if (!(x instanceof auth.UserError)) return next(x);
+      render(req, res, 'Tandatangan e-sijil', signerPage(req.body), err(x.message), 400);
+    }
+  }));
+  app.get('/admin/tandatangan/:id/gambar', (req, res) => {
+    const s = certs.getSigner(db, req.params.id);
+    if (!s) return res.sendStatus(404);
+    res.set({ 'Content-Type': s.mime, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }).send(Buffer.from(s.image));
+  });
+  app.get('/admin/tandatangan/:id/contoh.pdf', handle(async (req, res) => {
+    const s = certs.getSigner(db, req.params.id);
+    if (!s) return res.sendStatus(404);
+    sendPdf(res, 'contoh-e-sijil.pdf', await certs.samplePdf(s, origin(req)));
+  }));
+  app.post('/admin/tandatangan/:id/padam', handle((req, res) => {
+    certs.removeSigner(db, req.params.id);
+    res.redirect('/admin/tandatangan?m=signerremoved');
+  }));
 
   // Member directory. Shows IC as last 4 digits only; no export of IC at all.
   const memberFilters = (q) => ({

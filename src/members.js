@@ -257,6 +257,8 @@ function exportData(db, memberId) {
     },
     pendaftaran_program: db.prepare(`SELECT p.title AS program, r.status, r.registered_at, r.checked_in_at
       FROM registrations r JOIN programs p ON p.id = r.program_id WHERE r.member_id = ?`).all(memberId),
+    e_sijil: db.prepare(`SELECT c.serial AS no_siri, c.name AS nama, p.title AS program, c.issued_at AS dikeluarkan, c.cancelled_at AS dibatalkan
+      FROM certificates c JOIN programs p ON p.id = c.program_id WHERE c.member_id = ? ORDER BY c.id`).all(memberId),
     mata: db.prepare('SELECT delta, reason, created_at FROM points_ledger WHERE member_id = ? ORDER BY id').all(memberId),
     forum: db.prepare(`SELECT t.title AS topik, p.body AS mesej, p.status, p.created_at FROM forum_posts p
       JOIN forum_threads t ON t.id = p.thread_id WHERE p.member_id = ? ORDER BY p.id`).all(memberId),
@@ -265,8 +267,8 @@ function exportData(db, memberId) {
 
 // Personal data that lives outside the members row: forum topic titles (and the
 // points reasons that quote them), the introducer's points reason (it holds the
-// new member's name and age), newsletter e-mail addresses and password reset
-// IPs. Rows, points and counts stay. Safe to run again. email: the address
+// new member's name and age), e-sijil, newsletter e-mail addresses and
+// password reset IPs. Rows, points and counts stay. Safe to run again. email: the address
 // before it was erased, to catch test newsletters. Returns rows changed.
 const TOPIC_REMOVED = 'Topik dipadam';
 const REFERRAL_REMOVED = 'Perkenal ahli baru (akaun dipadam)';
@@ -283,6 +285,7 @@ function eraseTraces(db, memberId, email = null) {
     WHERE (member_id = ? OR email = ? COLLATE NOCASE) AND (email != '' OR error IS NOT NULL)`, memberId, email);
   run('DELETE FROM password_resets WHERE member_id = ?', memberId);
   run('DELETE FROM email_links WHERE member_id = ?', memberId);
+  run('DELETE FROM certificates WHERE member_id = ?', memberId);
   return n;
 }
 

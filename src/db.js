@@ -264,6 +264,31 @@ CREATE TABLE IF NOT EXISTS program_invites (
 );
 CREATE INDEX IF NOT EXISTS idx_pinv_member ON program_invites(member_id);
 
+-- E-sijil (src/certificates.js). Signers: the Presiden's name and signature,
+-- in force for programs starting on or after effective_from (Malaysia date).
+CREATE TABLE IF NOT EXISTS certificate_signers (
+  id             INTEGER PRIMARY KEY,
+  name           TEXT NOT NULL,
+  mime           TEXT NOT NULL,
+  image          BLOB NOT NULL,
+  effective_from TEXT NOT NULL,           -- YYYY-MM-DD
+  created_by     INTEGER REFERENCES members(id),
+  created_at     TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE TABLE IF NOT EXISTS certificates (
+  id              INTEGER PRIMARY KEY,
+  registration_id INTEGER NOT NULL UNIQUE REFERENCES registrations(id) ON DELETE CASCADE,
+  program_id      INTEGER NOT NULL REFERENCES programs(id) ON DELETE CASCADE,
+  member_id       INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  serial          TEXT NOT NULL UNIQUE,
+  name            TEXT NOT NULL,          -- the member's name when issued
+  signer_id       INTEGER NOT NULL REFERENCES certificate_signers(id),
+  issued_at       TEXT NOT NULL,
+  cancelled_at    TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_cert_member ON certificates(member_id);
+CREATE INDEX IF NOT EXISTS idx_cert_program ON certificates(program_id);
+
 CREATE INDEX IF NOT EXISTS idx_fp_thread ON forum_posts(thread_id, id);
 CREATE INDEX IF NOT EXISTS idx_fp_status ON forum_posts(status);
 
@@ -337,6 +362,7 @@ const ADDED_COLUMNS = {
     ['created_by', 'INTEGER REFERENCES members(id)'],      // superadmin or mediator who added it
     ['audience', "TEXT NOT NULL DEFAULT 'umum'"],
     ['points_level', 'TEXT'],                              // Kategori Mata from 2027 (src/points-rules.js); NULL = points typed by hand
+    ['certificate', 'INTEGER NOT NULL DEFAULT 0'],         // 1 = gives an e-sijil (src/certificates.js)
     ['short_code', 'TEXT'],                                // pautan pendek /p/CODE (src/programs.js)          // Kategori Program: umum | berjawatan | jemputan (src/programs.js)
   ],
 };

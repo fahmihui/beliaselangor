@@ -85,7 +85,7 @@ function programFields(db, p, { requireLevel = false } = {}) {
   const districtId = p.district ? db.prepare('SELECT id FROM districts WHERE code = ?').get(String(p.district))?.id ?? null : null;
   return { title, description: String(p.description || ''), location: String(p.location || ''),
     starts_at: starts.toISOString(), ends_at: ends.toISOString(), capacity, points, points_level: level?.[0] ?? null,
-    allow_walk_in: p.allow_walk_in ? 1 : 0, status, district_id: districtId, audience };
+    allow_walk_in: p.allow_walk_in ? 1 : 0, certificate: p.certificate && rules.usesLevels(starts) ? 1 : 0, status, district_id: districtId, audience };
 }
 
 // createdBy: the member who added it (kept for the record).
@@ -97,10 +97,10 @@ function createProgram(db, p, createdBy = null, opts = {}) {
 
   return tx(db, () => {
     const r = db.prepare(`INSERT INTO programs
-      (slug, title, description, location, starts_at, ends_at, capacity, points, allow_walk_in, status, checkin_secret, district_id, created_by, audience, short_code, points_level)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      (slug, title, description, location, starts_at, ends_at, capacity, points, allow_walk_in, status, checkin_secret, district_id, created_by, audience, short_code, points_level, certificate)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       slug, f.title, f.description, f.location, f.starts_at, f.ends_at, f.capacity, f.points,
-      f.allow_walk_in, f.status, crypto.randomBytes(32).toString('hex'), f.district_id, createdBy, f.audience, newShortCode(db), f.points_level);
+      f.allow_walk_in, f.status, crypto.randomBytes(32).toString('hex'), f.district_id, createdBy, f.audience, newShortCode(db), f.points_level, f.certificate);
     const id = Number(r.lastInsertRowid);
     setProgramInterests(db, id, p.interests);
     return id;
@@ -114,8 +114,8 @@ function updateProgram(db, id, p, opts = {}) {
   if (!db.prepare('SELECT 1 FROM programs WHERE id = ?').get(id)) throw new UserError('Program tidak dijumpai.');
   tx(db, () => {
     db.prepare(`UPDATE programs SET title = ?, description = ?, location = ?, starts_at = ?, ends_at = ?, capacity = ?,
-      points = ?, allow_walk_in = ?, status = ?, district_id = ?, audience = ?, points_level = ? WHERE id = ?`).run(
-      f.title, f.description, f.location, f.starts_at, f.ends_at, f.capacity, f.points, f.allow_walk_in, f.status, f.district_id, f.audience, f.points_level, id);
+      points = ?, allow_walk_in = ?, status = ?, district_id = ?, audience = ?, points_level = ?, certificate = ? WHERE id = ?`).run(
+      f.title, f.description, f.location, f.starts_at, f.ends_at, f.capacity, f.points, f.allow_walk_in, f.status, f.district_id, f.audience, f.points_level, f.certificate, id);
     setProgramInterests(db, id, p.interests);
   });
 }
