@@ -287,12 +287,12 @@ async function renderPdf(c) {
 
   // Presiden, bottom left.
   const L = 64, lineY = 102, lineW = 270;
-  // Sized by its pen strokes, not by the picture, and resting on the line.
+  // Sized by its pen strokes, not by the picture, centred and resting on the line.
   // The clip keeps the picture's blank margins off the rest of the page.
   const ink = inkBox(image, c.signer.mime) || { x: 0, y: 0, w: signature.width, h: signature.height };
-  const k = Math.min(240 / ink.w, 74 / ink.h), inkY = lineY - 3;
-  page.pushOperators(pushGraphicsState(), rectangle(L - 1, inkY - 1, ink.w * k + 2, ink.h * k + 2), clip(), endPath());
-  page.drawImage(signature, { x: L - ink.x * k, y: inkY - (signature.height - ink.y - ink.h) * k, width: signature.width * k, height: signature.height * k });
+  const k = Math.min(240 / ink.w, 74 / ink.h), inkX = L + (lineW - ink.w * k) / 2, inkY = lineY - 3;
+  page.pushOperators(pushGraphicsState(), rectangle(inkX - 1, inkY - 1, ink.w * k + 2, ink.h * k + 2), clip(), endPath());
+  page.drawImage(signature, { x: inkX - ink.x * k, y: inkY - (signature.height - ink.y - ink.h) * k, width: signature.width * k, height: signature.height * k });
   page.pushOperators(popGraphicsState());
   page.drawLine({ start: { x: L, y: lineY }, end: { x: L + lineW, y: lineY }, thickness: 1, color: INK });
   const who = fit(semi, c.signer.name, { size: 14, min: 9, width: lineW, maxLines: 1 });
