@@ -1445,7 +1445,7 @@ ${list.map((s) => `<tr><td><b>${esc(s.name)}</b><br>${state(s)}</td><td><img src
 <div class="card" style="max-width:620px"><h2>${list.length ? 'Tukar penandatangan' : 'Tambah tandatangan Presiden'}</h2>
 <form class="stack" method="post" enctype="multipart/form-data" action="/admin/tandatangan">
 <label>Nama penuh Presiden<input name="name" required maxlength="100" value="${esc(v.name)}" placeholder="Seperti yang akan dicetak pada e-sijil"></label>
-<label>Gambar tandatangan<input type="file" name="image" required accept="image/png,image/jpeg"><span class="hint">PNG latar lutsinar paling sesuai. JPG berlatar putih juga boleh. Potong ruang kosong di sekeliling tandatangan. Maksimum 2 MB.</span></label>
+<label>Gambar tandatangan<input type="file" name="image" required accept="image/png,image/jpeg"><span class="hint">PNG latar lutsinar paling sesuai. JPG berlatar putih juga boleh. Ruang kosong di sekeliling tandatangan dibuang secara automatik. Maksimum 2 MB.</span></label>
 <label>Berkuat kuasa mulai<input type="date" name="effective_from" required value="${esc(v.effective_from || (list.length ? today : '2027-01-01'))}"><span class="hint">Program yang bermula pada atau selepas tarikh ini guna tandatangan ini. Program sebelumnya kekal dengan Presiden terdahulu.</span></label>
 <button>Simpan</button></form></div>`;
   };

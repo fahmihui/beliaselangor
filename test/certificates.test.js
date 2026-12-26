@@ -2,6 +2,8 @@ const { test, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const UPNG = require('@pdf-lib/upng').default;
+const jpeg = require('jpeg-js');
 const { openDb } = require('../src/db');
 const auth = require('../src/auth');
 const svc = require('../src/programs');
@@ -71,6 +73,24 @@ test('a new Presiden applies from the set date and never changes issued e-sijil'
   assert.throws(() => certs.removeSigner(db, first), /sudah digunakan/);
   certs.removeSigner(db, second);
   assert.equal(certs.listSigners(db).length, 1);
+});
+
+test('blank space and dust around a signature are ignored', () => {
+  const w = 600, h = 400, ink = { x: 200, y: 150, w: 120, h: 40 };
+  const draw = (paper, alpha) => {
+    const px = Buffer.alloc(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const pen = (x >= ink.x && x < ink.x + ink.w && y >= ink.y && y < ink.y + ink.h) || (x < 2 && y < 2); // the strokes, and a speck in the corner
+      px.set(pen ? [20, 30, 90, 255] : [paper, paper, paper, alpha], (y * w + x) * 4);
+    }
+    return px;
+  };
+  const near = (box) => { for (const k of ['x', 'y', 'w', 'h']) assert.ok(Math.abs(box[k] - ink[k]) <= 8, `${k}: ${box[k]}`); };
+  const png = (px) => Buffer.from(UPNG.encode([px.buffer.slice(px.byteOffset, px.byteOffset + px.length)], w, h, 0));
+  near(certs.inkBox(png(draw(0, 0)), 'image/png')); // see-through background
+  near(certs.inkBox(png(draw(255, 255)), 'image/png'));
+  near(certs.inkBox(jpeg.encode({ data: draw(205, 255), width: w, height: h }, 90).data, 'image/jpeg')); // photo of grey paper
+  assert.equal(certs.inkBox(Buffer.from('rosak'), 'image/jpeg'), null);
 });
 
 test('bad signature uploads are refused', async () => {
