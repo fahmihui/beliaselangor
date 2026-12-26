@@ -1,9 +1,9 @@
-// Notis Privasi (PDPA 2010, s.7). Version 2026-12-v2 approved by MBS, December 2026.
+// Notis Privasi (PDPA 2010, s.7). Version 2026-12-v3 approved by MBS, December 2026.
 // MBS must approve any later change to the text.
 // When the text changes in substance, bump CONSENT_VERSION in members.js.
 module.exports = `<div class="card" style="max-width:800px">
 <p class="eyebrow">Akta Perlindungan Data Peribadi 2010</p><h1 style="text-transform:none">Notis Privasi</h1>
-<p class="muted small">Versi 2026-12-v2</p>
+<p class="muted small">Versi 2026-12-v3</p>
 
 <h3>1. Siapa kami</h3>
 <p>Platform ahli ini dikendalikan oleh Majlis Belia Negeri Selangor (MBS), pertubuhan berdaftar PPBM 0024/08, sebagai pengguna data di bawah Akta Perlindungan Data Peribadi 2010 (APDP).</p>
@@ -34,9 +34,12 @@ module.exports = `<div class="card" style="max-width:800px">
 <h3>6. Hak anda</h3>
 <p>Anda boleh melihat dan membetulkan profil di halaman <a href="/profil">Profil saya</a>, memuat turun semua data anda di <a href="/akaun">Akaun saya</a>, dan memadam akaun pada bila-bila masa. Rekod kehadiran dan mata disimpan tanpa nama selepas akaun dipadam.</p>
 
-<h3>7. Wajib atau pilihan</h3>
+<h3>7. Ahli di bawah 18 tahun</h3>
+<p>Keahlian dibuka kepada mereka yang berumur 15 tahun dan ke atas. Jika anda berumur bawah 18 tahun, ibu, bapa atau penjaga anda perlu bersetuju dengan keahlian anda dan pemprosesan data peribadi anda mengikut notis ini. Kami merekod tarikh dan masa persetujuan itu sahaja. Ibu, bapa atau penjaga boleh menghubungi urus setia MBS untuk melihat, membetulkan atau memadam data anak jagaan mereka.</p>
+
+<h3>8. Wajib atau pilihan</h3>
 <p>Nama, No. MyKad, jantina, daerah dan e-mel adalah wajib untuk menjadi ahli. Maklumat lain adalah pilihan; jika tidak diberi, cadangan program mungkin kurang tepat.</p>
 
-<h3>8. Hubungi kami</h3>
+<h3>9. Hubungi kami</h3>
 <p>Untuk sebarang pertanyaan atau aduan berkaitan data peribadi, hubungi urus setia MBS melalui saluran rasmi di <a href="https://beliaselangor.com/">beliaselangor.com</a>.</p>
 </div>`;

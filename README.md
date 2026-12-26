@@ -22,7 +22,7 @@ Platform for Majlis Belia Negeri Selangor (beliaselangor.com): program registrat
 - **No. MyKad** is stored only encrypted (AES-256-GCM, `src/pii.js`). A keyed hash blocks duplicate accounts; staff see the last 4 digits only, and no CSV contains it. Birth date (for age) is derived from the IC at sign-up.
 - Sign-up requires ticking the **Notis Privasi** (`/privasi`); the version and time agreed are stored.
 - Members can **correct** their profile, **download** all their data as JSON, and **delete** their account (personal fields erased, with their forum topics, newsletter addresses, password reset records and name in the introducer's points history; attendance and points rows kept without a name so totals still add up).
-- MBS has approved the privacy notice in `src/privacy.js` (version 2026-12-v2). MBS must approve any later change to the text.
+- MBS has approved the privacy notice in `src/privacy.js` (version 2026-12-v3). MBS must approve any later change to the text.
 
 ## Forum moderation (Claude)
 

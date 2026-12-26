@@ -148,3 +148,10 @@ test('current members: under 18 gives consent once, under 15 waits, 18 and over 
     assert.deepEqual([st.underMinAge, st.noGuardian], [1, 0]);
   } finally { s.close(); }
 });
+
+test('the Notis Privasi covers members under 18', () => {
+  const notice = require('../src/privacy');
+  const { CONSENT_VERSION } = require('../src/members');
+  assert.match(notice, /Ahli di bawah 18 tahun/);
+  assert.ok(notice.includes(`Versi ${CONSENT_VERSION}`), 'the page shows the version that is saved with consent');
+});
