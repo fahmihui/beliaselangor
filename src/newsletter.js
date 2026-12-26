@@ -18,6 +18,7 @@ const { pointsThisYear } = require('./programs');
 const pointRules = require('./points-rules');
 const referral = require('./referral');
 const perayaan = require('./perayaan');
+const { pollOf } = require('./newsletter-poll');
 
 const MONTHS = ['Januari', 'Februari', 'Mac', 'April', 'Mei', 'Jun', 'Julai', 'Ogos', 'September', 'Oktober', 'November', 'Disember'];
 const monthLabel = (ym) => { const [y, m] = ym.split('-').map(Number); return `${MONTHS[m - 1]} ${y}`; };
@@ -140,8 +141,8 @@ const heading = (t) => `<tr><td class="px" style="padding:26px 32px 8px"><div st
 const button = (href, label) => `<a href="${esc(href)}" style="display:inline-block;background:${C.red};color:#fff;text-decoration:none;font-weight:700;padding:11px 22px;border-radius:999px">${esc(label)}</a>`;
 const malayDate = (iso) => new Date(iso).toLocaleDateString('ms-MY', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'long', year: 'numeric' });
 
-// The issue as HTML and plain text, with {{NAMA}}, {{MATA}}, {{BERHENTI}} and
-// {{WEB}} left for personalise(). base = the portal's public address.
+// The issue as HTML and plain text, with {{NAMA}}, {{MATA}}, {{BERHENTI}}, {{UNDI}}
+// and {{WEB}} left for personalise(). base = the portal's public address.
 function render(db, issue, { base, now = new Date() }) {
   const o = issue.opts || {};
   const label = monthLabel(issue.month);
@@ -166,6 +167,13 @@ ${String(o.festiveText).split(/\n+/).map((l) => l.trim()).filter(Boolean).map((l
   if (poster) rows.push(`<tr><td class="px" style="padding:18px 32px 0"><img src="${esc(base)}/img-buletin/${esc(poster)}" width="536" alt="${esc(o.posterAlt || 'Poster MBS')}" style="display:block;width:100%;max-width:536px;height:auto;border-radius:14px;border:0"></td></tr>`);
   if (String(o.noticeTitle || '').trim() && String(o.noticeText || '').trim()) rows.push(`<tr><td class="px" style="padding:18px 32px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${C.yellow};border-radius:14px"><tr>
 <td style="padding:18px 22px;font-size:15px;line-height:1.6;color:${C.ink}"><div style="font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:${C.deep}">Pengumuman</div><div style="font-size:21px;font-weight:900;color:${C.deep};margin:2px 0 8px">${esc(o.noticeTitle)}</div>${para(o.noticeText)}</td></tr></table></td></tr>`);
+  // {{UNDI}} is the member's own signed link. It opens a page with the answer picked;
+  // the vote counts only when they press the button there, because mail scanners open links.
+  const poll = pollOf(o);
+  if (poll) rows.push(`<tr><td class="px" style="padding:18px 32px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${C.soft};border:2px solid ${C.orange};border-radius:14px"><tr>
+<td style="padding:18px 22px;font-size:15px;line-height:1.6;color:${C.ink}"><div style="font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:${C.red}">Tinjauan ahli</div><div style="font-size:21px;font-weight:900;color:${C.deep};line-height:1.3;margin:2px 0 8px">${esc(poll.question)}</div>${para(poll.text)}
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0">${poll.options.map((l, i) => `<tr><td style="padding:0 0 8px"><a href="{{UNDI}}?pilih=${i + 1}" style="display:block;background:#fff;border:2px solid ${C.red};color:${C.deep};text-decoration:none;font-weight:800;text-align:center;padding:11px 16px;border-radius:999px">${esc(l)}</a></td></tr>`).join('')}</table>
+<div style="font-size:13px;color:${C.muted}">Tekan jawapan anda, kemudian sahkan di halaman yang dibuka.</div></td></tr></table></td></tr>`);
   if (o.points) rows.push(`<!--mata--><tr><td style="padding:18px 32px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${C.soft};border:1px solid ${C.line};border-radius:14px"><tr>
 <td class="sb" style="padding:16px 20px"><div style="font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:${C.red}">Mata Belia anda</div><div style="font-size:30px;font-weight:900;color:${C.deep}">{{MATA}} mata</div><div style="font-size:13px;color:${C.muted}">Ganjaran ditebus setiap tahun semasa Perhimpunan Agung Tahunan.</div></td>
 <td class="sb" style="padding:16px 20px;white-space:nowrap" align="right">${button(`${base}/akaun`, 'Akaun saya')}</td></tr></table></td></tr><!--/mata-->`);
@@ -251,6 +259,7 @@ Majlis Belia Negeri Selangor · <a href="https://beliaselangor.com" style="color
   if (o.festive && String(o.festiveText || '').trim()) t.push('SALAM PERAYAAN', String(o.festiveText).trim(), '');
   if (String(o.noticeTitle || '').trim() && String(o.noticeText || '').trim()) t.push(`PENGUMUMAN: ${String(o.noticeTitle).trim()}`, String(o.noticeText).trim(), '');
   if (poster) t.push(`${o.posterAlt || 'Poster MBS'}: ${base}/img-buletin/${poster}`, '');
+  if (poll) t.push(`TINJAUAN AHLI: ${poll.question}`, ...(poll.text ? [poll.text] : []), ...poll.options.map((l, i) => `- ${l}: {{UNDI}}?pilih=${i + 1}`), '');
   if (o.points) t.push('MATA BELIA ANDA: {{MATA}} mata', `${base}/akaun`, '');
   if (o.rules2027) {
     const R = pointRules.forumRates(pointRules.START_2027);
@@ -283,11 +292,44 @@ function memberFromToken(token) {
   return a.length === b.length && crypto.timingSafeEqual(a, b) ? Number(m[1]) : null;
 }
 
+// Poll link token: issue id + member id + HMAC. Good for that one issue's poll only.
+const pollKey = () => pii.subKey('mbs-buletin-undi-v1');
+const pollToken = (issueId, memberId) => `${issueId}.${memberId}.${crypto.createHmac('sha256', pollKey()).update(`undi:${issueId}:${memberId}`).digest('base64url').slice(0, 22)}`;
+function voterFromToken(db, token) {
+  const m = /^(\d+)\.(\d+)\.([\w-]{22})$/.exec(String(token || ''));
+  if (!m) return null;
+  const a = Buffer.from(pollToken(Number(m[1]), Number(m[2]))), b = Buffer.from(String(token));
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  const issue = getIssue(db, m[1]);
+  const member = db.prepare('SELECT id FROM members WHERE id = ? AND deleted_at IS NULL').get(Number(m[2]));
+  return issue && member && pollOf(issue.opts) ? { issue, memberId: member.id } : null;
+}
+
+const getVote = (db, issueId, memberId) => db.prepare('SELECT choice FROM newsletter_votes WHERE newsletter_id = ? AND member_id = ?').get(issueId, memberId)?.choice ?? null;
+
+// Save or change a member's answer. Drafts take no votes. Returns true when saved.
+function vote(db, issue, memberId, choice) {
+  const c = Number(choice), poll = pollOf(issue.opts);
+  if (issue.status === 'draft' || !poll || !Number.isInteger(c) || c < 1 || c > poll.options.length) return false;
+  db.prepare(`INSERT INTO newsletter_votes (newsletter_id, member_id, choice) VALUES (?,?,?)
+    ON CONFLICT (newsletter_id, member_id) DO UPDATE SET choice = excluded.choice, voted_at = datetime('now')`).run(issue.id, memberId, c);
+  return true;
+}
+
+// Totals only: who answered what is never listed.
+function pollResults(db, issue) {
+  const poll = pollOf(issue.opts);
+  if (!poll) return null;
+  const counts = new Map(db.prepare('SELECT choice, COUNT(*) AS n FROM newsletter_votes WHERE newsletter_id = ? GROUP BY choice').all(issue.id).map((r) => [r.choice, r.n]));
+  const options = poll.options.map((label, i) => ({ label, votes: counts.get(i + 1) || 0 }));
+  return { question: poll.question, options, total: options.reduce((s, r) => s + r.votes, 0) };
+}
+
 const webUrl = (base, issue) => `${base}/buletin/${issue.month}`;
-function personalise(tpl, { name, points, unsubUrl, web, birthday = false }, html = true) {
+function personalise(tpl, { name, points, unsubUrl, pollUrl, web, birthday = false }, html = true) {
   const e = html ? esc : (s) => String(s);
   tpl = birthday ? tpl.replace(/<!--\/?lahir-->/g, '') : tpl.replace(/<!--lahir-->[\s\S]*?<!--\/lahir-->\n?/g, '');
-  return tpl.replaceAll('{{NAMA}}', e(name)).replaceAll('{{MATA}}', e(points)).replaceAll('{{BERHENTI}}', e(unsubUrl)).replaceAll('{{WEB}}', e(web));
+  return tpl.replaceAll('{{NAMA}}', e(name)).replaceAll('{{MATA}}', e(points)).replaceAll('{{BERHENTI}}', e(unsubUrl)).replaceAll('{{UNDI}}', e(pollUrl)).replaceAll('{{WEB}}', e(web));
 }
 
 // Born in the issue month? birth_date is YYYY-MM-DD (from the MyKad number).
@@ -297,7 +339,7 @@ const birthdayCount = (db, ym) => db.prepare(`SELECT COUNT(*) AS n ${RECIPIENTS_
 function messageFor(db, issue, member, { base, html, text, showBirthday = null }) {
   const points = pointsThisYear(db, member.id);
   const unsubUrl = `${base}/buletin/berhenti/${unsubToken(member.id)}`;
-  const vars = { name: member.name, points, unsubUrl, web: webUrl(base, issue), birthday: showBirthday ?? bornIn(member, issue.month) };
+  const vars = { name: member.name, points, unsubUrl, pollUrl: `${base}/buletin/undi/${pollToken(issue.id, member.id)}`, web: webUrl(base, issue), birthday: showBirthday ?? bornIn(member, issue.month) };
   return {
     to: member.email, subject: issue.subject,
     html: personalise(html, vars), text: personalise(text, vars, false),
@@ -391,5 +433,6 @@ function setOptOut(db, memberId, out) {
 module.exports = {
   dropTitle, bornIn, birthdayCount, MONTHS, monthLabel, validMonth, addMonths, suggestedMonth, getIssue, listIssues, progress, recipientCount,
   createIssue, updateIssue, issuePrograms, recap, fetchBerita, render, personalise, messageFor, webUrl,
+  pollOf, pollToken, voterFromToken, getVote, vote, pollResults,
   unsubToken, memberFromToken, queueIssue, sendBatch, startWorker, sentLastDay, logTest, setOptOut,
 };

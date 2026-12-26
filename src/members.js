@@ -2,6 +2,7 @@
 // Also the PDPA rights a member can use themselves: see, correct, download and
 // delete their data.
 const pii = require('./pii');
+const { pollOf } = require('./newsletter-poll');
 const { tx } = require('./db');
 const { UserError } = require('./errors');
 const { EDUCATION_LEVELS, GENDERS, RACES, POSITIONS, MAX_POSITIONS } = require('./reference');
@@ -262,13 +263,19 @@ function exportData(db, memberId) {
     mata: db.prepare('SELECT delta, reason, created_at FROM points_ledger WHERE member_id = ? ORDER BY id').all(memberId),
     forum: db.prepare(`SELECT t.title AS topik, p.body AS mesej, p.status, p.created_at FROM forum_posts p
       JOIN forum_threads t ON t.id = p.thread_id WHERE p.member_id = ? ORDER BY p.id`).all(memberId),
+    undian_buletin: db.prepare(`SELECT n.month AS edisi, n.sections, v.choice, v.voted_at FROM newsletter_votes v
+      JOIN newsletters n ON n.id = v.newsletter_id WHERE v.member_id = ? ORDER BY n.month`).all(memberId)
+      .map(({ edisi, sections, choice, voted_at }) => {
+        const poll = pollOf(JSON.parse(sections));
+        return { edisi, soalan: poll?.question ?? null, jawapan: poll?.options[choice - 1] ?? null, pada: voted_at };
+      }),
   };
 }
 
 // Personal data that lives outside the members row: forum topic titles (and the
 // points reasons that quote them), the introducer's points reason (it holds the
-// new member's name and age), e-sijil, newsletter e-mail addresses and
-// password reset IPs. Rows, points and counts stay. Safe to run again. email: the address
+// new member's name and age), e-sijil, newsletter e-mail addresses,
+// newsletter poll answers and password reset IPs. Rows and points stay. Safe to run again. email: the address
 // before it was erased, to catch test newsletters. Returns rows changed.
 const TOPIC_REMOVED = 'Topik dipadam';
 const REFERRAL_REMOVED = 'Perkenal ahli baru (akaun dipadam)';
@@ -286,6 +293,7 @@ function eraseTraces(db, memberId, email = null) {
   run('DELETE FROM password_resets WHERE member_id = ?', memberId);
   run('DELETE FROM email_links WHERE member_id = ?', memberId);
   run('DELETE FROM certificates WHERE member_id = ?', memberId);
+  run('DELETE FROM newsletter_votes WHERE member_id = ?', memberId);
   return n;
 }
 
