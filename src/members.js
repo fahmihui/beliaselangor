@@ -10,7 +10,7 @@ const referral = require('./referral');
 
 // Bump when the privacy notice text in app.js changes; members who agreed to
 // an older version can be asked again.
-const CONSENT_VERSION = '2026-12-v2';
+const CONSENT_VERSION = '2026-12-v3';
 
 // Age rules decided by MBS (2026-12-26), for current and new members: 15 is the
 // minimum, and anyone under 18 needs a parent's or guardian's consent.
