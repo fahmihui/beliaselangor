@@ -19,6 +19,8 @@ const zlib = require('node:zlib');
 const QRCode = require('qrcode');
 const { PDFDocument, rgb, pushGraphicsState, popGraphicsState, rectangle, clip, endPath } = require('pdf-lib');
 const fontkit = require('@pdf-lib/fontkit');
+const UPNG = require('@pdf-lib/upng').default;
+const jpeg = require('jpeg-js');
 const { tx } = require('./db');
 const { UserError } = require('./errors');
 const { ALPHABET } = require('./shortcode');
@@ -70,6 +72,64 @@ function imageInfo(buf) {
     at = end;
   }
   return null;
+}
+
+// Where the pen strokes are in a signature picture: { x, y, w, h } in pixels from
+// the top left. Uploads often have wide blank margins, which would make the
+// signature print small and float above the line. Null = could not tell.
+function findInk(image, mime) {
+  let w, h, px;
+  try {
+    if (mime === 'image/png') {
+      const png = UPNG.decode(image);
+      ({ width: w, height: h } = png);
+      px = new Uint8Array(UPNG.toRGBA8(png)[0]);
+    } else ({ width: w, height: h, data: px } = jpeg.decode(image, { useTArray: true, maxResolutionInMP: 20, maxMemoryUsageInMB: 256 }));
+  } catch { return null; }
+  // Darkness of each pixel as printed on white paper, 0 to 255.
+  const dark = new Uint8Array(w * h), histogram = new Uint32Array(256);
+  for (let i = 0; i < dark.length; i++) {
+    const light = 0.299 * px[i * 4] + 0.587 * px[i * 4 + 1] + 0.114 * px[i * 4 + 2];
+    histogram[dark[i] = Math.round((255 - light) * px[i * 4 + 3] / 255)]++;
+  }
+  // The paper is the most common shade; ink is clearly darker than it.
+  const paper = histogram.indexOf(Math.max(...histogram)), least = paper + 50;
+
+  // Group the ink on a coarse grid, then ignore specks of dust far smaller than the signature.
+  const cell = Math.max(1, Math.ceil(Math.max(w, h) / 400)), gw = Math.ceil(w / cell), gh = Math.ceil(h / cell);
+  const grid = new Uint8Array(gw * gh);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (dark[y * w + x] >= least) grid[Math.floor(y / cell) * gw + Math.floor(x / cell)] = 1;
+  const groups = [];
+  for (let start = 0; start < grid.length; start++) {
+    if (grid[start] !== 1) continue;
+    const g = { n: 0, x0: gw, y0: gh, x1: 0, y1: 0 }, todo = [start];
+    grid[start] = 2;
+    while (todo.length) {
+      const at = todo.pop(), x = at % gw, y = (at - x) / gw;
+      g.n++;
+      g.x0 = Math.min(g.x0, x); g.x1 = Math.max(g.x1, x); g.y0 = Math.min(g.y0, y); g.y1 = Math.max(g.y1, y);
+      for (let ny = Math.max(0, y - 1); ny <= Math.min(gh - 1, y + 1); ny++) {
+        for (let nx = Math.max(0, x - 1); nx <= Math.min(gw - 1, x + 1); nx++) {
+          if (grid[ny * gw + nx] === 1) { grid[ny * gw + nx] = 2; todo.push(ny * gw + nx); }
+        }
+      }
+    }
+    groups.push(g);
+  }
+  if (!groups.length) return null;
+  const biggest = Math.max(...groups.map((g) => g.n)), kept = groups.filter((g) => g.n >= biggest * 0.03);
+  const x = Math.min(...kept.map((g) => g.x0)) * cell, y = Math.min(...kept.map((g) => g.y0)) * cell;
+  return { x, y, w: Math.min(w, (Math.max(...kept.map((g) => g.x1)) + 1) * cell) - x, h: Math.min(h, (Math.max(...kept.map((g) => g.y1)) + 1) * cell) - y };
+}
+// Same picture on every certificate, so remember the last few answers.
+const inkCache = new Map();
+function inkBox(image, mime) {
+  const key = crypto.createHash('sha256').update(image).digest('hex');
+  if (!inkCache.has(key)) {
+    if (inkCache.size >= 10) inkCache.clear();
+    inkCache.set(key, findInk(image, mime));
+  }
+  return inkCache.get(key);
 }
 
 async function addSigner(db, { name, effective_from: from, image }, createdBy = null) {
@@ -227,8 +287,13 @@ async function renderPdf(c) {
 
   // Presiden, bottom left.
   const L = 64, lineY = 102, lineW = 270;
-  const k = Math.min(200 / signature.width, 66 / signature.height);
-  page.drawImage(signature, { x: L, y: lineY + 4, width: signature.width * k, height: signature.height * k });
+  // Sized by its pen strokes, not by the picture, and resting on the line.
+  // The clip keeps the picture's blank margins off the rest of the page.
+  const ink = inkBox(image, c.signer.mime) || { x: 0, y: 0, w: signature.width, h: signature.height };
+  const k = Math.min(240 / ink.w, 74 / ink.h), inkY = lineY - 3;
+  page.pushOperators(pushGraphicsState(), rectangle(L - 1, inkY - 1, ink.w * k + 2, ink.h * k + 2), clip(), endPath());
+  page.drawImage(signature, { x: L - ink.x * k, y: inkY - (signature.height - ink.y - ink.h) * k, width: signature.width * k, height: signature.height * k });
+  page.pushOperators(popGraphicsState());
   page.drawLine({ start: { x: L, y: lineY }, end: { x: L + lineW, y: lineY }, thickness: 1, color: INK });
   const who = fit(semi, c.signer.name, { size: 14, min: 9, width: lineW, maxLines: 1 });
   page.drawText(who.lines[0], { x: L, y: 84, font: semi, size: who.size, color: INK });
@@ -255,5 +320,5 @@ const samplePdf = (signer, base) => renderPdf({ ...SAMPLE, url: `${base}/semak-s
 
 module.exports = {
   available, mytDay, normaliseSerial, SIGNATURE_MAX, signerFor, listSigners, getSigner, addSigner, removeSigner,
-  issueDue, getBySerial, forMember, forProgram, change, dateText, renderPdf, pdfFor, samplePdf,
+  issueDue, getBySerial, forMember, forProgram, change, dateText, renderPdf, pdfFor, samplePdf, inkBox,
 };
