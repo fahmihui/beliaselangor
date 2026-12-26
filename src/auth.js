@@ -5,6 +5,8 @@ const members = require('./members');
 
 const SESSION_DAYS = 30;
 const COOKIE = 'mbs_sid';
+const MAX_LOGIN_FAILS = 3;
+const LOCK_MINUTES = 15;
 
 function hashPassword(pw) {
   const salt = crypto.randomBytes(16);
@@ -60,6 +62,7 @@ function setPassword(db, memberId, password, { keepSession = null } = {}) {
   tx(db, () => {
     db.prepare('UPDATE members SET password_hash = ? WHERE id = ?').run(hashPassword(password), memberId);
     db.prepare('DELETE FROM sessions WHERE member_id = ? AND id IS NOT ?').run(memberId, keepSession);
+    db.prepare('DELETE FROM login_failures WHERE key = ?').run(`m:${memberId}`); // a new password lifts the login lock
   });
 }
 
@@ -71,12 +74,40 @@ function tempPassword() {
 }
 
 // login accepts the e-mail or the username (anything without an @).
+const loginId = (s) => String(s || '').trim().toLowerCase();
+const findLogin = (db, id) => (id && db.prepare(`SELECT * FROM members WHERE ${id.includes('@') ? 'email' : 'username'} = ? COLLATE NOCASE AND deleted_at IS NULL`).get(id)) || null;
+
 function login(db, emailOrUsername, password) {
-  const id = String(emailOrUsername || '').trim().toLowerCase();
-  if (!id) return null;
-  const m = db.prepare(`SELECT * FROM members WHERE ${id.includes('@') ? 'email' : 'username'} = ? COLLATE NOCASE AND deleted_at IS NULL`).get(id);
-  if (!m || !verifyPassword(password || '', m.password_hash)) return null;
-  return m;
+  const m = findLogin(db, loginId(emailOrUsername));
+  return m && verifyPassword(password || '', m.password_hash) ? m : null;
+}
+
+// login() for the public form: MAX_LOGIN_FAILS wrong passwords in a row lock
+// the account for LOCK_MINUTES, even against the right password. Counted per
+// account, so its e-mail and username share one count. Names with no account
+// are counted and locked the same way, so the answer never shows who is a
+// member. The count starts again after a login, a new password, or
+// LOCK_MINUTES without a wrong try.
+// Returns { member } or { member: null, left } or { member: null, lockedMinutes }.
+function attemptLogin(db, emailOrUsername, password, now = Date.now()) {
+  const id = loginId(emailOrUsername);
+  const m = findLogin(db, id);
+  const key = m ? `m:${m.id}` : `x:${crypto.createHash('sha256').update(id).digest('hex')}`;
+  const at = (ms) => new Date(ms).toISOString();
+  const windowStart = at(now - LOCK_MINUTES * 60e3);
+  db.prepare('DELETE FROM login_failures WHERE last_at <= ?').run(windowStart);
+  const row = db.prepare('SELECT fails, locked_until FROM login_failures WHERE key = ?').get(key);
+  if (row?.locked_until) return { member: null, lockedMinutes: Math.max(1, Math.ceil((Date.parse(row.locked_until) - now) / 60e3)) };
+  if (m && verifyPassword(password || '', m.password_hash)) {
+    db.prepare('DELETE FROM login_failures WHERE key = ?').run(key);
+    return { member: m };
+  }
+  const fails = (row?.fails || 0) + 1;
+  const locked = fails >= MAX_LOGIN_FAILS;
+  db.prepare(`INSERT INTO login_failures (key, fails, last_at, locked_until) VALUES (?,?,?,?)
+    ON CONFLICT(key) DO UPDATE SET fails = excluded.fails, last_at = excluded.last_at, locked_until = excluded.locked_until`)
+    .run(key, fails, at(now), locked ? at(now + LOCK_MINUTES * 60e3) : null);
+  return locked ? { member: null, lockedMinutes: LOCK_MINUTES } : { member: null, left: MAX_LOGIN_FAILS - fails };
 }
 
 function createSession(db, memberId) {
@@ -118,6 +149,6 @@ function clearSessionCookie(res) {
 }
 
 module.exports = {
-  hashPassword, verifyPassword, createMember, ensureAdmin, setPassword, tempPassword, login, createSession,
+  hashPassword, verifyPassword, createMember, ensureAdmin, setPassword, tempPassword, login, attemptLogin, createSession,
   sessionMiddleware, setSessionCookie, clearSessionCookie, UserError,
 };
