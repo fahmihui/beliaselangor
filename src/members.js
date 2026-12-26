@@ -12,6 +12,12 @@ const referral = require('./referral');
 // an older version can be asked again.
 const CONSENT_VERSION = '2026-12-v2';
 
+// Age rules decided by MBS (2026-12-26), for current and new members: 15 is the
+// minimum, and anyone under 18 needs a parent's or guardian's consent.
+const MIN_AGE = 15;
+const ADULT_AGE = 18;
+const ageToday = (birthDate) => pii.ageOn(birthDate, new Date(Date.now() + 8 * 3600e3)); // Malaysian date
+
 const asArray = (v) => (v == null || v === '' ? [] : Array.isArray(v) ? v : [v]);
 const clip = (v, n = 120) => String(v ?? '').trim().slice(0, n) || null;
 
@@ -41,6 +47,12 @@ function parseProfile(db, body, { memberId = null, hasIc = false, requireConsent
     if (!ic) throw new UserError('No. IC mesti 12 digit, contoh 010203-10-1234.');
     const birth = pii.icBirthDate(ic);
     if (!birth) throw new UserError('No. IC tidak sah (tarikh lahir tidak wujud).');
+    const age = ageToday(birth);
+    if (age < MIN_AGE) throw new UserError(`Keahlian Portal Ahli MBS dibuka untuk umur ${MIN_AGE} tahun ke atas.`);
+    if (age < ADULT_AGE) {
+      if (!body.guardian) throw new UserError('Anda berumur bawah 18 tahun. Sila dapatkan persetujuan ibu, bapa atau penjaga dan tandakan kotak persetujuan.');
+      out.guardian_consent_at = new Date().toISOString();
+    }
     const hash = pii.hashIc(ic);
     const dup = db.prepare('SELECT id FROM members WHERE ic_hash = ?').get(hash);
     if (dup && dup.id !== memberId) throw new UserError('No. IC ini sudah didaftarkan. Sila log masuk atau hubungi urus setia MBS.');
@@ -146,7 +158,7 @@ function parseUsername(db, value, memberId) {
 
 const PROFILE_COLUMNS = ['ic_enc', 'ic_hash', 'ic_last4', 'birth_date', 'gender', 'race', 'district_id', 'affiliate_id',
   'affiliate_other', 'education_level', 'institution', 'field_of_study', 'consent_version', 'consent_at', 'has_position',
-  'referral_source', 'referral_detail', 'referrer_id'];
+  'referral_source', 'referral_detail', 'referrer_id', 'guardian_consent_at'];
 
 // Write parsed profile values. Call inside a transaction if pairing with other writes.
 function writeProfile(db, memberId, p) {
@@ -210,6 +222,21 @@ const positionsText = (list) => list.map((r) => `${r.title}, ${r.org}`).join('; 
 
 const isProfileComplete = (m) => !!(m && m.ic_hash && m.gender && m.district_id && m.consent_at);
 
+// What a member must settle before joining programs or posting, or null:
+// 'profil', 'umur' (under MIN_AGE), 'penjaga' (guardian consent) or 'emel'.
+function gate(m) {
+  if (!isProfileComplete(m)) return 'profil';
+  const age = m.birth_date ? ageToday(m.birth_date) : null;
+  if (age !== null && age < MIN_AGE) return 'umur';
+  if (age !== null && age < ADULT_AGE && !m.guardian_consent_at) return 'penjaga';
+  return m.email_pending === 1 ? 'emel' : null;
+}
+
+function saveGuardianConsent(db, memberId, body) {
+  if (!body.guardian) throw new UserError('Sila tandakan kotak persetujuan ibu, bapa atau penjaga.');
+  db.prepare('UPDATE members SET guardian_consent_at = ? WHERE id = ? AND guardian_consent_at IS NULL').run(new Date().toISOString(), memberId);
+}
+
 // PDPA right of access: everything we hold about the member, IC included
 // (it is their own data, shown only to them).
 function exportData(db, memberId) {
@@ -226,6 +253,7 @@ function exportData(db, memberId) {
       jawatan: m.positions.map((r) => ({ jawatan: r.title, badan: r.org })),
       diperkenalkan_oleh: { sumber: referral.sourceName(m.referral_source) || null, butiran: m.referral_detail, ahli: m.introducer?.username || null },
       persetujuan_privasi: { versi: m.consent_version, pada: m.consent_at },
+      persetujuan_penjaga: m.guardian_consent_at,
     },
     pendaftaran_program: db.prepare(`SELECT p.title AS program, r.status, r.registered_at, r.checked_in_at
       FROM registrations r JOIN programs p ON p.id = r.program_id WHERE r.member_id = ?`).all(memberId),
@@ -254,6 +282,7 @@ function eraseTraces(db, memberId, email = null) {
   run(`UPDATE newsletter_sends SET email = '', error = NULL
     WHERE (member_id = ? OR email = ? COLLATE NOCASE) AND (email != '' OR error IS NOT NULL)`, memberId, email);
   run('DELETE FROM password_resets WHERE member_id = ?', memberId);
+  run('DELETE FROM email_links WHERE member_id = ?', memberId);
   return n;
 }
 
@@ -272,6 +301,7 @@ function deleteAccount(db, memberId) {
     db.prepare(`UPDATE members SET name = 'Ahli dipadam', email = ?, phone = NULL, password_hash = '!', username = NULL, avatar = NULL, has_position = NULL,
       ic_enc = NULL, ic_hash = NULL, ic_last4 = NULL, birth_date = NULL, gender = NULL, race = NULL,
       affiliate_other = NULL, referral_detail = NULL, institution = NULL, field_of_study = NULL, education_level = NULL,
+      guardian_consent_at = NULL, email_pending = NULL,
       deleted_at = datetime('now'), updated_at = datetime('now') WHERE id = ?`)
       .run(`dipadam-${memberId}@invalid`, memberId);
     db.prepare('DELETE FROM member_interests WHERE member_id = ?').run(memberId);
@@ -345,8 +375,11 @@ function membershipStats(db) {
     WHERE i.active = 1 GROUP BY i.id ORDER BY n DESC, i.name`).all();
   const withInterest = one(`SELECT COUNT(DISTINCT m.id) AS n FROM members m JOIN member_interests mi ON mi.member_id = m.id
     JOIN interests i ON i.id = mi.interest_id AND i.active = 1 WHERE m.deleted_at IS NULL`).n;
-  const ages = db.prepare(`SELECT m.birth_date FROM members m WHERE m.deleted_at IS NULL AND m.birth_date IS NOT NULL`).all();
-  return { ...t, monthly, districts, affiliates, races, interests, withInterest, birthDates: ages.map((r) => r.birth_date) };
+  const ages = db.prepare(`SELECT m.birth_date, m.guardian_consent_at FROM members m WHERE m.deleted_at IS NULL AND m.birth_date IS NOT NULL`).all();
+  return { ...t, monthly, districts, affiliates, races, interests, withInterest, birthDates: ages.map((r) => r.birth_date),
+    underMinAge: ages.filter((r) => ageToday(r.birth_date) < MIN_AGE).length,
+    noGuardian: ages.filter((r) => { const a = ageToday(r.birth_date); return a >= MIN_AGE && a < ADULT_AGE && !r.guardian_consent_at; }).length,
+    emailPending: one(`SELECT COUNT(*) AS n ${live} AND m.email_pending IS NOT NULL`).n };
 }
 
 // ---------- Matching members and programs ----------
@@ -401,6 +434,6 @@ function recommendedPrograms(db, memberId, { limit = 6, nowIso = new Date().toIS
 }
 
 module.exports = {
-  CONSENT_VERSION, MBS_NAME, referenceData, parseProfile, parsePositions, parseUsername, memberPositions, positionsText, writeProfile, updateProfile, getProfile, isProfileComplete,
+  CONSENT_VERSION, MBS_NAME, referenceData, parseProfile, parsePositions, parseUsername, memberPositions, positionsText, writeProfile, updateProfile, getProfile, isProfileComplete, gate, saveGuardianConsent, ageToday, MIN_AGE, ADULT_AGE,
   MBS_POSITION_SQL, VISIBLE_SQL, exportData, deleteAccount, cleanDeletedAccounts, listMembers, membershipStats, programInterests, setProgramInterests, matchingMemberCount, recommendedPrograms,
 };

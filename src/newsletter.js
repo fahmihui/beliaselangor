@@ -59,8 +59,9 @@ function progress(db, id) {
     FROM newsletter_sends WHERE newsletter_id = ? AND member_id IS NOT NULL`).get(Number(id));
 }
 
-// Who gets it: every live member with an e-mail who hasn't unsubscribed.
-const RECIPIENTS_SQL = `FROM members WHERE deleted_at IS NULL AND COALESCE(newsletter_opt_out, 0) = 0 AND email LIKE '%@%'`;
+// Who gets it: every live member with a confirmed e-mail (or one from before
+// confirmation existed) who hasn't unsubscribed.
+const RECIPIENTS_SQL = `FROM members WHERE deleted_at IS NULL AND COALESCE(newsletter_opt_out, 0) = 0 AND email_pending IS NULL AND email LIKE '%@%'`;
 const recipientCount = (db) => db.prepare(`SELECT COUNT(*) AS n ${RECIPIENTS_SQL}`).get().n;
 
 function createIssue(db, { month, createdBy, berita = [] }) {

@@ -20,6 +20,7 @@ const mediators = require('./mediators');
 const referral = require('./referral');
 const notify = require('./notify');
 const pwreset = require('./password-reset');
+const everify = require('./email-verify');
 const home = require('./home');
 const buletin = require('./newsletter');
 const perayaan = require('./perayaan');
@@ -31,6 +32,10 @@ const FLASH = {
   registered: ['ok', 'Pendaftaran berjaya. Jumpa anda di program!'],
   cancelled: ['ok', 'Pendaftaran dibatalkan.'],
   welcome: ['ok', 'Akaun anda telah dicipta.'],
+  welcomeverify: ['ok', 'Akaun anda telah dicipta. Kami telah menghantar pautan pengesahan ke e-mel anda. Sila buka e-mel itu dan sahkan.'],
+  guardian: ['ok', 'Terima kasih. Persetujuan ibu, bapa atau penjaga telah direkodkan.'],
+  verified: ['ok', 'E-mel anda telah disahkan.'],
+  verifysent: ['ok', 'Pautan pengesahan telah dihantar. Semak peti masuk dan folder Spam.'],
   created: ['ok', 'Program telah dicipta.'],
   updated: ['ok', 'Program telah dikemas kini.'],
   marked: ['ok', 'Kehadiran direkodkan.'],
@@ -116,10 +121,17 @@ function createApp(db, {
     next();
   });
 
+  const GATE_BANNER = {
+    umur: `Keahlian Portal Ahli MBS dibuka untuk umur ${members.MIN_AGE} tahun ke atas. <a href="/persetujuan-penjaga">Maklumat lanjut</a>`,
+    penjaga: 'Anda berumur bawah 18 tahun. <a href="/persetujuan-penjaga">Sahkan persetujuan ibu, bapa atau penjaga</a> untuk mendaftar program dan menulis di forum.',
+    emel: 'Sila sahkan e-mel anda untuk mendaftar program dan menulis di forum. <a href="/sahkan-e-mel">Hantar semula pautan atau tukar e-mel</a>',
+  };
   const render = (req, res, title, body, flash, status = 200) => {
     let f = flash || (FLASH[req.query.m] && { type: FLASH[req.query.m][0], msg: FLASH[req.query.m][1] });
     if (!f && req.member && !members.isProfileComplete(req.member) && !req.path.startsWith('/profil')) {
       body = `<div class="flash ok">Profil anda belum lengkap. <a href="/profil">Lengkapkan profil</a> untuk mendaftar program.</div>${body}`;
+    } else if (!f && req.member && GATE_BANNER[members.gate(req.member)] && !/^\/(persetujuan-penjaga|sahkan-e-mel)/.test(req.path)) {
+      body = `<div class="flash ok">${GATE_BANNER[members.gate(req.member)]}</div>${body}`;
     } else if (!f && req.member && req.member.role === 'member' && !req.member.referral_source && !req.path.startsWith('/profil')) {
       // Members who joined before the question existed: ask them once.
       body = `<div class="flash ok">Soalan baru dalam profil: <b>Siapa perkenalkan MBS kepada anda?</b> <a href="/profil#perkenalan">Jawab sekarang</a></div>${body}`;
@@ -153,6 +165,13 @@ function createApp(db, {
 
   // Profile fields shared by sign-up and "Kemas kini profil".
   // v: submitted values or the stored profile (codes, not ids).
+  const GUARDIAN_TEXT = 'Ibu, bapa atau penjaga saya bersetuju saya menjadi ahli Portal Ahli MBS dan bersetuju MBS memproses data peribadi saya mengikut <a href="/privasi" target="_blank">Notis Privasi</a>.';
+  const guardianTick = (v = {}, hidden = false) => `<label class="consent" id="guardian"${hidden ? ' hidden' : ''}><input type="checkbox" name="guardian" value="1"${hidden ? '' : ' required'}${v.guardian ? ' checked' : ''}>
+<span><b>Bawah 18 tahun:</b> ${GUARDIAN_TEXT}</span></label>`;
+  const isMinorIc = (raw) => {
+    const ic = pii.normalizeIc(raw), birth = ic && pii.icBirthDate(ic);
+    return !!birth && members.ageToday(birth) < members.ADULT_AGE;
+  };
   const profileFields = (v, { signup = false, icMasked = null, needConsent = false } = {}) => {
     const chosen = new Set([].concat(v.interests ?? []).map((i) => (typeof i === 'string' ? i : i.code)));
     const aff = v.affiliate ?? '';
@@ -161,7 +180,8 @@ function createApp(db, {
 ${icMasked
     ? `<label>No. MyKad<input value="${esc(icMasked)}" disabled><span class="hint">No. IC tidak boleh diubah sendiri. Hubungi urus setia MBS jika tersilap.</span></label>`
     : `<label>No. MyKad<input name="ic" required inputmode="numeric" placeholder="010203-10-1234" pattern="[0-9\\- ]{12,14}" value="${esc(v.ic)}" autocomplete="off">
-<span class="hint">Untuk mengesahkan keahlian dan umur. Disimpan secara tersulit.</span></label>`}
+<span class="hint">Untuk mengesahkan keahlian dan umur (${members.MIN_AGE} tahun ke atas). Disimpan secara tersulit.</span></label>
+${guardianTick(v, !isMinorIc(v.ic))}`}
 <div class="two"><label>Jantina<select name="gender" required>${opt('', 'Pilih', v.gender)}${ref.genders.map(([c, n]) => opt(c, n, v.gender)).join('')}</select></label>
 <label>No. telefon (WhatsApp)<input name="phone" inputmode="tel" maxlength="30" placeholder="012-345 6789" value="${esc(v.phone)}" autocomplete="tel"><span class="muted small" style="font-weight:400">Untuk set semula kata laluan melalui WhatsApp jika anda terlupa.</span></label></div>
 <label>Kaum (pilihan)<select name="race">${opt('', 'Tidak dinyatakan', v.race)}${ref.races.map(([c, n]) => opt(c, n, v.race)).join('')}</select>
@@ -187,7 +207,10 @@ ${positionFields(v)}
 ${referralFields(v, { signup })}
 ${signup || needConsent ? `<label class="consent"><input type="checkbox" name="consent" value="1" required${v.consent ? ' checked' : ''}>
 <span>Saya telah membaca <a href="/privasi" target="_blank">Notis Privasi</a> dan bersetuju MBS memproses data peribadi saya bagi tujuan yang dinyatakan.</span></label>` : ''}
-<script>(function(){var s=document.getElementById('aff'),o=document.getElementById('aff-other');if(s)s.onchange=function(){o.hidden=s.value!=='lain'};
+<script>(function(){var ic=document.querySelector('input[name=ic]'),gd=document.getElementById('guardian');
+if(ic&&gd)ic.oninput=function(){var d=ic.value.replace(/\\D/g,''),m=false;if(d.length>=6){var n=new Date(Date.now()+288e5),y=2000+ +d.slice(0,2);if(y>n.getUTCFullYear())y-=100;
+m=(n.getUTCFullYear()-y)*1e4+(n.getUTCMonth()+1)*100+n.getUTCDate()-(+d.slice(2,6))<${members.ADULT_AGE}e4}gd.hidden=!m;gd.querySelector('input').required=m};
+var s=document.getElementById('aff'),o=document.getElementById('aff-other');if(s)s.onchange=function(){o.hidden=s.value!=='lain'};
 var rows=document.getElementById('pos-rows');document.querySelectorAll('input[name=has_position]').forEach(function(r){r.onchange=function(){rows.hidden=!document.getElementById('pos-ya').checked}});
 document.querySelectorAll('[data-other]').forEach(function(sel){var t=document.getElementById(sel.dataset.other);sel.onchange=function(){t.hidden=sel.value!=='lain'}});
 var rs=document.getElementById('ref-src');if(rs){var P=${JSON.stringify(referral.DETAIL_PROMPT).replace(/</g, '\\u003c')},ru=document.getElementById('ref-user'),rd=document.getElementById('ref-detail'),rl=document.getElementById('ref-detail-label');
@@ -296,7 +319,9 @@ ${profileFields(values, { signup: true })}
       const profile = members.parseProfile(db, req.body, { requireConsent: true });
       const id = auth.createMember(db, { ...req.body, role }, profile);
       auth.setSessionCookie(res, auth.createSession(db, id), req.secure);
-      res.redirect(next + (next.includes('?') ? '&' : '?') + 'm=welcome');
+      const verify = notifier.email && role !== 'admin';
+      if (verify) { everify.setPending(db, id); sendVerify(req, { id, name: req.body.name.trim(), email: req.body.email.trim().toLowerCase() }); }
+      res.redirect(next + (next.includes('?') ? '&' : '?') + (verify ? 'm=welcomeverify' : 'm=welcome'));
     } catch (e) {
       if (!(e instanceof auth.UserError)) throw e;
       const { password, ic, ...keep } = req.body; // never echo the password; IC kept so they can fix a typo
@@ -316,6 +341,113 @@ ${profileFields(values, { signup: true })}
     auth.setSessionCookie(res, auth.createSession(db, m.id), req.secure);
     res.redirect(next);
   });
+
+  // ---------- Confirming an e-mail address (src/email-verify.js) ----------
+  // to: the address to confirm; defaults to the account's own.
+  function sendVerify(req, m, to = m.email) {
+    const link = `${origin(req).replace(/\/$/, '')}/sahkan-e-mel/pautan?t=${everify.issue(db, m.id, to)}`;
+    const hi = `Salam ${m.name},`;
+    const ask = to === m.email ? 'Terima kasih kerana mendaftar sebagai ahli Portal Ahli MBS. Sila sahkan e-mel ini.' : 'Kami menerima permintaan untuk menukar e-mel akaun Portal Ahli MBS anda kepada alamat ini.';
+    const ignore = 'Jika anda tidak membuat permintaan ini, abaikan e-mel ini.';
+    const text = `${hi}\n\n${ask}\n\nBuka pautan ini dan tekan "Sahkan e-mel" (sah selama ${everify.HOURS} jam):\n${link}\n\n${ignore}\n\nMajlis Belia Negeri Selangor`;
+    const html = `<p>${esc(hi)}</p><p>${ask}</p>
+<p><a href="${esc(link)}" style="display:inline-block;background:#ea272e;color:#fff;padding:12px 22px;border-radius:999px;text-decoration:none;font-weight:600">Sahkan e-mel</a></p>
+<p style="color:#555;font-size:14px">Pautan ini sah selama ${everify.HOURS} jam. Jika butang tidak berfungsi, salin pautan ini:<br>${esc(link)}</p>
+<p style="color:#555;font-size:14px">${ignore}</p><p>Majlis Belia Negeri Selangor</p>`;
+    return notifier.sendEmail({ to, subject: 'Sahkan e-mel Portal Ahli MBS', text, html })
+      .then(() => { console.log(`[verify] e-mail sent (member ${m.id})`); return true; })
+      .catch((e) => {
+        console.error('[verify] e-mail failed', e.code || '', e.message);
+        everify.sendFailed(db, m.id); // our problem, not the member's: don't block them
+        return false;
+      });
+  }
+  app.use('/sahkan-e-mel', (req, res, next) => { res.set('Referrer-Policy', 'no-referrer').set('Cache-Control', 'no-store'); next(); });
+
+  const emailPage = (m, values = {}) => `<div class="card" style="max-width:560px"><h1 style="text-transform:none;font-size:28px">${m.email_pending ? 'Sahkan e-mel anda' : 'Tukar e-mel'}</h1>
+${m.email_pending ? `<p>Kami telah menghantar pautan pengesahan ke <b>${esc(m.email)}</b>. Buka e-mel itu dan tekan "Sahkan e-mel". Semak juga folder Spam.</p>
+<form method="post" action="/sahkan-e-mel/hantar"><button class="block">Hantar semula pautan</button></form>
+<hr><h2>E-mel tersilap? Tukar di sini</h2>` : `<p>E-mel sekarang: <b>${esc(m.email)}</b></p>`}
+<form class="stack" method="post" action="/sahkan-e-mel/tukar">
+<label>E-mel baru<input type="email" name="email" required maxlength="200" value="${esc(values.email)}" autocomplete="email"></label>
+<label>Kata laluan semasa<input type="password" name="password" required autocomplete="current-password"></label>
+<button class="block${m.email_pending ? ' secondary' : ''}">Hantar pautan ke e-mel baru</button></form>
+<p class="small muted">E-mel akaun hanya bertukar selepas anda membuka pautan yang dihantar ke e-mel baru.</p><p><a href="/akaun">Kembali ke Akaun saya</a></p></div>`;
+  // The Admin's address is tied to ADMIN_EMAIL on the server, so it is not changed here.
+  const requireEmailChange = (req, res, next) => {
+    if (isSuper(req)) return render(req, res, 'Tukar e-mel', '<p>E-mel akaun Admin ditetapkan dalam tetapan pelayan dan tidak boleh ditukar di sini.</p>', null, 403);
+    if (!notifier.email) return render(req, res, 'Tukar e-mel', '<p>Pertukaran e-mel belum tersedia. Sila hubungi Urus Setia MBS.</p>', null, 503);
+    next();
+  };
+  app.get('/sahkan-e-mel', requireMember, requireEmailChange, (req, res) => render(req, res, 'E-mel akaun', emailPage(req.member)));
+  const emailError = (req, res, e) => {
+    if (!(e instanceof auth.UserError)) throw e;
+    render(req, res, 'E-mel akaun', emailPage(req.member, req.body), err(e.message), 400);
+  };
+  const SEND_FAILED = 'E-mel tidak dapat dihantar sekarang. Sila cuba lagi sebentar.';
+  app.post('/sahkan-e-mel/hantar', requireMember, requireEmailChange, async (req, res, next) => {
+    try {
+      if (!req.member.email_pending) return res.redirect('/akaun');
+      if (!await sendVerify(req, req.member)) throw new auth.UserError(SEND_FAILED);
+      res.redirect(303, '/sahkan-e-mel?m=verifysent');
+    } catch (e) { try { emailError(req, res, e); } catch (x) { next(x); } }
+  });
+  app.post('/sahkan-e-mel/tukar', requireMember, requireEmailChange, async (req, res, next) => {
+    try {
+      if (!auth.login(db, req.member.email, req.body.password)) throw new auth.UserError('Kata laluan semasa salah.');
+      const to = everify.checkNewEmail(db, req.member.id, req.body.email, adminEmail);
+      if (!await sendVerify(req, req.member, to)) throw new auth.UserError(SEND_FAILED);
+      render(req, res, 'Semak e-mel anda', `<div class="card" style="max-width:560px"><h1 style="text-transform:none;font-size:28px">Semak e-mel baru anda</h1>
+<p>Pautan pengesahan telah dihantar ke <b>${esc(to)}</b>. E-mel akaun anda kekal <b>${esc(req.member.email)}</b> sehingga pautan itu dibuka. Pautan sah selama ${everify.HOURS} jam.</p>
+<p><a class="btn secondary" href="/akaun">Kembali ke Akaun saya</a></p></div>`);
+    } catch (e) { try { emailError(req, res, e); } catch (x) { next(x); } }
+  });
+  // The link opens a page with a button: mail scanners that open links can't confirm by themselves.
+  const deadVerify = `<div class="card" style="max-width:560px"><h1 style="text-transform:none;font-size:28px">Pautan tidak sah</h1>
+<p>Pautan pengesahan ini sudah digunakan atau tamat tempoh.</p><p><a class="btn" href="/sahkan-e-mel">Minta pautan baru</a></p></div>`;
+  app.get('/sahkan-e-mel/pautan', (req, res) => {
+    const l = everify.find(db, req.query.t);
+    if (!l) return render(req, res, 'Pautan tidak sah', deadVerify, null, 410);
+    render(req, res, 'Sahkan e-mel', `<div class="card" style="max-width:560px"><h1 style="text-transform:none;font-size:28px">Sahkan e-mel anda</h1>
+<p>Tekan butang di bawah untuk mengesahkan <b>${esc(l.email)}</b> bagi akaun Portal Ahli MBS anda.</p>
+<form method="post" action="/sahkan-e-mel/pautan"><input type="hidden" name="t" value="${esc(req.query.t)}"><button class="block">Sahkan e-mel</button></form></div>`);
+  });
+  app.post('/sahkan-e-mel/pautan', handle((req, res) => {
+    const old = everify.find(db, req.body.t);
+    const done = everify.confirm(db, req.body.t);
+    if (!done) return render(req, res, 'Pautan tidak sah', deadVerify, null, 410);
+    if (done.changed && notifier.email) {
+      const text = `Salam,\n\nE-mel akaun Portal Ahli MBS anda telah ditukar kepada alamat lain. Jika anda tidak membuat pertukaran ini, hubungi Urus Setia MBS dengan segera.\n\nMajlis Belia Negeri Selangor`;
+      notifier.sendEmail({ to: old.current_email, subject: 'E-mel Portal Ahli MBS anda telah ditukar', text, html: `<p>${text.replace(/\n\n/g, '</p><p>')}</p>` })
+        .catch((e) => console.error('[verify] notice failed', e.code || '', e.message));
+    }
+    console.log(`[verify] e-mail ${done.changed ? 'changed' : 'confirmed'} (member ${done.memberId})`);
+    if (req.member) return res.redirect(303, '/program?m=verified');
+    res.redirect(303, '/log-masuk?m=verified');
+  }));
+
+  // ---------- Parent's or guardian's consent, for members already under 18 ----------
+  app.get('/persetujuan-penjaga', requireMember, (req, res) => {
+    const g = members.gate(req.member), next = safeNext(req.query.next);
+    if (g !== 'penjaga' && g !== 'umur') return res.redirect(next);
+    render(req, res, 'Persetujuan penjaga', `<div class="card" style="max-width:640px">${g === 'umur'
+      ? `<h1 style="text-transform:none;font-size:28px">Umur minimum ${members.MIN_AGE} tahun</h1>
+<p>Keahlian Portal Ahli MBS dibuka untuk umur ${members.MIN_AGE} tahun ke atas. Anda belum boleh mendaftar program atau menulis di forum.</p>
+<p>Akaun dan mata anda kekal disimpan. Apabila anda berumur ${members.MIN_AGE} tahun, log masuk semula dan sahkan persetujuan ibu, bapa atau penjaga. Anda juga boleh <a href="/akaun/padam">memadam akaun</a> pada bila-bila masa.</p>`
+      : `<h1 style="text-transform:none;font-size:28px">Persetujuan ibu, bapa atau penjaga</h1>
+<p>Ahli berumur bawah 18 tahun memerlukan persetujuan ibu, bapa atau penjaga. Sila tunjukkan halaman ini kepada mereka sebelum menandakan kotak di bawah.</p>
+<form class="stack" method="post" action="/persetujuan-penjaga"><input type="hidden" name="next" value="${esc(next)}">
+${guardianTick()}<button class="block">Simpan persetujuan</button></form>`}</div>`);
+  });
+  app.post('/persetujuan-penjaga', requireMember, handle((req, res) => {
+    const next = safeNext(req.body.next);
+    if (members.gate(req.member) === 'penjaga') members.saveGuardianConsent(db, req.member.id, req.body);
+    res.redirect(303, next + (next.includes('?') ? '&' : '?') + 'm=guardian');
+  }));
+
+  // Where a member goes to settle members.gate(), then back to next.
+  const gateUrl = (g, next, m) => (g === 'profil' ? `/profil?m=${m}&next=${encodeURIComponent(next)}`
+    : g === 'emel' ? '/sahkan-e-mel' : `/persetujuan-penjaga?next=${encodeURIComponent(next)}`);
 
   // Forgotten password (src/password-reset.js). The member gets a link by
   // e-mail or a code by WhatsApp, whichever channels are configured. With
@@ -549,7 +681,7 @@ ${regs.map((r) => `<tr><td><a href="/program/${esc(r.slug)}">${esc(r.title)}</a>
 ${ledger.map((l) => `<tr><td>${esc(fmtDate(l.created_at.replace(' ', 'T') + (l.created_at.includes('Z') ? '' : 'Z')))}</td><td>${esc(l.reason)}</td>
 <td>${l.delta > 0 ? '+' : ''}${l.delta}</td></tr>`).join('')}</table>` : '<p class="muted">Hadir program untuk kumpul mata.</p>'}</div>
 <div class="card soft"><h2>Data peribadi anda</h2><p class="muted small" style="margin-top:0">Di bawah Akta Perlindungan Data Peribadi 2010, anda boleh melihat, membetulkan dan memadam data anda. <a href="/privasi">Notis Privasi</a></p>
-<div class="row"><a class="btn secondary" href="/akaun/kata-laluan">Tukar kata laluan</a><a class="btn secondary" href="/akaun/data.json">Muat turun data saya</a><a class="btn secondary" href="/akaun/padam">Padam akaun</a></div></div>`);
+<div class="row">${isSuper(req) ? '' : `<a class="btn secondary" href="/sahkan-e-mel">${req.member.email_pending ? 'Sahkan e-mel' : 'Tukar e-mel'}</a>`}<a class="btn secondary" href="/akaun/kata-laluan">Tukar kata laluan</a><a class="btn secondary" href="/akaun/data.json">Muat turun data saya</a><a class="btn secondary" href="/akaun/padam">Padam akaun</a></div></div>`);
   });
 
   // ---------- Papan pendahulu (src/leaderboard.js) ----------
@@ -764,9 +896,8 @@ ${shortUrl(req, p) ? `<p class="small muted" style="margin:14px 0 6px">${p.audie
   app.post('/program/:slug/daftar', requireMember, handle((req, res) => {
     const p = svc.getProgram(db, req.params.slug);
     if (!p) throw new auth.UserError('Program tidak dijumpai.');
-    if (!members.isProfileComplete(req.member)) {
-      return res.redirect(`/profil?m=needprofile&next=${encodeURIComponent(`/program/${p.slug}`)}`);
-    }
+    const g = members.gate(req.member);
+    if (g) return res.redirect(gateUrl(g, `/program/${p.slug}`, 'needprofile'));
     svc.register(db, p.id, req.member.id);
     res.redirect(`/program/${p.slug}?m=registered`);
   }));
@@ -782,7 +913,7 @@ ${shortUrl(req, p) ? `<p class="small muted" style="margin:14px 0 6px">${p.audie
   const POSTED = {
     approved: 'posted', flagged: 'heldpost', pending: 'pendingpost', removed: 'heldpost',
   };
-  const canPost = (m) => m && members.isProfileComplete(m);
+  const canPost = (m) => m && !members.gate(m);
   const fmtDb = (s) => fmtDate(String(s).replace(' ', 'T') + (String(s).includes('Z') ? '' : 'Z'));
   const labelText = (labels) => String(labels || '').split(',').filter(Boolean).map((l) => moderation.LABEL_NAMES[l] || l).join(', ');
 
@@ -793,9 +924,13 @@ ${shortUrl(req, p) ? `<p class="small muted" style="margin:14px 0 6px">${p.audie
 <div class="muted small">${esc(t.author)} · <a href="/forum/k/${esc(t.category_code)}">${esc(t.category_name)}</a></div></td>
 <td class="small" style="white-space:nowrap">${t.replies} balasan</td><td class="small muted" style="white-space:nowrap">${esc(fmtDb(t.last_post_at))}</td></tr>`;
 
+  const GATE_BUTTON = {
+    profil: 'Lengkapkan profil untuk menulis', umur: `Forum dibuka untuk umur ${members.MIN_AGE} tahun ke atas`,
+    penjaga: 'Sahkan persetujuan penjaga untuk menulis', emel: 'Sahkan e-mel untuk menulis',
+  };
   const newButton = (req, cat) => (canPost(req.member)
     ? `<a class="btn" href="/forum/baru${cat ? `?k=${esc(cat)}` : ''}">+ Topik baru</a>`
-    : req.member ? '<a class="btn secondary" href="/profil?next=/forum">Lengkapkan profil untuk menulis</a>'
+    : req.member ? `<a class="btn secondary" href="${esc(gateUrl(members.gate(req.member), '/forum', 'needprofileforum'))}">${GATE_BUTTON[members.gate(req.member)]}</a>`
       : '<a class="btn" href="/log-masuk?next=/forum">Log masuk untuk menulis</a>');
 
   app.get('/forum', (req, res) => {
@@ -828,7 +963,7 @@ ${shortUrl(req, p) ? `<p class="small muted" style="margin:14px 0 6px">${p.audie
 <button class="block">Hantar</button></form></div>${guidelines}`;
 
   const requirePoster = (req, res, next) => (canPost(req.member) ? next()
-    : res.redirect(`/profil?m=needprofileforum&next=${encodeURIComponent(req.originalUrl.split('?')[0] === '/forum/baru' ? '/forum/baru' : '/forum')}`));
+    : res.redirect(gateUrl(members.gate(req.member), req.originalUrl.split('?')[0] === '/forum/baru' ? '/forum/baru' : '/forum', 'needprofileforum')));
 
   app.get('/forum/baru', requireMember, requirePoster, (req, res) => render(req, res, 'Topik baru', threadForm({ category: req.query.k })));
   app.post('/forum/baru', requireMember, requirePoster, async (req, res, next) => {
@@ -965,7 +1100,7 @@ ${stagePill(i.stage)}<h3>${esc(i.title)}</h3><div class="muted small">${esc(i.fo
     let action = '';
     if (open && req.member && !mine) {
       action = canPost(req.member) ? `<form method="post" action="/inisiatif/${i.id}/sertai"><button>Sertai pasukan</button></form>`
-        : '<a class="btn secondary" href="/profil">Lengkapkan profil untuk menyertai</a>';
+        : newButton(req).replace('untuk menulis', 'untuk menyertai');
     } else if (open && mine?.role === 'team') {
       action = `<form method="post" action="/inisiatif/${i.id}/keluar"><button class="secondary">Keluar pasukan</button></form>`;
     } else if (open && !req.member) action = `<a class="btn" href="/log-masuk?next=/inisiatif/${i.id}">Log masuk untuk menyertai</a>`;
@@ -1281,7 +1416,8 @@ ${st.top.map((r) => `<tr><td>${esc(r.name)} <span class="muted small">@${esc(r.u
 <div class="card"><h3>Pendaftaran 6 bulan</h3><div class="cols">${st.monthly.map((m) => `<div><em>${m.n}</em><i style="height:${Math.round((100 * m.n) / maxMonth)}%"></i><span>${esc(monthName(m.ym))}</span></div>`).join('')}</div></div>
 <div class="card"><h3>Ikut daerah</h3>${st.districts.map((d) => `<div class="bar"><span>${esc(d.name)}</span><i><b style="width:${Math.round((100 * d.n) / maxDistrict)}%"></b></i><em>${d.n}</em></div>`).join('')}</div>
 <div class="card"><h3>Jantina dan umur</h3>${bars([['Lelaki', st.male], ['Perempuan', st.female]], st.male + st.female)}
-<div style="height:10px"></div>${bars(ageBands, aged)}</div>
+<div style="height:10px"></div>${bars(ageBands, aged)}
+${st.underMinAge || st.noGuardian || st.emailPending ? `<p class="small muted" style="margin:10px 0 0">${[st.underMinAge && `${st.underMinAge} ahli bawah ${members.MIN_AGE} tahun`, st.noGuardian && `${st.noGuardian} ahli bawah 18 tahun belum ada persetujuan penjaga`, st.emailPending && `${st.emailPending} e-mel belum disahkan`].filter(Boolean).join('. ')}.</p>` : ''}</div>
 <div class="card"><h3>Komposisi kaum</h3>${raced ? shareBars(st.races, raced) : '<p class="muted small">Belum ada jawapan.</p>'}
 <p class="small muted" style="margin:10px 0 0">${raced ? `Peratus daripada ${raced} ahli yang menyatakan kaum. ` : ''}${st.total - raced} ahli belum menyatakan.</p></div>
 <div class="card full"><h3>Minat &amp; kecenderungan</h3>${st.withInterest ? `<div class="barcols">${shareBars(st.interests, st.withInterest)}</div>` : '<p class="muted small">Belum ada jawapan.</p>'}

@@ -109,7 +109,7 @@ test('points by the new member\'s age: 15-17 = 5, 18-20 = 4, 21-24 = 3, 25-30 = 
   const icAged = (n, tail) => `${pad((now.getUTCFullYear() - n) % 100)}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}10${tail}`;
   let total = 0, k = 0;
   for (const [age, pts] of [[30, 2], [31, 1], [17, 5], [18, 4]]) {
-    const id = signup(db, `u${++k}@x.my`, { ic: icAged(age, `555${k}`), referral_source: 'ahli', referral_username: 'aiman.mbs' });
+    const id = signup(db, `u${++k}@x.my`, { ic: icAged(age, `555${k}`), guardian: '1', referral_source: 'ahli', referral_username: 'aiman.mbs' });
     assert.equal(require('../src/pii').ageOn(members.getProfile(db, id).birth_date), age);
     total += pts;
     assert.equal(balance(db, a), total, `age ${age}`);

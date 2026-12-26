@@ -128,7 +128,8 @@ function parseCookies(header = '') {
 
 // Express middleware: attaches req.member (or null).
 function sessionMiddleware(db) {
-  const find = db.prepare(`SELECT m.id, m.name, m.email, m.username, m.avatar, m.role, m.ic_hash, m.gender, m.district_id, m.consent_at, m.referral_source
+  const find = db.prepare(`SELECT m.id, m.name, m.email, m.username, m.avatar, m.role, m.ic_hash, m.gender, m.district_id, m.consent_at, m.referral_source,
+      m.birth_date, m.guardian_consent_at, m.email_pending
     FROM sessions s JOIN members m ON m.id = s.member_id
     WHERE s.id = ? AND s.expires_at > ? AND m.deleted_at IS NULL`);
   return (req, res, next) => {
