@@ -59,6 +59,14 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires_at TEXT NOT NULL
 );
 
+-- Wrong passwords in a row, for the login lock (auth.attemptLogin).
+CREATE TABLE IF NOT EXISTS login_failures (
+  key          TEXT PRIMARY KEY,       -- 'm:<member id>', or 'x:<sha256>' of a name with no account
+  fails        INTEGER NOT NULL,
+  last_at      TEXT NOT NULL,
+  locked_until TEXT
+);
+
 -- Self-service password reset (src/password-reset.js). Only hashes are kept.
 CREATE TABLE IF NOT EXISTS password_resets (
   id          INTEGER PRIMARY KEY,

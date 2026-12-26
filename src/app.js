@@ -307,8 +307,12 @@ ${profileFields(values, { signup: true })}
   app.get('/log-masuk', (req, res) => render(req, res, 'Log masuk', loginForm(safeNext(req.query.next))));
   app.post('/log-masuk', (req, res) => {
     const next = safeNext(req.body.next);
-    const m = auth.login(db, req.body.email, req.body.password);
-    if (!m) return render(req, res, 'Log masuk', loginForm(next, req.body), err('E-mel / nama pengguna atau kata laluan salah.'), 401);
+    const { member: m, left, lockedMinutes } = auth.attemptLogin(db, req.body.email, req.body.password);
+    if (lockedMinutes) {
+      res.set('Retry-After', String(lockedMinutes * 60));
+      return render(req, res, 'Log masuk', loginForm(next, req.body), err(`Terlalu banyak cubaan log masuk yang salah. Cuba lagi dalam ${lockedMinutes} minit, atau tekan "Lupa kata laluan?" untuk set semula sekarang.`), 429);
+    }
+    if (!m) return render(req, res, 'Log masuk', loginForm(next, req.body), err(`E-mel / nama pengguna atau kata laluan salah. Tinggal ${left} cubaan lagi.`), 401);
     auth.setSessionCookie(res, auth.createSession(db, m.id), req.secure);
     res.redirect(next);
   });
