@@ -103,7 +103,7 @@ legend{font-weight:800;font-size:12px;letter-spacing:1.6px;text-transform:upperc
 .chip input:checked+span::before{content:'✓ '}
 .chip input:focus-visible+span{outline:2px solid var(--orange)}
 .consent{display:flex;gap:10px;align-items:flex-start;font-weight:400}.consent input{margin-top:4px;width:18px;height:18px}
-.filters{display:flex;flex-wrap:wrap;gap:10px}.filters input,.filters select{padding:10px 14px;flex:1 1 160px}
+.filters{display:flex;flex-wrap:wrap;gap:10px}.filters input,.filters select{padding:10px 14px;flex:1 1 160px;min-width:0;max-width:100%}
 /* forum */
 .post .body{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:10px}
 .hiddenpost{border-style:dashed;background:#fffaf5}

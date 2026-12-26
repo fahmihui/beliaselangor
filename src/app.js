@@ -1015,7 +1015,7 @@ ${action}<p class="small muted">Ahli pasukan mendapat +${R.approvedTeam} mata bi
   app.use('/admin', requireMember, requireStaff);
   // Pentadbir Negeri (negeri mediator, above a daerah Mediator, below Admin) runs all
   // programs only; these pages stay with Admin (person 2026-12-19).
-  app.use(['/admin/ahli', '/admin/ahli.csv', '/admin/moderasi', '/admin/inisiatif', '/admin/mediator', '/admin/buletin'], requireSuper);
+  app.use(['/admin/ahli', '/admin/ahli.csv', '/admin/moderasi', '/admin/inisiatif', '/admin/mediator', '/admin/buletin', '/admin/perkenalan'], requireSuper);
   // Every /admin/program/:id/... page: the program must be one this person may manage.
   app.use('/admin/program/:id', (req, res, next) => {
     if (!/^\d+$/.test(req.params.id) || isSuper(req)) return next();
