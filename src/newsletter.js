@@ -174,6 +174,9 @@ ${String(o.festiveText).split(/\n+/).map((l) => l.trim()).filter(Boolean).map((l
 <td style="padding:18px 22px;font-size:15px;line-height:1.6;color:${C.ink}"><div style="font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:${C.red}">Tinjauan ahli</div><div style="font-size:21px;font-weight:900;color:${C.deep};line-height:1.3;margin:2px 0 8px">${esc(poll.question)}</div>${para(poll.text)}
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0">${poll.options.map((l, i) => `<tr><td style="padding:0 0 8px"><a href="{{UNDI}}?pilih=${i + 1}" style="display:block;background:#fff;border:2px solid ${C.red};color:${C.deep};text-decoration:none;font-weight:800;text-align:center;padding:11px 16px;border-radius:999px">${esc(l)}</a></td></tr>`).join('')}</table>
 <div style="font-size:13px;color:${C.muted}">Tekan jawapan anda, kemudian sahkan di halaman yang dibuka.</div></td></tr></table></td></tr>`);
+  const profileText = String(o.profileText || '').trim();
+  if (profileText) rows.push(`<tr><td class="px" style="padding:18px 32px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${C.soft};border:1px solid ${C.line};border-radius:14px"><tr>
+<td style="padding:18px 22px;font-size:15px;line-height:1.6;color:${C.ink}"><div style="font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:${C.red}">Peringatan</div><div style="font-size:21px;font-weight:900;color:${C.deep};margin:2px 0 8px">Kemas kini profil anda</div>${para(profileText)}${button(`${base}/profil`, 'Kemas kini profil')}</td></tr></table></td></tr>`);
   if (o.points) rows.push(`<!--mata--><tr><td style="padding:18px 32px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${C.soft};border:1px solid ${C.line};border-radius:14px"><tr>
 <td class="sb" style="padding:16px 20px"><div style="font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:${C.red}">Mata Belia anda</div><div style="font-size:30px;font-weight:900;color:${C.deep}">{{MATA}} mata</div><div style="font-size:13px;color:${C.muted}">Ganjaran ditebus setiap tahun semasa Perhimpunan Agung Tahunan.</div></td>
 <td class="sb" style="padding:16px 20px;white-space:nowrap" align="right">${button(`${base}/akaun`, 'Akaun saya')}</td></tr></table></td></tr><!--/mata-->`);
@@ -260,6 +263,7 @@ Majlis Belia Negeri Selangor · <a href="https://beliaselangor.com" style="color
   if (String(o.noticeTitle || '').trim() && String(o.noticeText || '').trim()) t.push(`PENGUMUMAN: ${String(o.noticeTitle).trim()}`, String(o.noticeText).trim(), '');
   if (poster) t.push(`${o.posterAlt || 'Poster MBS'}: ${base}/img-buletin/${poster}`, '');
   if (poll) t.push(`TINJAUAN AHLI: ${poll.question}`, ...(poll.text ? [poll.text] : []), ...poll.options.map((l, i) => `- ${l}: {{UNDI}}?pilih=${i + 1}`), '');
+  if (profileText) t.push('KEMAS KINI PROFIL ANDA', profileText, `${base}/profil`, '');
   if (o.points) t.push('MATA BELIA ANDA: {{MATA}} mata', `${base}/akaun`, '');
   if (o.rules2027) {
     const R = pointRules.forumRates(pointRules.START_2027);

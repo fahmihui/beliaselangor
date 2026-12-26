@@ -224,3 +224,19 @@ test('no poll is shown without a question and two answers', () => {
   assert.doesNotMatch(html({ pollQuestion: 'Soalan?', pollOptions: 'Ya\nYa' }), /Tinjauan ahli/);
   assert.match(html({ pollQuestion: 'Soalan?', pollOptions: 'Ya\nTidak' }), /Tinjauan ahli/);
 });
+
+test('profile reminder: saved from the form, links to the profile page, hidden when empty', async () => {
+  const t = await setup();
+  try {
+    const h = { cookie: t.cookie };
+    const id = buletin.createIssue(t.db, { month: '2027-01' });
+    const preview = async () => (await fetch(`${t.base}/admin/buletin/${id}/pratonton`, { headers: h })).text();
+    assert.doesNotMatch(await preview(), /Kemas kini profil/);
+    await fetch(`${t.base}/admin/buletin/${id}`, form({ subject: 'Januari', profileText: 'Semak <minat> anda.' }, h));
+    const html = await preview();
+    assert.match(html, /Semak &lt;minat&gt; anda\./);
+    assert.match(html, /href="[^"]+\/profil"/);
+    const { text } = buletin.render(t.db, buletin.getIssue(t.db, id), { base: 'http://x' });
+    assert.match(text, /KEMAS KINI PROFIL ANDA\nSemak <minat> anda\.\nhttp:\/\/x\/profil/);
+  } finally { t.server.close(); }
+});
