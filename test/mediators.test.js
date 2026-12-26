@@ -73,7 +73,7 @@ test('a mediator runs programs for their own daerah only', async () => {
     assert.doesNotMatch(html, /Bengkel Petaling|Program Negeri|Senarai ahli/);
     assert.match(html, />Mediator</); // nav link
 
-    for (const path of ['/admin/ahli', '/admin/ahli.csv', '/admin/moderasi', '/admin/inisiatif', '/admin/mediator',
+    for (const path of ['/admin/ahli', '/admin/ahli.csv', '/admin/moderasi', '/admin/inisiatif', '/admin/mediator', '/admin/perkenalan',
       `/admin/program/${petaling}`, `/admin/program/${petaling}/kemaskini`, `/admin/program/${negeri}/qr`, `/admin/program/${petaling}/peserta.csv`]) {
       assert.equal((await fetch(base + path, { headers: { cookie: med } })).status, 403, path);
     }
