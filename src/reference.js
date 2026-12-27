@@ -22,7 +22,9 @@ const DISTRICTS = [
 const AFFILIATES = [
   // Names and order exactly as "Senarai Wakil Tetap Badan Gabungan / Badan
   // Bersekutu", Penyata Tahunan MBS 2024 (pp. 2-3).
-  ['mayc', 'MAYC', 'gabungan'],
+  // MAYC and MIYC are spelled out (full names from the same report) at MBS's
+  // request on 2026-12-27.
+  ['mayc', 'Persatuan Kelab-Kelab Belia Malaysia (MAYC)', 'gabungan'],
   ['4b', 'Gerakan Belia 4B', 'gabungan'],
   ['gpms', 'Gabungan Pelajar Melayu Semenanjung (GPMS)', 'gabungan'],
   ['abim', 'Angkatan Belia Islam Malaysia (ABIM)', 'gabungan'],
@@ -35,7 +37,7 @@ const AFFILIATES = [
   ['mkbbt', 'Majlis Kelab Bell Belia Tamil (MKBBT)', 'gabungan'],
   ['st-john', 'St. John Ambulans', 'bersekutu'],
   ['ppim', 'Pergerakan Puteri Islam Malaysia (PPIM)', 'bersekutu'],
-  ['miyc', 'MIYC', 'gabungan'],
+  ['miyc', 'Majlis Belia India Malaysia (MIYC)', 'gabungan'],
   ['pandu-puteri', 'Persatuan Pandu Puteri', 'bersekutu'],
   ['pengakap', 'Majlis Pengakap Negeri Selangor', 'bersekutu'],
   ['jci-petaling', 'JCI Petaling', 'bersekutu'],
