@@ -43,6 +43,8 @@ const AFFILIATES = [
   ['briged-puteri', 'Briged Puteri', 'bersekutu'],
   ['kppms', 'KPPMS', 'bersekutu'],
   ['wi', 'Perkumpulan Wanita (WI)', 'bersekutu'],
+  // Not in the 2024 report; added at MBS's request on 2026-12-27.
+  ['myha', 'Persatuan Asrama Belia Malaysia (MYHA) Negeri Selangor', 'bersekutu'],
 ];
 
 // GUESS: interest categories for matching members to programs. MBS should
