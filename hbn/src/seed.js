@@ -82,7 +82,7 @@ const EDITIONS = {
       ['Sabak Bernam', ['15 Mei', '15 May'], 'SAM Pasir Panjang'],
       ['Sepang', ['15 Mei', '15 May'], 'Sekolah Kiblah, Jenderam Hulu'],
     ],
-    photos: pics(2025, 10, mbs),
+    photos: pics(2025, 27, mbs),
     posters: posters(2025, 20, mbs),
     maps: [
       ['Aras G: Jualan Rahmah MADANI', 'Level G: Rahmah MADANI sale'],
