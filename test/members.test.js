@@ -62,12 +62,13 @@ test('sign-up validation: duplicate IC, consent, district, other body', () => {
   assert.ok(members.isProfileComplete(p));
 });
 
-test('reference data: 9 districts, 12 gabungan + 9 bersekutu', () => {
+test('reference data: 9 districts, 12 gabungan + 10 bersekutu', () => {
   const db = openDb(':memory:');
   const r = members.referenceData(db);
   assert.equal(r.districts.length, 9);
   assert.equal(r.affiliates.filter((a) => a.kind === 'gabungan').length, 12);
-  assert.equal(r.affiliates.filter((a) => a.kind === 'bersekutu').length, 9);
+  assert.equal(r.affiliates.filter((a) => a.kind === 'bersekutu').length, 10);
+  assert.ok(r.affiliates.some((a) => a.code === 'myha' && a.kind === 'bersekutu'));
 });
 
 test('recommendations: shared interests first, district programs only for that district', () => {
