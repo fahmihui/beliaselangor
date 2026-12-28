@@ -80,3 +80,33 @@ test('admin uploads, replaces and removes a program poster', async () => {
     assert.equal((await fetch(`${base}/program/${id}/poster`)).status, 404);
   } finally { server.close(); }
 });
+
+test('admin sets Peringkat Kebangsaan or Antarabangsa; program stays open to every daerah', async () => {
+  const db = openDb(':memory:');
+  const admin = auth.createMember(db, { name: 'Urus Setia', email: 'u@contoh.com', password: 'admin1234', role: 'admin' });
+  const id = svc.createProgram(db, { title: 'MY-Integriti', starts_at: '2027-01-09T01:00:00Z', ends_at: '2027-01-10T04:00:00Z', points_level: 'kebangsaan', district: 'kebangsaan' });
+  let p = svc.getProgram(db, id);
+  assert.equal(p.scope, 'kebangsaan');
+  assert.equal(p.district_id, null);
+  const server = createApp(db).listen(0);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const cookie = `mbs_sid=${auth.createSession(db, admin)}`;
+  try {
+    let r = await fetch(`${base}/admin/program/baru`, { headers: { cookie } });
+    let html = await r.text();
+    assert.match(html, /<option value="antarabangsa">Antarabangsa<\/option><option value="kebangsaan">Kebangsaan<\/option><option value="" selected>Negeri \(semua daerah\)/);
+    r = await fetch(`${base}/admin/program/${id}/kemaskini`, { headers: { cookie } });
+    assert.match(await r.text(), /<option value="kebangsaan" selected>Kebangsaan/);
+    r = await fetch(`${base}/program/${p.slug}`);
+    assert.match(await r.text(), /Peringkat Kebangsaan/);
+    r = await fetch(`${base}/admin/program/${id}/kemaskini`, form(cookie, { title: 'MY-Integriti', starts_at: '2027-01-09T09:00', ends_at: '2027-01-10T12:00',
+      points_level: 'kebangsaan', district: 'antarabangsa', status: 'published' }));
+    assert.equal(r.status, 302);
+    assert.equal(svc.getProgram(db, id).scope, 'antarabangsa');
+    r = await fetch(`${base}/admin/program/${id}/kemaskini`, form(cookie, { title: 'MY-Integriti', starts_at: '2027-01-09T09:00', ends_at: '2027-01-10T12:00',
+      points_level: 'kebangsaan', district: '', status: 'published' }));
+    p = svc.getProgram(db, id);
+    assert.equal(p.scope, null);
+    assert.equal(p.district_id, null);
+  } finally { server.close(); }
+});

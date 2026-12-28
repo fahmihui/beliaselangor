@@ -18,6 +18,15 @@ const AUDIENCES = [
 ];
 const audienceLabel = (code) => AUDIENCES.find(([c]) => c === code)?.[1] || 'Umum';
 
+// ---------- Peringkat above negeri ----------
+// A program at Antarabangsa or Kebangsaan level is open to every daerah, like a
+// negeri program (district_id NULL); scope only records and shows its level.
+const SCOPES = [
+  ['antarabangsa', 'Antarabangsa'],
+  ['kebangsaan', 'Kebangsaan'],
+];
+const scopeLabel = (code) => SCOPES.find(([c]) => c === code)?.[1] || '';
+
 const visibleArgs = (memberId) => [memberId ?? null, memberId ?? null];
 
 function hasMbsPosition(db, memberId) {
@@ -82,10 +91,11 @@ function programFields(db, p, { requireLevel = false } = {}) {
   const status = ['draft', 'published', 'closed', 'cancelled'].includes(p.status) ? p.status : 'published';
   // Optional: a district program (only that daerah's members see it recommended).
   const audience = AUDIENCES.some(([c]) => c === p.audience) ? p.audience : 'umum';
-  const districtId = p.district ? db.prepare('SELECT id FROM districts WHERE code = ?').get(String(p.district))?.id ?? null : null;
+  const scope = SCOPES.some(([c]) => c === p.district) ? p.district : null;
+  const districtId = p.district && !scope ? db.prepare('SELECT id FROM districts WHERE code = ?').get(String(p.district))?.id ?? null : null;
   return { title, description: String(p.description || ''), location: String(p.location || ''),
     starts_at: starts.toISOString(), ends_at: ends.toISOString(), capacity, points, points_level: level?.[0] ?? null,
-    allow_walk_in: p.allow_walk_in ? 1 : 0, certificate: p.certificate && rules.usesLevels(starts) ? 1 : 0, status, district_id: districtId, audience };
+    allow_walk_in: p.allow_walk_in ? 1 : 0, certificate: p.certificate && rules.usesLevels(starts) ? 1 : 0, status, district_id: districtId, scope, audience };
 }
 
 // createdBy: the member who added it (kept for the record).
@@ -97,10 +107,10 @@ function createProgram(db, p, createdBy = null, opts = {}) {
 
   return tx(db, () => {
     const r = db.prepare(`INSERT INTO programs
-      (slug, title, description, location, starts_at, ends_at, capacity, points, allow_walk_in, status, checkin_secret, district_id, created_by, audience, short_code, points_level, certificate)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      (slug, title, description, location, starts_at, ends_at, capacity, points, allow_walk_in, status, checkin_secret, district_id, created_by, audience, short_code, points_level, certificate, scope)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
       slug, f.title, f.description, f.location, f.starts_at, f.ends_at, f.capacity, f.points,
-      f.allow_walk_in, f.status, crypto.randomBytes(32).toString('hex'), f.district_id, createdBy, f.audience, newShortCode(db), f.points_level, f.certificate);
+      f.allow_walk_in, f.status, crypto.randomBytes(32).toString('hex'), f.district_id, createdBy, f.audience, newShortCode(db), f.points_level, f.certificate, f.scope);
     const id = Number(r.lastInsertRowid);
     setProgramInterests(db, id, p.interests);
     return id;
@@ -114,8 +124,8 @@ function updateProgram(db, id, p, opts = {}) {
   if (!db.prepare('SELECT 1 FROM programs WHERE id = ?').get(id)) throw new UserError('Program tidak dijumpai.');
   tx(db, () => {
     db.prepare(`UPDATE programs SET title = ?, description = ?, location = ?, starts_at = ?, ends_at = ?, capacity = ?,
-      points = ?, allow_walk_in = ?, status = ?, district_id = ?, audience = ?, points_level = ?, certificate = ? WHERE id = ?`).run(
-      f.title, f.description, f.location, f.starts_at, f.ends_at, f.capacity, f.points, f.allow_walk_in, f.status, f.district_id, f.audience, f.points_level, f.certificate, id);
+      points = ?, allow_walk_in = ?, status = ?, district_id = ?, scope = ?, audience = ?, points_level = ?, certificate = ? WHERE id = ?`).run(
+      f.title, f.description, f.location, f.starts_at, f.ends_at, f.capacity, f.points, f.allow_walk_in, f.status, f.district_id, f.scope, f.audience, f.points_level, f.certificate, id);
     setProgramInterests(db, id, p.interests);
   });
 }
@@ -318,6 +328,7 @@ function attendees(db, programId) {
 }
 
 module.exports = {
+  SCOPES, scopeLabel,
   AUDIENCES, audienceLabel, VISIBLE_SQL, visibleArgs, hasMbsPosition, canView, invitees, invite, uninvite, inviteCandidates,
   createProgram, updateProgram, setPoster, removePoster, posterOk, getPoster, POSTER_MAX, listPrograms, getProgram, getRegistration, isFull, register, cancelRegistration,
   checkIn, manualCheckIn, attendCandidates, addAttendees, awardPoints, pointsBalance, pointsThisYear, pointsPastYears, pointsHistory, myRegistrations, attendees,

@@ -933,7 +933,7 @@ ${orgBlock}${agents.webMcpScript}`);
     else action = `<form method="post" action="/program/${esc(p.slug)}/daftar"><button>Daftar program ini</button></form>`;
     render(req, res, p.title, `<div class="card">${p.poster_at ? `<img src="/program/${p.id}/poster?v=${encodeURIComponent(p.poster_at)}" alt="Poster ${esc(p.title)}" style="display:block;width:100%;max-width:560px;margin:0 auto 16px;border-radius:12px">` : ''}<p class="eyebrow">Program MBS</p><h1 style="text-transform:none">${esc(p.title)}</h1>
 <p><strong>Bila:</strong> ${esc(fmtDate(p.starts_at))} hingga ${esc(fmtDate(p.ends_at))}<br>
-<strong>Di mana:</strong> ${esc(p.location)}${p.district_name ? ` · Daerah ${esc(p.district_name)}` : ''}</p>
+<strong>Di mana:</strong> ${esc(p.location)}${p.district_name ? ` · Daerah ${esc(p.district_name)}` : ''}${p.scope ? ` · Peringkat ${esc(svc.scopeLabel(p.scope))}` : ''}</p>
 ${members.programInterests(db, p.id).map((i) => `<span class="pill">${esc(i.name)}</span>`).join(' ')}
 <p>${audiencePill(p.audience)}${p.points_level ? `<span class="pill">${esc(rules.levelLabel(p.points_level))}</span> ` : ''}${p.points ? `<span class="pill pts">+${p.points} mata bila hadir</span> ` : ''}
 ${p.capacity != null ? `<span class="pill">${p.registered}/${p.capacity} tempat</span>` : ''}</p>
@@ -1247,7 +1247,7 @@ ${v.poster_at ? `<p style="margin:0 0 8px"><img src="/program/${v.id}/poster?v=$
 <label>${v.poster_at ? 'Tukar poster' : 'Muat naik poster'}<input type="file" name="poster" accept="image/jpeg,image/png,image/webp"></label>
 <span class="hint">JPG, PNG atau WebP, maksimum 5 MB. Dipaparkan di halaman program dan senarai program.${v.id ? '' : ' Jika ada ralat pada borang, sila pilih fail semula.'}</span></fieldset>
 ${med ? `<label>Peringkat<select name="district" disabled>${opt(med.code, med.option, med.code)}</select></label><span class="hint">Sebagai Mediator, program anda sentiasa ${med.id ? `peringkat ${esc(med.label)}` : 'peringkat negeri'}.</span>`
-  : `<label>Peringkat<select name="district">${opt('', 'Negeri (semua daerah)', v.district)}${ref.districts.map((d) => opt(d.code, `Daerah ${d.name}`, v.district)).join('')}</select></label>`}
+  : `<label>Peringkat<select name="district">${svc.SCOPES.map(([c, label]) => opt(c, label, v.district)).join('')}${opt('', 'Negeri (semua daerah)', v.district ?? '')}${ref.districts.map((d) => opt(d.code, `Daerah ${d.name}`, v.district)).join('')}</select></label>`}
 <fieldset><legend>Kategori Program</legend>
 ${svc.AUDIENCES.map(([c, label, hint]) => `<label style="display:flex;gap:8px;font-weight:400;align-items:flex-start;margin:0 0 6px"><input type="radio" name="audience" value="${c}"${(v.audience || 'umum') === c ? ' checked' : ''} style="margin-top:4px"><span><b>${esc(label)}</b><br><span class="hint">${esc(hint)}</span></span></label>`).join('')}
 <p class="hint" style="margin:4px 0 0">Program Pimpinan Sahaja dan Jemputan Khusus tidak dipaparkan kepada orang awam atau ahli lain.${v.id ? '' : ' Untuk Jemputan Khusus, pilih nama ahli di halaman Urus program selepas simpan.'}</p></fieldset>
@@ -1273,7 +1273,7 @@ ${v.id ? '<p class="hint" style="margin:0">Pautan program dan kod QR kekal sama.
   const toMyt = (iso) => new Date(new Date(iso).getTime() + 8 * 3600e3).toISOString().slice(0, 16);
   const programValues = (p) => ({
     id: p.id, title: p.title, description: p.description, location: p.location, status: p.status, audience: p.audience,
-    district: p.district_id ? db.prepare('SELECT code FROM districts WHERE id = ?').get(p.district_id)?.code : '',
+    district: p.scope || (p.district_id ? db.prepare('SELECT code FROM districts WHERE id = ?').get(p.district_id)?.code : ''),
     interests: members.programInterests(db, p.id).map((i) => i.code),
     starts_at: toMyt(p.starts_at), ends_at: toMyt(p.ends_at), capacity: p.capacity ?? '', points: p.points, points_level: p.points_level, allow_walk_in: p.allow_walk_in, certificate: p.certificate,
     poster_at: p.poster_at,

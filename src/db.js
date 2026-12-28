@@ -371,6 +371,7 @@ const ADDED_COLUMNS = {
     ['audience', "TEXT NOT NULL DEFAULT 'umum'"],
     ['points_level', 'TEXT'],                              // Kategori Mata from 2027 (src/points-rules.js); NULL = points typed by hand
     ['certificate', 'INTEGER NOT NULL DEFAULT 0'],         // 1 = gives an e-sijil (src/certificates.js)
+    ['scope', 'TEXT'],                                     // Peringkat above negeri: antarabangsa | kebangsaan; NULL = negeri or daerah (district_id)
     ['short_code', 'TEXT'],                                // pautan pendek /p/CODE (src/programs.js)          // Kategori Program: umum | berjawatan | jemputan (src/programs.js)
   ],
 };
