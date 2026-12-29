@@ -23,6 +23,12 @@ const { pollOf } = require('./newsletter-poll');
 const MONTHS = ['Januari', 'Februari', 'Mac', 'April', 'Mei', 'Jun', 'Julai', 'Ogos', 'September', 'Oktober', 'November', 'Disember'];
 const monthLabel = (ym) => { const [y, m] = ym.split('-').map(Number); return `${MONTHS[m - 1]} ${y}`; };
 const validMonth = (ym) => /^\d{4}-(0[1-9]|1[0-2])$/.test(String(ym || ''));
+// A special issue (Buletin khas) is keyed YYYY-MM-kN: the month it goes out in,
+// then its number in that month. It sits beside the monthly issue for that month.
+const isSpecial = (key) => /^\d{4}-(0[1-9]|1[0-2])-k\d{1,3}$/.test(String(key || ''));
+const validKey = (key) => validMonth(key) || isSpecial(key);
+const baseMonth = (key) => String(key).slice(0, 7);
+const issueLabel = (issue) => isSpecial(issue.month) ? `Edisi khas · ${monthLabel(baseMonth(issue.month))}` : `Edisi ${monthLabel(issue.month)}`;
 const addMonths = (ym, n) => { const [y, m] = ym.split('-').map(Number); const d = new Date(Date.UTC(y, m - 1 + n, 1)); return d.toISOString().slice(0, 7); };
 // Start of a month in Malaysia time, as an ISO string in UTC.
 const monthStartIso = (ym) => new Date(Date.parse(`${ym}-01T00:00:00+08:00`)).toISOString();
@@ -63,12 +69,42 @@ function progress(db, id) {
 // Who gets it: every live member with a confirmed e-mail (or one from before
 // confirmation existed) who hasn't unsubscribed.
 const RECIPIENTS_SQL = `FROM members WHERE deleted_at IS NULL AND COALESCE(newsletter_opt_out, 0) = 0 AND email_pending IS NULL AND email LIKE '%@%'`;
-const recipientCount = (db) => db.prepare(`SELECT COUNT(*) AS n ${RECIPIENTS_SQL}`).get().n;
+// An issue can be limited to one jantina and/or members who hold a jawatan
+// (same test as the "Ada jawatan" filter in /admin/ahli). opts.audience = { gender: 'L'|'P'|'', position: bool }.
+function audienceOf(opts) {
+  const a = (opts && opts.audience) || {};
+  return { gender: a.gender === 'L' || a.gender === 'P' ? a.gender : '', position: !!a.position };
+}
+function audienceSql(opts) {
+  const a = audienceOf(opts);
+  let sql = RECIPIENTS_SQL;
+  if (a.gender) sql += ` AND gender = '${a.gender}'`;   // only 'L' or 'P', checked above
+  if (a.position) sql += ' AND EXISTS (SELECT 1 FROM member_positions mp WHERE mp.member_id = members.id)';
+  return sql;
+}
+function audienceLabel(opts) {
+  const a = audienceOf(opts);
+  if (!a.gender && !a.position) return 'Semua ahli';
+  return [a.gender === 'P' ? 'Ahli perempuan' : a.gender === 'L' ? 'Ahli lelaki' : 'Semua ahli', a.position ? 'yang ada jawatan' : ''].filter(Boolean).join(' ');
+}
+const recipientCount = (db, opts = {}) => db.prepare(`SELECT COUNT(*) AS n ${audienceSql(opts)}`).get().n;
 
 function createIssue(db, { month, createdBy, berita = [] }) {
   const r = db.prepare(`INSERT INTO newsletters (month, subject, intro, signoff, sections, created_by) VALUES (?,?,?,?,?,?)`)
     .run(month, `Buletin MBS · ${monthLabel(month)}`, defaultIntro(month), DEFAULT_SIGNOFF,
       JSON.stringify({ outro: defaultOutro(), rules2027: month === '2027-01', programs: true, recap: true, berita: true, points: true, birthday: true, festive: perayaan.forMonth(month).length > 0, festiveText: perayaan.greetingText(month), beritaItems: berita }), createdBy ?? null);
+  return Number(r.lastInsertRowid);
+}
+
+// A Buletin khas: no automatic sections, just the note, the Pengumuman box and
+// whoever the audience names. Keyed to the current Malaysia month.
+function createSpecial(db, { subject, createdBy, audience = {}, now = new Date() }) {
+  const ym = new Date(now.getTime() + 8 * 3600e3).toISOString().slice(0, 7);
+  const taken = db.prepare(`SELECT month FROM newsletters WHERE month LIKE ?`).all(`${ym}-k%`).map((r) => Number(r.month.split('-k')[1]) || 0);
+  const key = `${ym}-k${Math.max(0, ...taken) + 1}`;
+  const r = db.prepare(`INSERT INTO newsletters (month, subject, intro, signoff, sections, created_by) VALUES (?,?,?,?,?,?)`)
+    .run(key, String(subject || '').trim().slice(0, 150) || 'Buletin Khas MBS', '', DEFAULT_SIGNOFF,
+      JSON.stringify({ outro: 'Terima kasih atas sokongan dan penglibatan berterusan anda.\n\nBelia Selangor Teguh & Mara Bersama', audience: audienceOf({ audience }), beritaItems: [] }), createdBy ?? null);
   return Number(r.lastInsertRowid);
 }
 
@@ -145,10 +181,12 @@ const malayDate = (iso) => new Date(iso).toLocaleDateString('ms-MY', { timeZone:
 // and {{WEB}} left for personalise(). base = the portal's public address.
 function render(db, issue, { base, now = new Date() }) {
   const o = issue.opts || {};
-  const label = monthLabel(issue.month);
-  const programs = o.programs ? issuePrograms(db, issue.month, now) : [];
+  const ym = baseMonth(issue.month), special = isSpecial(issue.month);
+  const label = monthLabel(ym);
+  const programs = o.programs ? issuePrograms(db, ym, now) : [];
   const extraLines = String(o.recapExtra || '').split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 8);
-  const rc = o.recap ? recap(db, issue.month, !!o.recapSame) : null;
+  const rc = o.recap ? recap(db, ym, !!o.recapSame) : null;
+  const noticeBtn = /^https:\/\/[^\s"<>]+$/.test(String(o.noticeUrl || '').trim()) ? { url: String(o.noticeUrl).trim(), label: String(o.noticeBtn || '').trim() || 'Buka pautan' } : null;
   const berita = o.berita ? (o.beritaItems || []).filter((b) => !b.hidden) : [];
   const link = (p) => `${base}${p.short_code ? `/p/${p.short_code}` : `/program/${p.slug}`}`;
   const rows = [];
@@ -166,7 +204,7 @@ ${String(o.festiveText).split(/\n+/).map((l) => l.trim()).filter(Boolean).map((l
   const poster = /^[\w.-]+\.(jpe?g|png)$/i.test(String(o.poster || '')) ? o.poster : '';
   if (poster) rows.push(`<tr><td class="px" style="padding:18px 32px 0"><img src="${esc(base)}/img-buletin/${esc(poster)}" width="536" alt="${esc(o.posterAlt || 'Poster MBS')}" style="display:block;width:100%;max-width:536px;height:auto;border-radius:14px;border:0"></td></tr>`);
   if (String(o.noticeTitle || '').trim() && String(o.noticeText || '').trim()) rows.push(`<tr><td class="px" style="padding:18px 32px 0"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:${C.yellow};border-radius:14px"><tr>
-<td style="padding:18px 22px;font-size:15px;line-height:1.6;color:${C.ink}"><div style="font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:${C.deep}">Pengumuman</div><div style="font-size:21px;font-weight:900;color:${C.deep};margin:2px 0 8px">${esc(o.noticeTitle)}</div>${para(o.noticeText)}</td></tr></table></td></tr>`);
+<td style="padding:18px 22px;font-size:15px;line-height:1.6;color:${C.ink}"><div style="font-size:11px;font-weight:700;letter-spacing:2px;text-transform:uppercase;color:${C.deep}">Pengumuman</div><div style="font-size:21px;font-weight:900;color:${C.deep};margin:2px 0 8px">${esc(o.noticeTitle)}</div>${para(o.noticeText)}${noticeBtn ? `${button(noticeBtn.url, noticeBtn.label)}<div style="font-size:12px;color:${C.muted};margin-top:8px;word-break:break-all">${esc(noticeBtn.url)}</div>` : ''}</td></tr></table></td></tr>`);
   // {{UNDI}} is the member's own signed link. It opens a page with the answer picked;
   // the vote counts only when they press the button there, because mail scanners open links.
   const poll = pollOf(o);
@@ -240,16 +278,16 @@ ${stat(rc.programs, 'program')}${stat(rc.attended, 'kehadiran')}${stat(`+${rc.ne
   const html = `<!DOCTYPE html><html lang="ms"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(issue.subject)}</title>
 <style>@media only screen and (max-width:520px){.st{display:block!important;width:100%!important;padding:12px 12px 0!important}.st img{width:100%!important;max-width:320px!important;height:auto!important}.sb{display:block!important;width:auto!important}.px{padding-left:18px!important;padding-right:18px!important}}</style></head>
 <body style="margin:0;padding:0;background:#f6efe9;font-family:Figtree,Segoe UI,Helvetica,Arial,sans-serif">
-<div style="display:none;max-height:0;overflow:hidden">Program, berita dan mata ganjaran untuk ${esc(label)}.</div>
+<div style="display:none;max-height:0;overflow:hidden">${special ? esc(issue.subject) : `Program, berita dan mata ganjaran untuk ${esc(label)}.`}</div>
 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f6efe9"><tr><td align="center" style="padding:20px 10px">
 <p style="margin:0 0 10px;font-size:12px;color:${C.muted}">Tidak dapat melihat e-mel ini dengan baik? <a href="{{WEB}}" style="color:${C.red}">Buka dalam pelayar</a></p>
 <table role="presentation" width="600" cellspacing="0" cellpadding="0" style="width:100%;max-width:600px;background:#ffffff;border-radius:18px;overflow:hidden">
 <tr><td style="height:6px;line-height:6px;font-size:0;background:linear-gradient(90deg,#ea272e 0 25%,#e93721 25% 50%,#ef990d 50% 75%,#fbec05 75%);background-color:${C.red}">&nbsp;</td></tr>
 <tr><td style="padding:22px 32px 18px;background:${C.deep};color:#fff"><table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr>
 <td width="64"><img src="${esc(base)}/logo-mbs.png" width="56" height="56" alt="MBS" style="display:block;border-radius:50%;background:#fff;border:0"></td>
-<td style="padding-left:12px"><div style="font-size:11px;font-weight:700;letter-spacing:2.4px;text-transform:uppercase;color:${C.yellow}">Buletin Bulanan</div>
+<td style="padding-left:12px"><div style="font-size:11px;font-weight:700;letter-spacing:2.4px;text-transform:uppercase;color:${C.yellow}">${special ? 'Buletin Khas' : 'Buletin Bulanan'}</div>
 <div style="font-size:24px;font-weight:900;letter-spacing:-.4px;line-height:1.15">Majlis Belia Negeri Selangor</div>
-<div style="font-size:14px;color:#ffe3df">Edisi ${esc(label)} · Belia Selangor Teguh &amp; Mara Bersama</div></td></tr></table></td></tr>
+<div style="font-size:14px;color:#ffe3df">${esc(issueLabel(issue))} · Belia Selangor Teguh &amp; Mara Bersama</div></td></tr></table></td></tr>
 ${rows.join('\n')}
 <tr><td style="padding:28px 32px 26px"><div style="border-top:1px solid ${C.line};padding-top:18px;font-size:12px;line-height:1.6;color:${C.muted}">
 Anda menerima e-mel ini kerana anda ahli berdaftar Portal Ahli MBS. Balas e-mel ini untuk menghubungi Setiausaha Agung MBS.<br>
@@ -260,7 +298,7 @@ Majlis Belia Negeri Selangor · <a href="https://beliaselangor.com" style="color
   const t = [`Assalamualaikum & Salam Sejahtera {{NAMA}},`, '', String(issue.intro || '').trim(), ''];
   if (o.birthday) t.push('<!--lahir-->SELAMAT HARI LAHIR, {{NAMA}}! Seluruh warga MBS mendoakan anda sihat, gembira dan terus maju.<!--/lahir-->');
   if (o.festive && String(o.festiveText || '').trim()) t.push('SALAM PERAYAAN', String(o.festiveText).trim(), '');
-  if (String(o.noticeTitle || '').trim() && String(o.noticeText || '').trim()) t.push(`PENGUMUMAN: ${String(o.noticeTitle).trim()}`, String(o.noticeText).trim(), '');
+  if (String(o.noticeTitle || '').trim() && String(o.noticeText || '').trim()) t.push(`PENGUMUMAN: ${String(o.noticeTitle).trim()}`, String(o.noticeText).trim(), ...(noticeBtn ? [`${noticeBtn.label}: ${noticeBtn.url}`] : []), '');
   if (poster) t.push(`${o.posterAlt || 'Poster MBS'}: ${base}/img-buletin/${poster}`, '');
   if (poll) t.push(`TINJAUAN AHLI: ${poll.question}`, ...(poll.text ? [poll.text] : []), ...poll.options.map((l, i) => `- ${l}: {{UNDI}}?pilih=${i + 1}`), '');
   if (profileText) t.push('KEMAS KINI PROFIL ANDA', profileText, `${base}/profil`, '');
@@ -338,7 +376,7 @@ function personalise(tpl, { name, points, unsubUrl, pollUrl, web, birthday = fal
 
 // Born in the issue month? birth_date is YYYY-MM-DD (from the MyKad number).
 const bornIn = (member, ym) => !!member.birth_date && member.birth_date.slice(5, 7) === ym.slice(5, 7);
-const birthdayCount = (db, ym) => db.prepare(`SELECT COUNT(*) AS n ${RECIPIENTS_SQL} AND substr(birth_date, 6, 2) = ?`).get(ym.slice(5, 7)).n;
+const birthdayCount = (db, ym, opts = {}) => db.prepare(`SELECT COUNT(*) AS n ${audienceSql(opts)} AND substr(birth_date, 6, 2) = ?`).get(ym.slice(5, 7)).n;
 
 function messageFor(db, issue, member, { base, html, text, showBirthday = null }) {
   const points = pointsThisYear(db, member.id);
@@ -361,7 +399,7 @@ function queueIssue(db, id, { base, now = new Date() }) {
   db.exec('BEGIN IMMEDIATE');
   try {
     db.prepare(`UPDATE newsletters SET status = 'sending', html = ?, text = ?, queued_at = datetime('now') WHERE id = ?`).run(html, text, issue.id);
-    const n = db.prepare(`INSERT INTO newsletter_sends (newsletter_id, member_id, email) SELECT ?, id, email ${RECIPIENTS_SQL} ORDER BY id`).run(issue.id).changes;
+    const n = db.prepare(`INSERT INTO newsletter_sends (newsletter_id, member_id, email) SELECT ?, id, email ${audienceSql(issue.opts)} ORDER BY id`).run(issue.id).changes;
     db.exec('COMMIT');
     return Number(n);
   } catch (e) { db.exec('ROLLBACK'); throw e; }
@@ -435,7 +473,8 @@ function setOptOut(db, memberId, out) {
 }
 
 module.exports = {
-  dropTitle, bornIn, birthdayCount, MONTHS, monthLabel, validMonth, addMonths, suggestedMonth, getIssue, listIssues, progress, recipientCount,
+  dropTitle, bornIn, birthdayCount, MONTHS, monthLabel, validMonth, validKey, isSpecial, baseMonth, issueLabel, addMonths,
+  audienceOf, audienceLabel, createSpecial, suggestedMonth, getIssue, listIssues, progress, recipientCount,
   createIssue, updateIssue, issuePrograms, recap, fetchBerita, render, personalise, messageFor, webUrl,
   pollOf, pollToken, voterFromToken, getVote, vote, pollResults,
   unsubToken, memberFromToken, queueIssue, sendBatch, startWorker, sentLastDay, logTest, setOptOut,

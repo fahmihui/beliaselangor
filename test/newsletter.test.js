@@ -240,3 +240,53 @@ test('profile reminder: saved from the form, links to the profile page, hidden w
     assert.match(text, /KEMAS KINI PROFIL ANDA\nSemak <minat> anda\.\nhttp:\/\/x\/profil/);
   } finally { t.server.close(); }
 });
+
+test('Buletin khas goes only to the audience it names, with a link button in the Pengumuman box', async () => {
+  const t = await setup();
+  try {
+    const h = { cookie: t.cookie };
+    const sara = auth.createMember(t.db, { name: 'Sara', email: 'sara@contoh.com', password: 'rahsia12345' });
+    const nora = auth.createMember(t.db, { name: 'Nora', email: 'nora@contoh.com', password: 'rahsia12345' });
+    t.db.prepare(`UPDATE members SET gender = 'P' WHERE id IN (?, ?)`).run(sara, nora);
+    t.db.prepare(`UPDATE members SET gender = 'L' WHERE id = ?`).run(t.ali);
+    t.db.prepare(`INSERT INTO member_positions (member_id, position) VALUES (?, 'ajk')`).run(sara);
+
+    let r = await fetch(`${t.base}/admin/buletin/khas`, form({ subject: 'Jemputan kaji selidik AWAM', gender: 'P' }, h));
+    assert.equal(r.status, 302);
+    const id = Number(/\/admin\/buletin\/(\d+)/.exec(r.headers.get('location'))[1]);
+    let n = buletin.getIssue(t.db, id);
+    assert.ok(buletin.isSpecial(n.month));
+    assert.equal(buletin.recipientCount(t.db, n.opts), 2);
+    r = await fetch(`${t.base}/admin/buletin/${id}`, { headers: h });
+    assert.match(await r.text(), /Hantar kepada 2 ahli/);
+
+    // A monthly issue for the same month can still be made beside it.
+    r = await fetch(`${t.base}/admin/buletin/baru`, form({ month: n.month.slice(0, 7) }, h));
+    assert.doesNotMatch(r.headers.get('location'), new RegExp(`/admin/buletin/${id}\\b`));
+
+    await fetch(`${t.base}/admin/buletin/${id}`, form({ subject: 'Jemputan kaji selidik AWAM', intro: 'Salam.', signoff: 'Fahmi', outro: 'Terima kasih.',
+      noticeTitle: 'Kaji selidik GBV', noticeText: 'Sila isi.', noticeUrl: 'https://forms.gle/contoh', noticeBtn: 'Isi kaji selidik', audGender: 'P', audPosition: '1' }, h));
+    n = buletin.getIssue(t.db, id);
+    assert.deepEqual(n.opts.audience, { gender: 'P', position: true });
+    assert.equal(buletin.recipientCount(t.db, n.opts), 1);
+    r = await fetch(`${t.base}/admin/buletin/${id}/pratonton`, { headers: h });
+    const html = await r.text();
+    assert.match(html, /Buletin Khas/);
+    assert.match(html, /href="https:\/\/forms.gle\/contoh"/);
+    assert.match(html, /Isi kaji selidik/);
+    assert.doesNotMatch(html, /Program untuk ahli/);
+
+    // A link that isn't https is dropped.
+    await fetch(`${t.base}/admin/buletin/${id}`, form({ subject: 'x', noticeTitle: 'a', noticeText: 'b', noticeUrl: 'javascript:alert(1)', audGender: 'P', audPosition: '1' }, h));
+    assert.equal(buletin.getIssue(t.db, id).opts.noticeUrl, '');
+    await fetch(`${t.base}/admin/buletin/${id}`, form({ subject: 'Jemputan kaji selidik AWAM', noticeTitle: 'Kaji selidik GBV', noticeText: 'Sila isi.', noticeUrl: 'https://forms.gle/contoh', audGender: 'P', audPosition: '1' }, h));
+
+    await fetch(`${t.base}/admin/buletin/${id}/hantar`, form({}, h));
+    t.sent.length = 0;
+    await buletin.sendBatch(t.db, { send: async (m) => t.sent.push(m), base: 'https://ahli.contoh', dailyLimit: 10, gapMs: 0 });
+    assert.deepEqual(t.sent.map((m) => m.to), ['sara@contoh.com']);
+    assert.match(t.sent[0].text, /Buka pautan: https:\/\/forms.gle\/contoh/);
+    r = await fetch(`${t.base}/buletin/${n.month}`);
+    assert.equal(r.status, 200);
+  } finally { t.server.close(); }
+});

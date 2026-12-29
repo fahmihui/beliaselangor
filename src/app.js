@@ -1722,13 +1722,19 @@ tick();setInterval(tick,${Math.floor((WINDOW_SECONDS * 1000) / 3)});
   app.get('/admin/buletin', (req, res) => {
     const list = buletin.listIssues(db);
     render(req, res, 'Buletin bulanan', `<p class="eyebrow">Papan pentadbir</p><h1>Buletin bulanan</h1>
-<p class="lead">E-mel bulanan kepada semua ahli, dihantar daripada ${esc(mail.from)}.</p>
+<p class="lead">E-mel bulanan kepada ahli, dihantar daripada ${esc(mail.from)}. Penerima setiap buletin boleh dihadkan ikut jantina atau ahli yang ada jawatan.</p>
 ${mail.configured ? '' : `<div class="flash err">Peti e-mel ${esc(mail.from)} belum disambung. Tambah <b>NEWSLETTER_SMTP_USER</b> dan <b>NEWSLETTER_SMTP_PASS</b> dalam hPanel (Node.js &rarr; Environment variables). Draf dan pratonton tetap boleh dibuat.</div>`}
 <div class="card"><h2>Buletin baru</h2><form class="row" method="post" action="/admin/buletin/baru">
 <label style="margin:0">Edisi <select name="month">${monthOpts(buletin.suggestedMonth())}</select></label><button>Sediakan draf</button></form>
 <p class="hint" style="margin:8px 0 0">Draf diisi secara automatik: program bulan itu, berita terkini dari beliaselangor.com dan ringkasan bulan lalu. Anda boleh menyunting sebelum menghantar. Penerima sekarang: <b>${buletin.recipientCount(db)}</b> ahli.</p></div>
+<div class="card"><h2>Buletin khas</h2><form class="stack" method="post" action="/admin/buletin/khas" style="margin:0">
+<label>Tajuk e-mel<input name="subject" maxlength="150" required placeholder="cth. Jemputan kaji selidik AWAM untuk pimpinan wanita"></label>
+<div class="row"><label style="margin:0">Jantina penerima <select name="gender">${opt('', 'Semua', '')}${opt('P', 'Perempuan sahaja', '')}${opt('L', 'Lelaki sahaja', '')}</select></label>
+<label style="display:flex;gap:8px;font-weight:400;margin:0;align-items:center"><input type="checkbox" name="position" value="1"> Ahli yang ada jawatan sahaja</label></div>
+<button>Sediakan draf khas</button></form>
+<p class="hint" style="margin:8px 0 0">E-mel sekali sahaja di luar buletin bulanan: kata aluan dan kotak Pengumuman (dengan butang pautan), tanpa bahagian automatik. Penerima boleh diubah dalam draf.</p></div>
 <div class="card"><table><tr><th>Edisi</th><th>Tajuk</th><th>Status</th><th>Dihantar</th><th></th></tr>
-${list.map((n) => `<tr><td>${esc(buletin.monthLabel(n.month))}</td><td>${esc(n.subject)}</td><td>${bPill(n.status)}</td><td>${n.status === 'draft' ? '-' : `${n.sent}/${n.total}${n.failed ? ` <span class="muted">(${n.failed} gagal)</span>` : ''}`}</td>
+${list.map((n) => `<tr><td>${esc(buletin.isSpecial(n.month) ? `Khas · ${buletin.monthLabel(buletin.baseMonth(n.month))}` : buletin.monthLabel(n.month))}${buletin.audienceOf(n.opts).gender || buletin.audienceOf(n.opts).position ? `<br><span class="muted small">${esc(buletin.audienceLabel(n.opts))}</span>` : ''}</td><td>${esc(n.subject)}</td><td>${bPill(n.status)}</td><td>${n.status === 'draft' ? '-' : `${n.sent}/${n.total}${n.failed ? ` <span class="muted">(${n.failed} gagal)</span>` : ''}`}</td>
 <td><a href="/admin/buletin/${n.id}">${n.status === 'draft' ? 'Sunting' : 'Lihat'}</a></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Belum ada buletin.</td></tr>'}</table></div>`);
   });
 
@@ -1742,6 +1748,11 @@ ${list.map((n) => `<tr><td>${esc(buletin.monthLabel(n.month))}</td><td>${esc(n.s
     res.redirect(`/admin/buletin/${id}${failed ? '?m=bnewsfail' : ''}`);
   }));
 
+  app.post('/admin/buletin/khas', (req, res) => {
+    const id = buletin.createSpecial(db, { subject: req.body.subject, createdBy: req.member.id, audience: { gender: req.body.gender, position: !!req.body.position } });
+    res.redirect(`/admin/buletin/${id}`);
+  });
+
   const pollBox = (r) => r ? `<div class="card"><h2>Keputusan tinjauan</h2><p style="margin:0 0 8px"><b>${esc(r.question)}</b></p>
 ${r.options.map((x) => { const pct = r.total ? Math.round(x.votes / r.total * 100) : 0; return `<div class="bar wide"><span>${esc(x.label)}</span><i><b style="width:${pct}%"></b></i><em>${x.votes} (${pct}%)</em></div>`; }).join('')}
 <p class="hint" style="margin:8px 0 0">${r.total} ahli telah mengundi. Hanya jumlah dipaparkan, bukan jawapan setiap ahli.</p></div>` : '';
@@ -1752,31 +1763,38 @@ ${r.options.map((x) => { const pct = r.total ? Math.round(x.votes / r.total * 10
     const o = n.opts;
     const check = (name, label, on) => `<label style="display:flex;gap:8px;font-weight:400"><input type="checkbox" name="${name}" value="1"${on ? ' checked' : ''}> ${label}</label>`;
     const draft = n.status === 'draft';
-    const recipients = buletin.recipientCount(db);
+    const ym = buletin.baseMonth(n.month), aud = buletin.audienceOf(o);
+    const recipients = buletin.recipientCount(db, o);
     const form = draft ? `<form class="card stack" method="post" action="/admin/buletin/${n.id}">
 <h2>Kandungan</h2>
 <label>Tajuk e-mel<input name="subject" maxlength="150" required value="${esc(n.subject)}"></label>
 <label>Kata aluan Setiausaha Agung<textarea name="intro" rows="9">${esc(n.intro)}</textarea><span class="hint">Baris kosong memulakan perenggan baru. Ucapan "Assalamualaikum &amp; Salam Sejahtera (nama penuh ahli)," ditambah secara automatik.</span></label>
 <label>Penutup (selepas semua bahagian)<textarea name="outro" rows="6">${esc(o.outro || '')}</textarea></label>
 <label>Tandatangan<textarea name="signoff" rows="2">${esc(n.signoff)}</textarea></label>
+<fieldset><legend>Penerima</legend>
+<label>Jantina<select name="audGender">${opt('', 'Semua', aud.gender)}${opt('P', 'Perempuan sahaja', aud.gender)}${opt('L', 'Lelaki sahaja', aud.gender)}</select></label>
+${check('audPosition', 'Ahli yang ada jawatan sahaja (seperti tapisan "Ada jawatan" dalam Senarai ahli)', aud.position)}
+<p class="hint" style="margin:0">${esc(buletin.audienceLabel(o))}: <b>${recipients}</b> ahli akan menerima buletin ini. Simpan untuk mengemas kini jumlah.</p></fieldset>
 <fieldset><legend>Bahagian</legend>
 ${check('rules2027', 'Sistem Mata Belia 2027 (jadual kadar mata baharu)', o.rules2027)}
 ${check('points', 'Mata Belia ahli (baki mata setiap penerima)', o.points)}
-${check('programs', `Program ${esc(buletin.monthLabel(n.month))} (Kategori Umum sahaja)`, o.programs)}
+${check('programs', `Program ${esc(buletin.monthLabel(ym))} (Kategori Umum sahaja)`, o.programs)}
 ${check('berita', 'Berita terkini dari beliaselangor.com', o.berita)}
-${check('birthday', `Ucapan hari lahir kepada ahli yang lahir pada bulan ${esc(buletin.MONTHS[Number(n.month.slice(5)) - 1])} (${buletin.birthdayCount(db, n.month)} ahli, ikut tarikh lahir dalam MyKad)`, o.birthday)}
+${check('birthday', `Ucapan hari lahir kepada ahli yang lahir pada bulan ${esc(buletin.MONTHS[Number(ym.slice(5)) - 1])} (${buletin.birthdayCount(db, ym, o)} ahli, ikut tarikh lahir dalam MyKad)`, o.birthday)}
 ${check('festive', 'Salam perayaan bulan ini', o.festive)}
 <label>Pengumuman: tajuk (pilihan)<input name="noticeTitle" value="${esc(o.noticeTitle || '')}" maxlength="120"></label>
 <label>Pengumuman: isi<textarea name="noticeText" rows="5">${esc(o.noticeText || '')}</textarea><span class="hint">Kotak kuning selepas salam perayaan. Kosongkan tajuk atau isi untuk menyembunyikannya.</span></label>
+<label>Pengumuman: pautan butang (pilihan, mesti https://)<input name="noticeUrl" type="url" value="${esc(o.noticeUrl || '')}" maxlength="300" placeholder="https://"></label>
+<label>Pengumuman: teks butang<input name="noticeBtn" value="${esc(o.noticeBtn || '')}" maxlength="60" placeholder="cth. Isi kaji selidik"></label>
 <label>Tinjauan ahli: soalan (pilihan)<input name="pollQuestion" value="${esc(o.pollQuestion || '')}" maxlength="160"></label>
 <label>Tinjauan ahli: keterangan<textarea name="pollText" rows="4">${esc(o.pollText || '')}</textarea></label>
 <label>Tinjauan ahli: jawapan (satu baris satu jawapan, 2 hingga 4)<textarea name="pollOptions" rows="3">${esc(o.pollOptions || '')}</textarea><span class="hint">Ahli menekan jawapan dalam e-mel dan mengesahkannya di Portal Ahli. Satu undian setiap ahli. Kosongkan soalan untuk menyembunyikannya.</span></label>
 <label>Peringatan kemas kini profil (pilihan)<textarea name="profileText" rows="4">${esc(o.profileText || '')}</textarea><span class="hint">Dipaparkan dengan butang ke halaman Profil. Kosongkan untuk menyembunyikannya.</span></label>
 <label>Poster (nama fail dalam public/img-buletin, pilihan)<input name="poster" value="${esc(o.poster || '')}" maxlength="80" placeholder="cth. natal-2026.jpg"></label>
 <label>Teks alternatif poster<input name="posterAlt" value="${esc(o.posterAlt || '')}" maxlength="120" placeholder="cth. Poster Selamat Hari Natal MBS"></label>
-<label>Ucapan perayaan<textarea name="festiveText" rows="3" placeholder="Tiada perayaan dalam senarai untuk bulan ini">${esc(o.festiveText || '')}</textarea><span class="hint">Diisi automatik daripada senarai cuti umum Selangor. Satu baris = satu ucapan.${perayaan.forMonth(n.month).length ? ` Bulan ini: ${esc(perayaan.forMonth(n.month).map((c) => `${c.name} (${Number(c.date.slice(8))} haribulan)`).join(', '))}.` : ''}</span></label>
-${check('recap', `Imbas kembali ${esc(buletin.monthLabel(buletin.addMonths(n.month, -1)))} (angka program, kehadiran, ahli baru)`, o.recap)}
-${check('recapSame', `Imbas kembali bulan terbitan sendiri (${esc(buletin.monthLabel(n.month))}), bukan bulan sebelumnya`, o.recapSame)}
+<label>Ucapan perayaan<textarea name="festiveText" rows="3" placeholder="Tiada perayaan dalam senarai untuk bulan ini">${esc(o.festiveText || '')}</textarea><span class="hint">Diisi automatik daripada senarai cuti umum Selangor. Satu baris = satu ucapan.${perayaan.forMonth(ym).length ? ` Bulan ini: ${esc(perayaan.forMonth(ym).map((c) => `${c.name} (${Number(c.date.slice(8))} haribulan)`).join(', '))}.` : ''}</span></label>
+${check('recap', `Imbas kembali ${esc(buletin.monthLabel(buletin.addMonths(ym, -1)))} (angka program, kehadiran, ahli baru)`, o.recap)}
+${check('recapSame', `Imbas kembali bulan terbitan sendiri (${esc(buletin.monthLabel(ym))}), bukan bulan sebelumnya`, o.recapSame)}
 <label>Sorotan lain dalam Imbas kembali (satu baris setiap satu)<textarea name="recapExtra" rows="3">${esc(o.recapExtra || '')}</textarea></label></fieldset>
 <fieldset><legend>Berita yang dimasukkan</legend>
 ${(o.beritaItems || []).map((b, i) => `<label style="display:flex;gap:8px;font-weight:400;align-items:flex-start"><input type="checkbox" name="news" value="${i}"${b.hidden ? '' : ' checked'} style="margin-top:4px"><span>${esc(b.title)} <span class="muted small">· ${esc(new Date(b.date).toLocaleDateString('ms-MY'))}</span></span></label>`).join('') || '<p class="muted small" style="margin:0">Tiada berita dimuatkan.</p>'}
@@ -1787,10 +1805,10 @@ ${(o.beritaItems || []).map((b, i) => `<label style="display:flex;gap:8px;font-w
 <form method="post" action="/admin/buletin/${n.id}/ujian" class="row" style="margin:0 0 12px;align-items:center"><input type="email" name="to" required value="${esc(mail.from)}" aria-label="Hantar ujian ke" style="flex:1;min-width:220px"><button class="secondary"${mail.configured ? '' : ' disabled'}>Hantar e-mel ujian</button></form>
 <form method="post" action="/admin/buletin/${n.id}/hantar" onsubmit="return confirm('Hantar buletin ini kepada ${recipients} ahli? Selepas ini kandungan tidak boleh diubah.')">
 <button${mail.configured && recipients ? '' : ' disabled'}>Hantar kepada ${recipients} ahli</button></form>
-<p class="hint">Disimpan dahulu sebelum menghantar. Had ${mail.dailyLimit} e-mel sehari: ${recipients > mail.dailyLimit ? `${recipients} ahli akan menerima dalam masa lebih kurang ${Math.ceil(recipients / mail.dailyLimit)} hari.` : 'semua ahli menerima hari ini.'}</p>
+<p class="hint">Disimpan dahulu sebelum menghantar. Penerima: ${esc(buletin.audienceLabel(o))}. Had ${mail.dailyLimit} e-mel sehari: ${recipients > mail.dailyLimit ? `${recipients} ahli akan menerima dalam masa lebih kurang ${Math.ceil(recipients / mail.dailyLimit)} hari.` : 'semua ahli menerima hari ini.'}</p>
 <form method="post" action="/admin/buletin/${n.id}/padam" onsubmit="return confirm('Padam draf ini?')"><button class="secondary" style="padding:4px 12px">Padam draf</button></form></div>`
       : `<p><a class="btn secondary" href="/buletin/${esc(n.month)}" target="_blank">Versi web</a></p>`;
-    render(req, res, n.subject, `<p class="eyebrow"><a href="/admin/buletin">Buletin bulanan</a></p><h1>Edisi ${esc(buletin.monthLabel(n.month))}</h1><p>${bPill(n.status)}</p>
+    render(req, res, n.subject, `<p class="eyebrow"><a href="/admin/buletin">Buletin bulanan</a></p><h1>${esc(buletin.issueLabel(n))}</h1><p>${bPill(n.status)}${aud.gender || aud.position ? ` <span class="pill">${esc(buletin.audienceLabel(o))}</span>` : ''}</p>
 <div class="split" style="grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)"><div>${form}${actions}</div>
 <div><div class="card" style="padding:0;overflow:hidden"><p class="small muted" style="margin:0;padding:10px 14px;border-bottom:1px solid var(--line)">Pratonton seperti yang diterima oleh <b>${esc(req.member.name)}</b>. Ucapan hari lahir dipaparkan di sini untuk semakan; ahli hanya menerimanya pada bulan lahir mereka.</p>
 <iframe src="/admin/buletin/${n.id}/pratonton" title="Pratonton buletin" style="width:100%;height:1400px;border:0;display:block"></iframe></div></div></div>`);
@@ -1802,6 +1820,8 @@ ${(o.beritaItems || []).map((b, i) => `<label style="display:flex;gap:8px;font-w
       points: !!body.points, rules2027: !!body.rules2027, programs: !!body.programs, berita: !!body.berita, recap: !!body.recap, recapSame: !!body.recapSame, recapExtra: String(body.recapExtra || '').slice(0, 1500),
       outro: String(body.outro || '').slice(0, 3000), birthday: !!body.birthday, festive: !!body.festive, noticeTitle: String(body.noticeTitle || '').trim().slice(0, 120), noticeText: String(body.noticeText || '').trim().slice(0, 2000),
       pollQuestion: String(body.pollQuestion || '').trim().slice(0, 160), pollText: String(body.pollText || '').trim().slice(0, 1000), pollOptions: String(body.pollOptions || '').trim().slice(0, 400),
+      noticeUrl: /^https:\/\/[^\s"<>]+$/.test(String(body.noticeUrl || '').trim()) ? String(body.noticeUrl).trim().slice(0, 300) : '', noticeBtn: String(body.noticeBtn || '').trim().slice(0, 60),
+      audience: buletin.audienceOf({ audience: { gender: body.audGender, position: !!body.audPosition } }),
       profileText: String(body.profileText || '').trim().slice(0, 1000), poster: String(body.poster || '').trim().slice(0, 80), posterAlt: String(body.posterAlt || '').trim().slice(0, 120), festiveText: String(body.festiveText || '').slice(0, 1000),
       beritaItems: (n.opts.beritaItems || []).map((b, i) => ({ ...b, hidden: !keep.has(String(i)) })),
     };
@@ -1936,7 +1956,7 @@ ${poll.options.map((l, i) => `<label style="display:flex;gap:10px;align-items:ce
 
   // Web version of a sent issue: same content, no personal details.
   app.get('/buletin/:month', (req, res) => {
-    const n = buletin.validMonth(req.params.month) && db.prepare(`SELECT id FROM newsletters WHERE month = ? AND status != 'draft'`).get(req.params.month);
+    const n = buletin.validKey(req.params.month) && db.prepare(`SELECT id FROM newsletters WHERE month = ? AND status != 'draft'`).get(req.params.month);
     if (!n) return render(req, res, 'Tidak dijumpai', '<p>Buletin tidak dijumpai.</p>', null, 404);
     const issue = buletin.getIssue(db, n.id);
     const html = buletin.personalise(issue.html, { name: 'ahli MBS', points: '-', unsubUrl: `${origin(req)}/akaun`, pollUrl: `${buletin.webUrl(origin(req), issue)}/undi`, web: buletin.webUrl(origin(req), issue) });
