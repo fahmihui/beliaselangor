@@ -101,7 +101,7 @@ $mbs_title = $view === 'badan-gabungan' ? 'Badan Gabungan & MBS Daerah – Majli
       </ul>
     </div>
   </div>
-  <div class="wrap ftr-base">© <?php echo esc_html(gmdate('Y')); ?> Majlis Belia Negeri Selangor. Hak cipta terpelihara.</div>
+  <div class="wrap ftr-base">© <?php echo esc_html(gmdate('Y')); ?> Majlis Belia Negeri Selangor. Hak cipta terpelihara.<small style="display:block;padding:4px 0 14px;font-size:12px">Powered By @adzhadigitalworks</small></div>
 </footer>
 
 <script>

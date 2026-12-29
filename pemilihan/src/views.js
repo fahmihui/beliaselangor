@@ -35,6 +35,7 @@ header .brand b{font-weight:900;font-size:18px;letter-spacing:-.3px;color:var(--
 header .brand small{font-size:10px;font-weight:700;letter-spacing:2.2px;color:var(--red);text-transform:uppercase}
 main{max-width:1080px;margin:auto;padding:24px 20px 48px}
 footer{max-width:1080px;margin:auto;padding:0 20px 40px;color:var(--muted);font-size:14px}
+footer .pw{margin:8px 0 0;font-size:12px}
 h1{font-weight:900;font-size:30px;letter-spacing:-.75px;margin:0 0 6px;text-transform:uppercase}
 h2{font-weight:900;font-size:22px;letter-spacing:-.4px;margin:0 0 10px}h3{font-weight:800;margin:0 0 6px}
 .eyebrow{font-size:10px;font-weight:700;letter-spacing:2.2px;text-transform:uppercase;color:var(--red);margin:0 0 6px}
@@ -140,7 +141,7 @@ function layout({ title, path = '', admin, candidate, flash, body, settings, loc
 <title>${esc(title)} · Pemilihan MBS</title><style>${CSS}</style></head><body${bare ? ' class="bare"' : ''}>
 ${bare ? '<div class="topstripe"></div>' : `<header><div class="in"><a class="brand" href="/"><img src="/logo-mbs.png" alt="" width="44" height="44"><span><small>Pemilihan ${esc(s.session_label || '')}</small><b>Majlis Belia Negeri Selangor</b></span></a>${nav}${who}</div></header>`}
 <main>${flash ? `<div class="flash ${flash.type}" role="${flash.type === 'err' ? 'alert' : 'status'}">${esc(flash.msg)}</div>` : ''}${body}</main>
-<footer>Pertanyaan: <b>${esc(s.contact_name || '')}</b> · <a href="tel:${esc(String(s.contact_phone || '').replace(/\s/g, ''))}">${esc(s.contact_phone || '')}</a> · <i>Belia Selangor Teguh &amp; Mara Bersama</i></footer>
+<footer>Pertanyaan: <b>${esc(s.contact_name || '')}</b> · <a href="tel:${esc(String(s.contact_phone || '').replace(/\s/g, ''))}">${esc(s.contact_phone || '')}</a> · <i>Belia Selangor Teguh &amp; Mara Bersama</i><p class="pw">Powered By @adzhadigitalworks</p></footer>
 </body></html>`;
 }
 

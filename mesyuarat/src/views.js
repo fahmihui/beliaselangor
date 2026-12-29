@@ -125,6 +125,7 @@ textarea{font:inherit;font-size:15px;border:1.5px solid var(--line);border-radiu
 @media(max-width:860px){.grid-f{grid-template-columns:1fr}.mlist a{grid-template-columns:64px 1fr}.mlist a>.tag{display:none}}
 @media print{header,footer,.noprint{display:none!important}body{background:#fff}main{padding:0}.card{border:0;box-shadow:none}}
 footer{text-align:center;font-size:12.5px;color:var(--muted);padding:10px 20px 30px}
+.pw{margin:6px 0 0;font-size:12px;color:var(--muted)}.login .pw{margin-top:18px;text-align:center}
 @media(max-width:860px){.grid2{grid-template-columns:1fr}header .in{flex-wrap:wrap;gap:8px 12px}.brand{margin-right:auto}.brand small{display:none}nav.main{order:3;width:100%;margin:0 -6px;overflow-x:auto}.row{grid-template-columns:1fr}.me span{display:none}.login .brand small{display:block}.login{padding:26px 22px}}
 `;
 
@@ -152,7 +153,7 @@ function page({ title, user, current, body, flash }) {
 <title>${esc(title)} · eMesyuarat MBS</title><link rel="icon" href="/favicon.png"><style>${CSS}</style></head>
 <body><a class="skip" href="#isi">Langkau ke kandungan</a>${user ? header(user, current) : ''}
 ${brandify(`<main id="isi">${f}${body}</main>
-<footer>eMesyuarat · Majlis Belia Negeri Selangor · Log masuk melalui Portal Ahli MBS</footer>`)}</body></html>`;
+<footer>eMesyuarat · Majlis Belia Negeri Selangor · Log masuk melalui Portal Ahli MBS<p class="pw">Powered By @adzhadigitalworks</p></footer>`)}</body></html>`;
 }
 
 function loginPage({ ahliUrl, flash, next }) {
@@ -167,7 +168,7 @@ function loginPage({ ahliUrl, flash, next }) {
 <a class="btn block" href="/log-masuk${next ? `?next=${encodeURIComponent(next)}` : ''}" style="min-height:52px;font-size:16px">Log masuk di Portal Ahli MBS</a>
 <p class="small muted" style="text-align:center;margin:12px 0 0">${esc(ahliHost)}</p>${f}
 <div class="foot"><a href="${esc(ahliUrl)}/lupa-kata-laluan">Lupa kata laluan?</a><a href="${esc(ahliUrl)}/daftar-akaun">Daftar ahli</a></div>
-</div></main></body></html>`;
+<p class="pw">Powered By @adzhadigitalworks</p></div></main></body></html>`;
 }
 
 const DOC_ICON = '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#ea272e" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>';
