@@ -128,7 +128,7 @@ table.kv th{font-size:12px;width:38%}
 .avatar:hover::after,.avatar:focus-visible::after{opacity:1;transform:none}
 table.kv th{padding:7px 6px}
 footer{border-top:1px solid var(--line);padding:18px 20px 28px;text-align:center;font-size:13px;color:var(--muted)}
-footer .pw{margin:8px 0 0;font-size:12px}
+footer .pw{margin:8px 0 0;font-size:12px}footer .pw a{color:inherit;display:inline;min-height:0;padding:0;font-weight:inherit}
 footer nav{display:flex;gap:6px 18px;justify-content:center;flex-wrap:wrap;margin-bottom:6px}
 .avatar.pic{background:none;overflow:hidden;padding:0}.avatar.pic svg{display:block;width:40px;height:40px}
 .avatar.pic:hover,.avatar.pic:focus-visible{background:none;box-shadow:0 0 0 3px var(--red)}
@@ -161,7 +161,7 @@ const headTags = ({ description, canonical, jsonLd } = {}) => [
   jsonLd && `<script type="application/ld+json">${agents.inScript(jsonLd)}</script>`,
 ].filter(Boolean).map((t) => `\n${t}`).join('');
 
-const footer = `<footer><nav aria-label="Maklumat MBS"><a href="${esc(agents.LINKS.about)}">Tentang MBS</a><a href="${esc(agents.LINKS.contact)}">Hubungi kami</a><a href="mailto:${agents.EMAIL}">${agents.EMAIL}</a><a href="tel:${agents.PHONE}">${agents.PHONE_TEXT}</a><a href="/privasi">Notis Privasi</a><a href="${esc(agents.LINKS.privacy)}">Dasar Privasi laman web</a></nav>Majlis Belia Negeri Selangor · PPBM 0024/08<br>${esc(agents.ADDRESS)}<p class="pw">Powered By @adzhadigitalworks</p></footer>`;
+const footer = `<footer><nav aria-label="Maklumat MBS"><a href="${esc(agents.LINKS.about)}">Tentang MBS</a><a href="${esc(agents.LINKS.contact)}">Hubungi kami</a><a href="mailto:${agents.EMAIL}">${agents.EMAIL}</a><a href="tel:${agents.PHONE}">${agents.PHONE_TEXT}</a><a href="/privasi">Notis Privasi</a><a href="${esc(agents.LINKS.privacy)}">Dasar Privasi laman web</a></nav>Majlis Belia Negeri Selangor · PPBM 0024/08<br>${esc(agents.ADDRESS)}<p class="pw">Powered By <a href="https://www.instagram.com/adzhadigitalworks/" target="_blank" rel="noopener">@adzhadigitalworks</a></p></footer>`;
 
 function layout({ title, member, flash, body, head }) {
   const nav = member

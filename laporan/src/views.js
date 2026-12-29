@@ -125,7 +125,7 @@ label{display:grid;gap:6px;font-weight:600;font-size:15px}form.stack{display:gri
 footer{border-top:4px solid var(--orange);background:var(--maroon)}
 footer .in{max-width:1120px;margin:auto;padding:22px 20px;display:flex;gap:18px;flex-wrap:wrap;align-items:center;font-size:15px}
 footer a{color:var(--white);min-height:44px;display:inline-flex;align-items:center}
-footer .pw{flex-basis:100%;margin:0;font-size:12px;color:var(--white)}
+footer .pw{flex-basis:100%;margin:0;font-size:12px;color:var(--white)}footer .pw a{color:inherit;display:inline;min-height:0;padding:0;font-weight:inherit}
 footer .tagline{margin-right:auto;color:var(--amber);font-weight:800}
 `;
 
@@ -160,7 +160,7 @@ function layout({ title, user, body, flash, active = '', isAdmin = false, extraH
 </div></header>
 <main id="isi">${flash ? `<div class="flash ${flash.type === 'err' ? 'err' : ''}" role="status">${esc(flash.msg)}</div>` : ''}${body}</main>
 <footer><div class="in"><span class="tagline">Belia Selangor Teguh &amp; Mara Bersama</span>
-<a href="https://beliaselangor.com">Laman utama MBS</a><a href="${esc(ahli)}">Portal Ahli MBS</a>${user ? `<span class="muted">Log masuk sebagai ${esc(user.name)}</span>` : ''}<p class="pw">Powered By @adzhadigitalworks</p></div></footer>
+<a href="https://beliaselangor.com">Laman utama MBS</a><a href="${esc(ahli)}">Portal Ahli MBS</a>${user ? `<span class="muted">Log masuk sebagai ${esc(user.name)}</span>` : ''}<p class="pw">Powered By <a href="https://www.instagram.com/adzhadigitalworks/" target="_blank" rel="noopener">@adzhadigitalworks</a></p></div></footer>
 <script>document.addEventListener('click',e=>{document.querySelectorAll('details.sub[open]').forEach(d=>{if(!d.contains(e.target))d.removeAttribute('open')})})</script>
 </body></html>`;
 }
